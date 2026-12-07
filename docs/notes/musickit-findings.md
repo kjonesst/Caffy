@@ -31,7 +31,7 @@ Open: does it replace, append or dedupe, and are order and duplicates kept? Answ
 ### Does a created playlist have a `url`, and does it open in Apple Music?
 **It has one** (20 Nov 2026). Whether it opens in Apple Music gets checked in Task 3.
 
-- `createPlaylist` returned a `Playlist` whose `url` is a share link of the form `https://music.apple.com/<storefront>/playlist/<name-slug>/pl.u-<id>`. The storefront is the account's ("in" here), and the slug comes from the playlist name.
+- `createPlaylist` returned a `Playlist` whose `url` is a share link of the form `https://music.apple.com/<storefront>/playlist/<name-slug>/pl.u-<id>`. The storefront is the account's country, and the slug comes from the playlist name.
 - The link's `pl.u-…` id is **not** the library id Caffy stores (`p.…`). Library requests take the `p.…` id. The link is only for opening the playlist.
 - Caffy saves the link with the playlist (`CaffyPlaylist.appleMusicURL` and the durable record). The slug follows the name, so after a rename the saved link may be stale. The rename test would show whether `url` changes.
 
@@ -98,7 +98,7 @@ How much it matters: on 19 Nov 2026, 7 of 1,518 library songs (0.5%) had no cata
   - The listen-through after the Task 2 publish is what decides the flag.
 
 - **First publish (20 Nov 2026):** the current era's playlist was published from the spike with 244 songs: 219 near plays, all seeded only, then 25 library additions.
-  - Ken's first look: it "seemed to look fine". `seededPlaysNeedCorroboration` stays off unless a proper listen-through says otherwise.
+  - First look: it seemed to look fine. `seededPlaysNeedCorroboration` stays off unless a proper listen-through says otherwise.
 - **The same song can appear twice under different catalog IDs:** 3 songs appear twice in the published list, with the same title and artist but different catalog IDs. Each looks like the same recording released on more than one album, such as a DJ-mix album and the original release.
   - `EraPlaylist` removes repeats by song ID, so it keeps both copies.
   - Removing repeats by normalised title + artist as well is a possible follow-up, not decided.

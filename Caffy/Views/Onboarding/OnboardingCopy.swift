@@ -89,7 +89,7 @@ enum OnboardingCopy {
             OnboardingPointContent(
                 symbol: "lock.iphone",
                 title: "Photos stay on your device",
-                detail: "Caffy reads where and when they were taken. Nothing is uploaded."
+                detail: "Caffy reads where and when they were taken, and your photos aren't uploaded. Place names are looked up with Apple Maps."
             )
         ]
     }

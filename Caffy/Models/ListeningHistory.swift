@@ -161,12 +161,50 @@ nonisolated enum CaffyStore {
     static let derivedModels: [any PersistentModel.Type] = [Era.self, Moment.self, Place.self, CaffyPlaylist.self]
 
     static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
-        // No name, so the derived store keeps the file it had before
-        // listening history had a store of its own.
-        let derived = ModelConfiguration(schema: Schema(derivedModels), isStoredInMemoryOnly: inMemory)
-        return try ModelContainer(
+        try ModelContainer(
             for: Schema(derivedModels + ListeningHistoryStore.models),
-            configurations: derived, ListeningHistoryStore.configuration(inMemory: inMemory)
+            configurations: derivedConfiguration(inMemory: inMemory), ListeningHistoryStore.configuration(inMemory: inMemory)
         )
+    }
+
+    /// No name, so the derived store keeps the file it had before listening
+    /// history had a store of its own.
+    static func derivedConfiguration(inMemory: Bool = false) -> ModelConfiguration {
+        ModelConfiguration(schema: Schema(derivedModels), isStoredInMemoryOnly: inMemory)
+    }
+
+    /// Opens the database for the app, recovering if it can.
+    ///
+    /// If the container won't open (for example after a model change that
+    /// SwiftData can't migrate on its own), the derived store is moved aside
+    /// and the container is opened again with a fresh one: eras are rebuilt
+    /// from the photo library on the next sync. The listening history store
+    /// is never moved or deleted here, because it can't be rebuilt. If the
+    /// second try fails too, this returns the error so the app can say so
+    /// instead of crashing on every launch.
+    static func openForApp(fileManager: FileManager = .default) -> Result<ModelContainer, Error> {
+        do {
+            return .success(try makeContainer())
+        } catch {
+            print("Caffy's database didn't open, so the era store is being rebuilt: \(error)")
+        }
+        do {
+            try moveAside(derivedConfiguration().url, fileManager: fileManager)
+            return .success(try makeContainer())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// Renames a SQLite store and its side files (`-wal`, `-shm`) with a
+    /// timestamp, rather than deleting them, so nothing is lost for good.
+    static func moveAside(_ storeURL: URL, fileManager: FileManager = .default, now: Date = .now) throws {
+        let stamp = Int(now.timeIntervalSince1970)
+        for suffix in ["", "-wal", "-shm"] {
+            let file = URL(fileURLWithPath: storeURL.path + suffix)
+            guard fileManager.fileExists(atPath: file.path) else { continue }
+            let aside = URL(fileURLWithPath: storeURL.path + ".unreadable-\(stamp)" + suffix)
+            try fileManager.moveItem(at: file, to: aside)
+        }
     }
 }

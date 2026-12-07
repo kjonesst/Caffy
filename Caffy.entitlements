@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+		Data Protection: Caffy's files (its databases of eras, places and
+		listening history, and its place-name cache) are encrypted while the
+		iPhone is locked, unless Caffy already has them open. "Unless open"
+		rather than "complete" lets SwiftData finish a write if the phone is
+		locked mid-sync. Revisit this when background refresh is added.
+	-->
+	<key>com.apple.developer.default-data-protection</key>
+	<string>NSFileProtectionCompleteUnlessOpen</string>
+</dict>
+</plist>

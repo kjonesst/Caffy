@@ -92,6 +92,16 @@ final class Era {
 
     var isCurrent: Bool { endDate == nil }
 
+    /// Whether this is one of the example eras shown before photo access is
+    /// granted, rather than an era built from the user's own photos. Sample
+    /// eras run through the real pipeline, so they have an `eraID` too: it
+    /// comes from their sample moments, whose ids all start with
+    /// `SampleData.idPrefix`.
+    var isSample: Bool {
+        guard let eraID else { return true }
+        return eraID.hasPrefix(SampleData.idPrefix)
+    }
+
     var kind: EraKind {
         get { EraKind(rawValue: kindRaw) ?? .home }
         set { kindRaw = newValue.rawValue }

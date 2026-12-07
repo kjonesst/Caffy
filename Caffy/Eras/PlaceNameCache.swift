@@ -75,7 +75,9 @@ actor PlaceNameCache {
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(all) else { return }
         try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: fileURL, options: .atomic)
+        // Place names and rounded coordinates of home and trips: locked
+        // away while the iPhone is locked, unless Caffy has it open.
+        try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 }
 

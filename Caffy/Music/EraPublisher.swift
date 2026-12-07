@@ -81,14 +81,15 @@ final class EraPublisher {
     /// Whether an era's card offers "Listen in Apple Music": it has songs (or
     /// a playlist already), and it's a real era rather than sample data.
     static func canListen(to era: Era) -> Bool {
-        era.eraID != nil && (era.playlist?.appleMusicID != nil || !era.songs.isEmpty)
+        !era.isSample && (era.playlist?.appleMusicID != nil || !era.songs.isEmpty)
     }
 
     /// Publishes or updates the era's playlist and returns its link, or
     /// `nil` when that isn't possible (see `state(for:)` for why). Taps on an
     /// era that's already publishing are ignored.
     func listen(to era: Era, music: MusicAccess, library: MusicLibraryAccess) async -> ListenResult? {
-        guard let eraID = era.eraID, states[eraID] != .publishing else { return nil }
+        // Sample eras have made-up songs, so there's nothing to publish.
+        guard !era.isSample, let eraID = era.eraID, states[eraID] != .publishing else { return nil }
         guard music == .authorized else { return fail(eraID, .musicAccess(music)) }
         switch library {
         case .needsSubscription, .syncLibraryOff: return fail(eraID, .libraryAccess(library))

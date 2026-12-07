@@ -320,6 +320,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Caffy.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -330,7 +331,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Caffy;
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Caffy matches the music you listen to with your photos' places and moments, then builds playlists in your Apple Music library.";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Caffy reads where and when your photos were taken to match them with your music. Your photos stay on your device.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Caffy reads where and when your photos were taken to match them with your music, and adds the cover photos of your playlists to a \"Caffinated\" album. Your photos aren't uploaded.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -368,6 +369,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Caffy.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -378,7 +380,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Caffy;
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Caffy matches the music you listen to with your photos' places and moments, then builds playlists in your Apple Music library.";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Caffy reads where and when your photos were taken to match them with your music. Your photos stay on your device.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Caffy reads where and when your photos were taken to match them with your music, and adds the cover photos of your playlists to a \"Caffinated\" album. Your photos aren't uploaded.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;

@@ -258,6 +258,18 @@ struct EraPublisherTests {
         #expect(!EraPublisher.canListen(to: try insertEra(eraID: nil)))
     }
 
+    /// Sample eras are built by the real pipeline, so they have an id and
+    /// songs, but the songs are made up.
+    @Test func sampleErasNeverOfferListeningOrPublish() async throws {
+        let era = try insertEra(eraID: "\(SampleData.idPrefix)m0001")
+        let (publisher, _) = publisher()
+
+        #expect(era.isSample)
+        #expect(!EraPublisher.canListen(to: era))
+        #expect(await listen(publisher, to: era) == nil)
+        #expect(try PlaylistLedger(context: context).link(forEraID: "\(SampleData.idPrefix)m0001") == nil)
+    }
+
     @Test func theDescriptionSaysWhen() throws {
         let era = try insertEra()
 
