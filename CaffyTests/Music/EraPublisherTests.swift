@@ -270,6 +270,72 @@ struct EraPublisherTests {
         #expect(try PlaylistLedger(context: context).link(forEraID: "\(SampleData.idPrefix)m0001") == nil)
     }
 
+    // MARK: - Songs added in Apple Music
+
+    @Test func songsAddedInAppleMusicShowOnTheEra() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let playlistID = try #require(era.playlist?.appleMusicID)
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9"])
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(era.playlist?.addedInAppleMusic?.map(\.title) == ["Title 9"])
+        #expect(era.appleMusicAdditions(besides: era.songs.map(\.song)).map(\.title) == ["Title 9"])
+        // Reading never writes to Apple Music.
+        #expect(await library.writes.count == 1)
+    }
+
+    @Test func removingAnAddedSongClearsIt() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let playlistID = try #require(era.playlist?.appleMusicID)
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9"])
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        await library.userSetTracks(of: playlistID, to: ["1", "2"])
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(era.playlist?.addedInAppleMusic == [])
+    }
+
+    @Test func nothingIsReadWithoutMusicAccess() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let callsBefore = await library.calls.count
+
+        await publisher.refreshAppleMusicAdditions(music: .denied)
+
+        #expect(await library.calls.count == callsBefore)
+        #expect(era.playlist?.addedInAppleMusic == [])
+    }
+
+    /// A playlist published before Caffy recorded its tracks gets them
+    /// recorded on the next read, while it still holds exactly Caffy's songs.
+    @Test func anOlderPlaylistGetsItsTracksRecorded() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let ledger = PlaylistLedger(context: context)
+        var link = try #require(try ledger.link(forEraID: "e1"))
+        link.trackKeys = nil
+        try ledger.save(link, forEraID: "e1")
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(try ledger.link(forEraID: "e1")?.trackKeys?.count == 2)
+    }
+
+    @Test func aSongAlreadyInTheEraIsntListedTwice() throws {
+        let era = try insertEra()
+        era.playlist?.addedInAppleMusic = [Song(id: "i.x", title: "song 1", artist: "ARTIST 1")]
+
+        #expect(era.appleMusicAdditions(besides: era.songs.map(\.song)).isEmpty)
+    }
+
     @Test func theDescriptionSaysWhen() throws {
         let era = try insertEra()
 

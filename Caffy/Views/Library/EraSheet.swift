@@ -52,7 +52,8 @@ struct EraSheet: View {
                     .font(Theme.display(17))
 
                 SongList(
-                    sections: SongSection.groups(of: era.songs),
+                    sections: SongSection.groups(of: era.songs)
+                        + [SongSection(title: "You added in Apple Music", songs: era.appleMusicAdditions(besides: era.songs.map(\.song)))],
                     listenButton: hasPublisher && EraPublisher.canListen(to: era)
                         ? AnyView(EraListenButton(era: era, style: .plain))
                         : nil

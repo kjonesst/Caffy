@@ -8,6 +8,13 @@ nonisolated struct PublishedTrack: Hashable, Sendable {
     let id: String
     let title: String
     let artist: String
+    /// Cover art, so songs the user added in Apple Music can be shown in
+    /// Caffy too (see `PlaylistSync.addedByUser`).
+    var artworkURL: URL? = nil
+
+    /// How `PublishedPlaylist.trackKeys` and `PlaylistLink.trackKeys` name
+    /// this track.
+    var key: String { "\(title)\u{1F}\(artist)" }
 }
 
 /// A playlist in the user's Apple Music library, as Caffy last saw it.
@@ -20,6 +27,13 @@ nonisolated struct PublishedPlaylist: Hashable, Sendable {
     var url: URL?
     /// In playlist order.
     var tracks: [PublishedTrack]
+
+    /// The tracks as `PlaylistLink.trackKeys` records them: title and artist,
+    /// in order. Library ids aren't catalog ids, so this is how what's in the
+    /// playlist now is compared with what Caffy put there.
+    var trackKeys: [String] {
+        tracks.map(\.key)
+    }
 }
 
 nonisolated enum PlaylistPublishingError: Error, Equatable {
@@ -59,6 +73,12 @@ nonisolated struct PlaylistLink: Hashable, Sendable {
     /// The catalog ids last published, in order.
     var songIDs: [String]
     var publishedAt: Date
+    /// The playlist's tracks just after Caffy last wrote them, as
+    /// `PublishedPlaylist.trackKeys`. If the playlist's tracks differ from
+    /// these later, the user has edited it. `nil` when Caffy couldn't
+    /// confirm them (see `PlaylistSync.confirmedKeys`), and for playlists
+    /// published before this was recorded.
+    var trackKeys: [String]? = nil
 }
 
 /// How a publish went.
@@ -70,13 +90,17 @@ nonisolated enum PlaylistPublishOutcome: Equatable, Sendable {
     /// The linked playlist is gone from the library. It isn't made again:
     /// the user may have deleted it on purpose.
     case missing(PlaylistLink)
+    /// The user changed the playlist in Apple Music since Caffy last wrote
+    /// it: its tracks, their order, or its name. Caffy leaves it as it is,
+    /// so nothing the user did is undone.
+    case userEdited(PlaylistLink)
     /// No songs and no playlist yet, so none is made.
     case nothingToPublish
 
     /// The link to keep afterwards, if any.
     var link: PlaylistLink? {
         switch self {
-        case .created(let link), .updated(let link, _, _), .unchanged(let link): link
+        case .created(let link), .updated(let link, _, _), .unchanged(let link), .userEdited(let link): link
         case .missing, .nothingToPublish: nil
         }
     }
@@ -87,6 +111,12 @@ nonisolated enum PlaylistPublishOutcome: Equatable, Sendable {
 /// Writes only what changed: nothing when the name and songs match what was
 /// published, a rename and/or a full track replacement otherwise. A new
 /// playlist is only made when there's no link yet and there are songs.
+///
+/// A playlist the user has edited in Apple Music since Caffy last wrote it is
+/// never written again: replacing its tracks would undo their changes. Caffy
+/// can only tell when it recorded the playlist's tracks after its last write
+/// (`PlaylistLink.trackKeys`); playlists without that record are updated as
+/// before, once, and recorded from then on.
 nonisolated struct PlaylistSync: Sendable {
     let publisher: any PlaylistPublishing
 
@@ -101,20 +131,25 @@ nonisolated struct PlaylistSync: Sendable {
             guard !songIDs.isEmpty else { return .nothingToPublish }
             let created = try await publisher.create(name: name, description: description, catalogIDs: songIDs)
             return .created(PlaylistLink(
-                playlistID: created.id, url: created.url, name: created.name, songIDs: songIDs, publishedAt: now
+                playlistID: created.id, url: created.url, name: created.name, songIDs: songIDs, publishedAt: now,
+                trackKeys: Self.confirmedKeys(of: created, songIDs: songIDs)
             ))
         }
 
         let renames = link.name != name
         let replacesTracks = link.songIDs != songIDs
         guard renames || replacesTracks else { return .unchanged(link) }
-        guard try await publisher.playlist(id: link.playlistID) != nil else { return .missing(link) }
+        guard let current = try await publisher.playlist(id: link.playlistID) else { return .missing(link) }
+        if Self.userEdited(current, since: link) { return .userEdited(link) }
 
         var updated = link
+        // Until Caffy writes again, the playlist as it is now is the baseline.
+        updated.trackKeys = link.trackKeys ?? Self.confirmedKeys(of: current, songIDs: link.songIDs)
         if replacesTracks {
             let playlist = try await publisher.replaceTracks(of: link.playlistID, with: songIDs)
             updated.songIDs = songIDs
             updated.url = playlist.url ?? updated.url
+            updated.trackKeys = Self.confirmedKeys(of: playlist, songIDs: songIDs)
         }
         if renames {
             let playlist = try await publisher.rename(link.playlistID, to: name)
@@ -123,5 +158,39 @@ nonisolated struct PlaylistSync: Sendable {
         }
         updated.publishedAt = now
         return .updated(updated, renamed: renames, tracksReplaced: replacesTracks)
+    }
+
+    /// Whether the user changed the playlist since Caffy last wrote it: its
+    /// name, or (when Caffy recorded them) its tracks or their order.
+    static func userEdited(_ playlist: PublishedPlaylist, since link: PlaylistLink) -> Bool {
+        if playlist.name != link.name { return true }
+        guard let published = link.trackKeys else { return false }
+        return playlist.trackKeys != published
+    }
+
+    /// The playlist's track keys, but only when they account for every song
+    /// Caffy wrote. Right after a write, Apple Music can still be syncing and
+    /// report fewer tracks; recording those would later look like the user
+    /// removing songs, and Caffy would stop updating the playlist for good.
+    /// So an incomplete answer records nothing, and the next write tries again.
+    static func confirmedKeys(of playlist: PublishedPlaylist, songIDs: [String]) -> [String]? {
+        playlist.tracks.count == songIDs.count ? playlist.trackKeys : nil
+    }
+
+    /// The tracks the user added to the playlist in Apple Music since Caffy
+    /// last wrote it, in playlist order: every track beyond those Caffy
+    /// recorded (a song Caffy put in once and the user added again counts
+    /// once more). Empty when Caffy has no record of its tracks to compare
+    /// with, rather than guessing.
+    static func addedByUser(_ playlist: PublishedPlaylist, since link: PlaylistLink) -> [PublishedTrack] {
+        guard let published = link.trackKeys else { return [] }
+        var remaining = Dictionary(published.map { ($0, 1) }, uniquingKeysWith: +)
+        return playlist.tracks.filter { track in
+            if let count = remaining[track.key], count > 0 {
+                remaining[track.key] = count - 1
+                return false
+            }
+            return true
+        }
     }
 }

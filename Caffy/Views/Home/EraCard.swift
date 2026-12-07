@@ -61,7 +61,8 @@ struct EraCard: View {
 
             EraListenButton(era: era, style: .pill(era.palette))
 
-            SongList(songs: era.songs(in: moments).map(\.song), limit: Self.songLimit) {
+            let songs = era.songs(in: moments).map(\.song)
+            SongList(songs: songs + era.appleMusicAdditions(besides: songs), limit: Self.songLimit) {
                 showsAllSongs = true
             }
         }

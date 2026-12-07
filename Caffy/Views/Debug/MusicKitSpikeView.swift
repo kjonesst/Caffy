@@ -342,6 +342,7 @@ struct MusicKitSpikeView: View {
         case .updated(let link, let renamed, let replaced): "updated id \(link.playlistID) (renamed \(renamed), tracks replaced \(replaced))"
         case .unchanged(let link): "unchanged id \(link.playlistID)"
         case .missing(let link): "missing: no playlist with id \(link.playlistID)"
+        case .userEdited(let link): "left alone: edited in Apple Music since the last write, id \(link.playlistID)"
         case .nothingToPublish: "nothing to publish"
         }
     }

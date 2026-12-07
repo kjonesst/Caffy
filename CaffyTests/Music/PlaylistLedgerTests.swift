@@ -45,6 +45,21 @@ struct PlaylistLedgerTests {
         #expect(try ledger.link(forEraID: "e1") == Self.link)
     }
 
+    /// The tracks Caffy last wrote must survive, or the next publish couldn't
+    /// tell whether the user edited the playlist.
+    @Test func theRecordKeepsThePublishedTracks() throws {
+        insertEra("e1")
+        var link = Self.link
+        link.trackKeys = ["Title 1\u{1F}Artist 1", "Title 2\u{1F}Artist 2"]
+
+        try ledger.save(link, forEraID: "e1")
+        #expect(try ledger.link(forEraID: "e1")?.trackKeys == link.trackKeys)
+
+        link.trackKeys = nil
+        try ledger.save(link, forEraID: "e1")
+        #expect(try ledger.link(forEraID: "e1")?.trackKeys == nil)
+    }
+
     @Test func savingAgainUpdatesTheOneRecord() throws {
         insertEra("e1")
         try ledger.save(Self.link, forEraID: "e1")

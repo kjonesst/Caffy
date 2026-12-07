@@ -20,9 +20,35 @@ actor FakePlaylistPublisher: PlaylistPublishing {
         calls.filter { if case .fetch = $0 { false } else { true } }
     }
 
+    /// When on, writes report the playlist without its tracks, as Apple
+    /// Music can while Sync Library is still catching up. The tracks are
+    /// still saved, so a later fetch sees them.
+    private var reportsTracksLate = false
+
     /// Removes a playlist, as if the user deleted it in Apple Music.
     func delete(_ id: String) {
         playlists[id] = nil
+    }
+
+    /// Sets a playlist's tracks, as if the user edited it in Apple Music.
+    func userSetTracks(of id: String, to catalogIDs: [String]) {
+        playlists[id]?.tracks = Self.tracks(catalogIDs)
+    }
+
+    /// Renames a playlist, as if the user did it in Apple Music.
+    func userRename(_ id: String, to name: String) {
+        playlists[id]?.name = name
+    }
+
+    func reportTracksLate(_ late: Bool) {
+        reportsTracksLate = late
+    }
+
+    private func reported(_ playlist: PublishedPlaylist) -> PublishedPlaylist {
+        guard reportsTracksLate else { return playlist }
+        var late = playlist
+        late.tracks = []
+        return late
     }
 
     func create(name: String, description: String?, catalogIDs: [String]) async throws -> PublishedPlaylist {
@@ -33,7 +59,7 @@ actor FakePlaylistPublisher: PlaylistPublishing {
             id: id, name: name, url: URL(string: "https://music.example/\(id)"), tracks: Self.tracks(catalogIDs)
         )
         playlists[id] = playlist
-        return playlist
+        return reported(playlist)
     }
 
     func playlist(id: String) async throws -> PublishedPlaylist? {
@@ -46,7 +72,7 @@ actor FakePlaylistPublisher: PlaylistPublishing {
         guard var playlist = playlists[id] else { throw PlaylistPublishingError.playlistNotFound(id: id) }
         playlist.tracks = Self.tracks(catalogIDs)
         playlists[id] = playlist
-        return playlist
+        return reported(playlist)
     }
 
     func rename(_ id: String, to name: String) async throws -> PublishedPlaylist {

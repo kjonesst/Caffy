@@ -43,6 +43,9 @@ struct ContentView: View {
             if eraPublisher == nil {
                 eraPublisher = EraPublisher.live(context: modelContext)
             }
+            // Before `showEras`, which keeps running while it watches the
+            // photo library.
+            await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music)
             await showEras()
         }
         // Photo access granted later, say from Settings: switch to the real library.
@@ -58,6 +61,8 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await permissions.refresh() }
+                // Songs added to Caffy's playlists in Apple Music while away.
+                Task { await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music) }
                 Task {
                     guard let librarySync, let summary = await librarySync.recordListening(), summary.newPlays > 0 else { return }
                     await librarySync.sync()

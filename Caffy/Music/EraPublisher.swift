@@ -127,6 +127,11 @@ final class EraPublisher {
             }
             guard let published = outcome.link else { return fail(eraID, .nothingPublishable) }
             try ledger.save(published, forEraID: eraID)
+            // A new playlist holds only Caffy's songs. (After an update, the
+            // user hadn't edited it, or Caffy wouldn't have written.)
+            if case .created = outcome {
+                try ledger.setAppleMusicAdditions([], forEraID: eraID)
+            }
             guard let url = published.url else { return fail(eraID, .couldNotReach) }
 
             let cover = await addCoverToAlbum(for: era, eraID: eraID, ledger: ledger)
@@ -138,6 +143,32 @@ final class EraPublisher {
         } catch {
             context.rollback()
             return fail(eraID, .couldNotReach)
+        }
+    }
+
+    /// Reads every playlist Caffy published and records, on each era, the
+    /// songs the user added to it in Apple Music, so the app shows them too.
+    ///
+    /// Reads the on-device library only, one playlist at a time, and never
+    /// writes to Apple Music. A playlist that's gone, or can't be read, is
+    /// skipped. For a playlist Caffy has no record of its tracks for
+    /// (published before they were recorded), the playlist as it is now
+    /// becomes the record, if it still has exactly the songs Caffy wrote.
+    func refreshAppleMusicAdditions(music: MusicAccess) async {
+        guard music == .authorized else { return }
+        let ledger = PlaylistLedger(context: context)
+        guard let saved = try? ledger.links() else { return }
+        for (eraID, link) in saved where states[eraID] != .publishing {
+            guard let playlist = try? await publisher.playlist(id: link.playlistID) else { continue }
+            if link.trackKeys == nil, let keys = PlaylistSync.confirmedKeys(of: playlist, songIDs: link.songIDs) {
+                var recorded = link
+                recorded.trackKeys = keys
+                try? ledger.save(recorded, forEraID: eraID)
+            }
+            let added = PlaylistSync.addedByUser(playlist, since: link).map {
+                Song(id: $0.id, title: $0.title, artist: $0.artist, artworkURL: $0.artworkURL)
+            }
+            try? ledger.setAppleMusicAdditions(added, forEraID: eraID)
         }
     }
 
@@ -178,6 +209,16 @@ final class EraPublisher {
 }
 
 extension Era {
+    /// Songs the user added to this era's playlist in Apple Music, leaving
+    /// out any already in `songs` (by title and artist), so none is listed
+    /// twice.
+    func appleMusicAdditions(besides songs: [Song]) -> [Song] {
+        let listed = Set(songs.map { "\($0.title.lowercased())\u{1F}\($0.artist.lowercased())" })
+        return (playlist?.addedInAppleMusic ?? []).filter {
+            !listed.contains("\($0.title.lowercased())\u{1F}\($0.artist.lowercased())")
+        }
+    }
+
     /// The photo the era is remembered by: the big print in its collage,
     /// which is its newest moment with a photo.
     var highlightMoment: Moment? {
