@@ -190,6 +190,51 @@ struct PlainListenButton: View {
     }
 }
 
+/// The small ink pill an era's card pins over its top edge once the plain
+/// button scrolls up to it. Says the same things the plain button does.
+struct CompactListenPill: View {
+    var display: ListenDisplay = .ready
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Group {
+                    if display.isWorking {
+                        ProgressView()
+                            .tint(Theme.cream)
+                            .controlSize(.small)
+                    } else {
+                        Image(systemName: display.isProblem ? "exclamationmark" : "play.fill")
+                            .font(.system(size: 13, weight: .bold))
+                    }
+                }
+                .frame(width: 16)
+
+                Text(display.title)
+                    .font(Theme.display(15))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .contentTransition(.opacity)
+            }
+            .foregroundStyle(Theme.cream)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background {
+                Capsule()
+                    .fill(Theme.ink.shadow(.inner(color: .white.opacity(0.25), radius: 0, y: 1)))
+                    .shadow(color: Color(hex: 0x281206).opacity(0.28), radius: 8, y: 6)
+            }
+            .contentShape(.capsule)
+            .animation(.easeOut(duration: 0.2), value: display)
+        }
+        .buttonStyle(.plain)
+        .disabled(display.isWorking)
+        .accessibilityLabel(display.title)
+        .accessibilityHint(display.isProblem ? "Tries again" : "Opens this era's playlist in Apple Music, making it first if needed")
+    }
+}
+
 /// One song: cover art, title on top, artist underneath.
 struct SongRow: View {
     let song: Song
@@ -228,6 +273,8 @@ struct SongRow: View {
     VStack {
         ListenPill(palette: .rust) {}
         ListenPill(palette: .rust, display: ListenDisplay(title: "Making your playlist…", isWorking: true)) {}
+        CompactListenPill {}
+        CompactListenPill(display: ListenDisplay(title: "Couldn't reach Apple Music. Tap to try again", isProblem: true)) {}
         SongList(songs: SampleData.previewSongs, listenButton: AnyView(PlainListenButton {}))
         SongList(sections: [
             SongSection(title: "Playing at these moments", songs: Array(SampleData.previewSongs.prefix(2))),

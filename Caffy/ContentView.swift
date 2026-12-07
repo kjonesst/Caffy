@@ -14,6 +14,8 @@ struct ContentView: View {
     /// Publishes era playlists when a listen button is tapped. Shared, so
     /// a card and its sheet show the same publishing state.
     @State private var eraPublisher: EraPublisher?
+    /// The era card open over everything, if any.
+    @State private var eraPresenter = EraPresenter()
 
     var body: some View {
         // The system tab bar is hidden in favour of `FloatingTabBar`, but
@@ -35,8 +37,15 @@ struct ContentView: View {
                 .padding(.trailing, 14)
                 .padding(.top, 4)
         }
+        // While an era's card is open, VoiceOver reads only the card.
+        .accessibilityHidden(eraPresenter.era != nil)
+        // Above the floating controls, so the card covers them as a sheet would.
+        .overlay {
+            EraCardOverlay()
+        }
         .tint(Theme.ink)
         .environment(eraPublisher)
+        .environment(eraPresenter)
         // `.task` runs async work when the view appears, and cancels it if
         // the view goes away first.
         .task {

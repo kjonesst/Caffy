@@ -9,7 +9,7 @@ struct EraCard: View {
     /// How many songs the card lists before "See all".
     private static let songLimit = 10
 
-    @State private var showsAllSongs = false
+    @Environment(EraPresenter.self) private var presenter: EraPresenter?
 
     private var tag: String {
         guard era.isCurrent else { return String(localized: "Era \(number)") }
@@ -63,7 +63,7 @@ struct EraCard: View {
 
             let songs = era.songs(in: moments).map(\.song)
             SongList(songs: songs + era.appleMusicAdditions(besides: songs), limit: Self.songLimit) {
-                showsAllSongs = true
+                presenter?.present(era)
             }
         }
         .padding(.horizontal, 14)
@@ -79,9 +79,5 @@ struct EraCard: View {
         // Tinted Liquid Glass in the era's colour, for the edge highlights and depth.
         .glassEffect(.regular.tint(era.palette.paper.opacity(0.8)), in: .rect)
         .foregroundStyle(era.palette.ink)
-        // The full era, with every song.
-        .sheet(isPresented: $showsAllSongs) {
-            EraSheet(era: era)
-        }
     }
 }

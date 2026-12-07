@@ -13,6 +13,8 @@ struct EraListenButton: View {
         case pill(EraPalette)
         /// The plain bar above an era's full song list.
         case plain
+        /// The small pill an era's card pins over its top edge on scroll.
+        case compactPill
     }
 
     let era: Era
@@ -38,6 +40,7 @@ struct EraListenButton: View {
                 switch style {
                 case .pill(let palette): ListenPill(palette: palette, display: display, action: tap)
                 case .plain: PlainListenButton(display: display, action: tap)
+                case .compactPill: CompactListenPill(display: display, action: tap)
                 }
             }
             .sheet(item: $coverGuide) { guide in
