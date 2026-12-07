@@ -34,6 +34,12 @@ struct PhotoThumbnail: View {
             // view goes away first.
             .task(id: "\(assetIdentifier ?? "")|\(Int(size.width))x\(Int(size.height))") {
                 let pixels = CGSize(width: size.width * displayScale, height: size.height * displayScale)
+                // Already loaded (shown before, or the same photo elsewhere):
+                // show it straight away, without fading in again.
+                if let cached = PhotoThumbnailLoader.shared.cachedImage(for: assetIdentifier, pixelSize: pixels) {
+                    image = cached
+                    return
+                }
                 let loaded = await PhotoThumbnailLoader.shared.image(for: assetIdentifier, pixelSize: pixels)
                 guard !Task.isCancelled else { return }
                 withAnimation(.easeOut(duration: 0.2)) {

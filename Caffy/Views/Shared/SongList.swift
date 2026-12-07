@@ -241,12 +241,8 @@ struct SongRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            AsyncImage(url: song.artworkURL) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                PhotoPlaceholder(seed: song.title, showsIcon: false)
-            }
-            .frame(width: 42, height: 42)
+            SongArtwork(url: song.artworkURL, seed: song.title, side: 42)
+                .frame(width: 42, height: 42)
             .clipShape(.rect(cornerRadius: 2))
 
             VStack(alignment: .leading, spacing: 1) {
@@ -266,6 +262,41 @@ struct SongRow: View {
         }
         // Read title and artist together in VoiceOver.
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A song's cover art, or a placeholder until it loads (and when there's
+/// none). Loaded through `ArtworkImageLoader`, at the size it's drawn.
+struct SongArtwork: View {
+    let url: URL?
+    /// Picks the placeholder's tone.
+    let seed: String
+    /// The side of the square it's drawn in, in points.
+    let side: CGFloat
+
+    @Environment(\.displayScale) private var displayScale
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                PhotoPlaceholder(seed: seed, showsIcon: false)
+            }
+        }
+        .task(id: url) {
+            let pixelSide = Int((side * displayScale).rounded(.up))
+            if let cached = ArtworkImageLoader.shared.cachedImage(for: url, pixelSide: pixelSide) {
+                image = cached
+                return
+            }
+            let loaded = await ArtworkImageLoader.shared.image(for: url, pixelSide: pixelSide)
+            guard !Task.isCancelled else { return }
+            image = loaded
+        }
     }
 }
 

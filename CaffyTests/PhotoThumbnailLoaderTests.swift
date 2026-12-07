@@ -22,6 +22,20 @@ struct PhotoThumbnailLoaderTests {
         #expect(!PhotoThumbnailLoader.canLoad("\(SampleData.idPrefix)m0001-p1", access: .authorized))
     }
 
+    @Test func sizesRoundUpToSharedSteps() {
+        // Prints a few pixels apart share one request, and so one cached image.
+        #expect(PhotoThumbnailLoader.requestSize(for: CGSize(width: 600, height: 401)) == CGSize(width: 640, height: 448))
+        #expect(PhotoThumbnailLoader.requestSize(for: CGSize(width: 630, height: 448)) == CGSize(width: 640, height: 448))
+        #expect(PhotoThumbnailLoader.requestSize(for: CGSize(width: 64, height: 64)) == CGSize(width: 64, height: 64))
+    }
+
+    @Test func cacheKeysTellSizesApart() {
+        let small = PhotoThumbnailLoader.cacheKey(for: Self.realID, requestSize: CGSize(width: 128, height: 128))
+        let large = PhotoThumbnailLoader.cacheKey(for: Self.realID, requestSize: CGSize(width: 640, height: 448))
+        #expect(small != large)
+        #expect(large == "\(Self.realID)|640x448")
+    }
+
     @Test func samplePhotoIDsUseThePrefix() {
         let library = SampleData.library(endingOn: .now, calendar: Scenario().calendar)
         #expect(library.moments.allSatisfy { !PhotoThumbnailLoader.canLoad($0.coverID, access: .authorized) })
