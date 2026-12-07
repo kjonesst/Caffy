@@ -65,6 +65,9 @@ struct EraSheet: View {
         }
         .background(era.palette.paper)
         .overlay(alignment: .top) {
+            grabHandle
+        }
+        .overlay(alignment: .top) {
             dragStrip
         }
         .clipShape(.rect(cornerRadius: Self.cornerRadius, style: .continuous))
@@ -146,8 +149,21 @@ struct EraSheet: View {
             }
     }
 
-    /// An invisible strip along the card's top that drags the card down to
-    /// close it. It stops short of the close button.
+    /// The little bar at the top centre that shows the card can be dragged.
+    /// The pinned pill sits right over it, so it fades out while pinned.
+    private var grabHandle: some View {
+        Capsule()
+            .fill(era.palette.ink.opacity(0.3))
+            .frame(width: 36, height: 5)
+            .padding(.top, 7)
+            .opacity(isPinned ? 0 : 1)
+            .animation(.easeOut(duration: 0.15), value: isPinned)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// An invisible strip along the card's top, under the grab handle, that
+    /// drags the card down to close it. It stops short of the close button.
     private var dragStrip: some View {
         Color.clear
             .frame(height: 24)
