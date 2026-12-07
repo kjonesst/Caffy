@@ -113,6 +113,11 @@ final class Era {
         moments.filter(\.isLive).sorted { $0.date > $1.date }
     }
 
+    /// The newest moment, found without sorting them all.
+    var newestMoment: Moment? {
+        moments.lazy.filter(\.isLive).max { $0.date < $1.date }
+    }
+
     /// The era's playlist: songs played near its moments, then songs added to
     /// the library during it, without repeats (see `EraPlaylist`).
     ///

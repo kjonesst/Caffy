@@ -124,9 +124,7 @@ struct BurstArtworkView: View {
         case .image(let image):
             image.resizable().scaledToFill()
         case .url(let url):
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
+            BurstCover(url: url) {
                 placeholder(seed: url.absoluteString)
             }
         }
@@ -141,6 +139,53 @@ struct BurstArtworkView: View {
                         .foregroundStyle(MemoryBurstStyle.iconColor)
                 }
             }
+    }
+}
+
+/// Cover art from a URL, loaded through `ArtworkImageLoader` at about the
+/// size it's drawn (cached, and decoded off the main thread), with
+/// `placeholder` until it arrives.
+private struct BurstCover<Placeholder: View>: View {
+    let url: URL
+    let placeholder: Placeholder
+
+    @Environment(\.displayScale) private var displayScale
+    /// The longest side it has been drawn at, in steps of 32 points, so a
+    /// growing tip doesn't reload its cover on every frame.
+    @State private var side: CGFloat = 0
+    @State private var image: UIImage?
+
+    init(url: URL, @ViewBuilder placeholder: () -> Placeholder) {
+        self.url = url
+        self.placeholder = placeholder()
+    }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                placeholder
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            (max(proxy.size.width, proxy.size.height) / 32).rounded(.up) * 32
+        } action: { drawn in
+            if drawn > side { side = drawn }
+        }
+        .task(id: "\(url.absoluteString)|\(Int(side))") {
+            guard side > 0 else { return }
+            let pixelSide = Int((side * displayScale).rounded(.up))
+            if let cached = ArtworkImageLoader.shared.cachedImage(for: url, pixelSide: pixelSide) {
+                image = cached
+                return
+            }
+            let loaded = await ArtworkImageLoader.shared.image(for: url, pixelSide: pixelSide)
+            guard !Task.isCancelled, let loaded else { return }
+            image = loaded
+        }
     }
 }
 

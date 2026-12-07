@@ -24,17 +24,47 @@ nonisolated enum CatalogBatcher {
         var requests = 0
     }
 
-    /// Fetches `ids` (repeats once each) in batches of `batchSize`.
+    /// Fetches `ids` (repeats once each) in batches of `batchSize`, with up
+    /// to `maxConcurrent` batches in flight at once. Results are combined in
+    /// batch order, so they don't depend on which request finishes first.
     static func fetch<Item: Sendable>(
         _ ids: [String],
         batchSize: Int,
-        request: @Sendable ([String]) async throws -> [String: Item]
+        maxConcurrent: Int = 1,
+        request: @escaping @Sendable ([String]) async throws -> [String: Item]
     ) async throws -> Fetch<Item> {
-        var result = Fetch<Item>()
         let unique = MusicKitCatalog.uniqued(ids)
         let size = max(batchSize, 1)
-        for start in stride(from: 0, to: unique.count, by: size) {
-            try await fetch(Array(unique[start..<min(start + size, unique.count)]), into: &result, request: request)
+        let batches = stride(from: 0, to: unique.count, by: size).map { Array(unique[$0..<min($0 + size, unique.count)]) }
+
+        var parts = [Fetch<Item>?](repeating: nil, count: batches.count)
+        try await withThrowingTaskGroup(of: (Int, Fetch<Item>).self) { group in
+            var next = 0
+            func startNext() {
+                let index = next
+                next += 1
+                group.addTask {
+                    var part = Fetch<Item>()
+                    try await fetch(batches[index], into: &part, request: request)
+                    return (index, part)
+                }
+            }
+            for _ in 0..<min(max(maxConcurrent, 1), batches.count) { startNext() }
+            // Any error other than a bad response ends the whole fetch, as
+            // before; leaving the group cancels the batches still running.
+            while let (index, part) = try await group.next() {
+                parts[index] = part
+                if next < batches.count { startNext() }
+            }
+        }
+
+        var result = Fetch<Item>()
+        for part in parts.compactMap({ $0 }) {
+            result.items.merge(part.items) { _, new in new }
+            result.failedRequestSizes += part.failedRequestSizes
+            result.undecodableIDs += part.undecodableIDs
+            result.firstError = result.firstError ?? part.firstError
+            result.requests += part.requests
         }
         return result
     }

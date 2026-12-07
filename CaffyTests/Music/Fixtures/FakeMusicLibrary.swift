@@ -5,6 +5,8 @@ import Foundation
 /// Caffy may not read at all (`nil`).
 actor FakeMusicLibrary: MusicLibraryReader {
     private var current: [LibrarySongSnapshot]?
+    /// How many times the library has been read.
+    private(set) var reads = 0
 
     init(_ songs: [LibrarySongSnapshot]?) {
         current = songs
@@ -15,7 +17,8 @@ actor FakeMusicLibrary: MusicLibraryReader {
     }
 
     func songs() async -> [LibrarySongSnapshot]? {
-        current
+        reads += 1
+        return current
     }
 }
 

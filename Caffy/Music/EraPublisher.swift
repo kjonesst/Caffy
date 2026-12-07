@@ -81,7 +81,13 @@ final class EraPublisher {
     /// Whether an era's card offers "Listen in Apple Music": it has songs (or
     /// a playlist already), and it's a real era rather than sample data.
     static func canListen(to era: Era) -> Bool {
-        !era.isSample && (era.playlist?.appleMusicID != nil || !era.songs.isEmpty)
+        canListen(to: era, songs: era.songs)
+    }
+
+    /// The same, for a caller that already has `era.songs`, which is costly
+    /// to work out (it sorts every moment).
+    static func canListen(to era: Era, songs: [EraSong]) -> Bool {
+        !era.isSample && (era.playlist?.appleMusicID != nil || !songs.isEmpty)
     }
 
     /// Publishes or updates the era's playlist and returns its link, or
@@ -222,7 +228,9 @@ extension Era {
     /// The photo the era is remembered by: the big print in its collage,
     /// which is its newest moment with a photo.
     var highlightMoment: Moment? {
-        momentsNewestFirst.first { $0.photoAssetIdentifier != nil }
+        moments.lazy
+            .filter { $0.isLive && $0.photoAssetIdentifier != nil }
+            .max { $0.date < $1.date }
     }
 
     /// The place most of the era's moments were at, if they have places.

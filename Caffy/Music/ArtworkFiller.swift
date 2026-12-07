@@ -33,7 +33,20 @@ struct ArtworkFiller {
             try store(fetched)
             cache.merge(fetched) { _, new in new }
         }
-        return try applyToSavedSongs(cache.compactMapValues(\.url))
+        let urls = cache.compactMapValues(\.url)
+        // Most syncs end here: the songs still without art are ones the
+        // catalog has none for, so rewriting every saved song would change nothing.
+        guard Self.anyCanGetArt(missing, from: urls) else { return 0 }
+        return try applyToSavedSongs(urls)
+    }
+
+    /// Whether any of `songs` (all without art) has art in `urls`, so saved
+    /// songs need updating.
+    nonisolated static func anyCanGetArt(_ songs: [Song], from urls: [String: URL]) -> Bool {
+        guard !urls.isEmpty else { return false }
+        return songs.contains { song in
+            PlaylistSongMatcher.catalogID(of: song).map { urls[$0] != nil } ?? false
+        }
     }
 
     // MARK: - Saved songs

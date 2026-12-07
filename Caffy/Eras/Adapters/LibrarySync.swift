@@ -48,6 +48,14 @@ final class LibrarySync {
     private var isObservingChanges = false
     private var changeRelay: PhotoLibraryChangeRelay?
     private var pendingChange: Task<Void, Never>?
+    /// The pass `recordListening()` just made, so the sync it usually leads
+    /// to can use that library read instead of making a second one (reading
+    /// a large music library is the slowest part of recording).
+    private var freshPass: (pass: RecordPass, at: Date)?
+    /// Cover art being looked up after the last sync (see `sync()`).
+    private var artworkTask: Task<Void, Never>?
+    /// How old a `freshPass` may be and still stand in for a new read.
+    private static let freshPassLifetime: TimeInterval = 30
 
     init(
         context: ModelContext,
@@ -106,16 +114,56 @@ final class LibrarySync {
         var outcome: LibrarySyncOutcome
         repeat {
             runAgain = false
+            // Art from the last sync is still being looked up: let it finish
+            // first, so the two never write the same songs at once.
+            await artworkTask?.value
             outcome = await syncOnce()
         } while runAgain
+        // Art is decoration, and a first sync can need dozens of catalog
+        // requests, so it's looked up after the eras are saved and this
+        // returns, rather than holding up the sync.
+        if case .synced = outcome {
+            fillArtworkLater()
+        }
         return outcome
+    }
+
+    /// Waits for cover art the last sync started looking up. For tests.
+    func artworkFilled() async {
+        await artworkTask?.value
+    }
+
+    private func fillArtworkLater() {
+        guard artworkLookup != nil else { return }
+        let started = now()
+        let previous = artworkTask
+        artworkTask = Task {
+            await previous?.value
+            await fillArtwork(now: started)
+        }
     }
 
     /// Records any new plays from the music library, without syncing.
     /// Returns `nil` without a recorder or music access.
     @discardableResult
     func recordListening() async -> RecordSummary? {
-        await recorder?.record(now: now())
+        guard let recorder else { return nil }
+        let at = now()
+        let pass = await recorder.pass(now: at)
+        freshPass = (pass, at)
+        return pass.summary
+    }
+
+    /// The music library for a sync at `now`: the one `recordListening()`
+    /// read moments ago if there is one, or a new recording pass.
+    private func libraryForSync(now: Date) async -> [LibrarySongSnapshot] {
+        if let fresh = freshPass {
+            freshPass = nil
+            if now.timeIntervalSince(fresh.at) < Self.freshPassLifetime, let library = fresh.pass.library {
+                return library
+            }
+        }
+        return await recorder?.pass(now: now).library ?? []
     }
 
     private func syncOnce() async -> LibrarySyncOutcome {
@@ -124,7 +172,7 @@ final class LibrarySync {
         let now = now()
         // Before reading plays, so this sync sees everything played so far.
         // The library it reads also gives the eras' library additions.
-        let library = await recorder?.pass(now: now).library ?? []
+        let library = await libraryForSync(now: now)
 
         var plays: [ListeningEvent] = []
         if let first = moments.first {
@@ -147,7 +195,6 @@ final class LibrarySync {
             if relinksPlaylists {
                 try PlaylistLedger(context: context).relinkPlaylists()
             }
-            await fillArtwork(now: now)
             return .synced(eras: result.eras.count, moments: moments.count)
         } catch {
             context.rollback()

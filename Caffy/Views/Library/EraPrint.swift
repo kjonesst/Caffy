@@ -3,8 +3,12 @@ import SwiftUI
 /// An era's print sitting on the river. Tapping it opens the era's music.
 struct EraPrint: View {
     let era: Era
-    let isSelected: Bool
-    let action: () -> Void
+
+    /// Opens the era's card. Read here rather than passed in, so opening a
+    /// card only redraws the prints, not the whole river.
+    @Environment(EraPresenter.self) private var presenter: EraPresenter?
+
+    private var isSelected: Bool { presenter?.era == era }
 
     var body: some View {
         // A sync can delete this era while it's on screen. Draw nothing for
@@ -16,11 +20,13 @@ struct EraPrint: View {
 
     @ViewBuilder
     private var content: some View {
-        Button(action: action) {
+        Button {
+            presenter?.present(era)
+        } label: {
             VStack(alignment: .leading, spacing: 0) {
                 // The era's newest photo stands for it on the river.
                 PhotoThumbnail(
-                    assetIdentifier: era.momentsNewestFirst.first?.photoAssetIdentifier,
+                    assetIdentifier: era.newestMoment?.photoAssetIdentifier,
                     seed: era.title,
                     size: CGSize(width: 180, height: 152)
                 )

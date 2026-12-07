@@ -82,6 +82,40 @@ struct CatalogBatcherTests {
         #expect(await catalog.requests.count == 1)
     }
 
+    /// Counts how many requests are in flight at once.
+    private actor SlowCatalog {
+        private(set) var inFlight = 0
+        private(set) var mostInFlight = 0
+
+        func fetch(_ ids: [String]) async throws -> [String: String] {
+            inFlight += 1
+            mostInFlight = max(mostInFlight, inFlight)
+            try await Task.sleep(for: .milliseconds(20))
+            inFlight -= 1
+            return Dictionary(uniqueKeysWithValues: ids.map { ($0, "song \($0)") })
+        }
+    }
+
+    @Test func batchesRunAFewAtATime() async throws {
+        let catalog = SlowCatalog()
+
+        let result = try await CatalogBatcher.fetch(Self.ids(1000), batchSize: 100, maxConcurrent: 3) { try await catalog.fetch($0) }
+
+        #expect(result.items.count == 1000)
+        #expect(result.requests == 10)
+        #expect(await catalog.mostInFlight == 3)
+    }
+
+    @Test func concurrentResultsComeBackInBatchOrder() async throws {
+        // Ids 37 and 237 can't be decoded; each is narrowed down in its own batch.
+        let catalog = Catalog(badIDs: ["37", "237"])
+
+        let result = try await CatalogBatcher.fetch(Self.ids(300), batchSize: 100, maxConcurrent: 3) { try await catalog.fetch($0) }
+
+        #expect(result.undecodableIDs == ["37", "237"])
+        #expect(result.items.count == 298)
+    }
+
     @Test func nothingToFetchMakesNoRequest() async throws {
         let catalog = Catalog()
 

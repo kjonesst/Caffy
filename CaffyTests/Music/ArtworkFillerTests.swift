@@ -83,6 +83,16 @@ struct ArtworkFillerTests {
         #expect(await lookup.lookups.count == 1)
     }
 
+    @Test func savedSongsAreOnlyRewrittenWhenSomeCanGetArt() {
+        let urls = ["1": Self.art("1")!]
+        // Only songs the catalog has no art for: nothing to rewrite.
+        #expect(!ArtworkFiller.anyCanGetArt([Self.song("2"), Self.song("library-9")], from: urls))
+        #expect(!ArtworkFiller.anyCanGetArt([Self.song("1")], from: [:]))
+        #expect(!ArtworkFiller.anyCanGetArt([], from: urls))
+        // A song still without art whose art is now cached.
+        #expect(ArtworkFiller.anyCanGetArt([Self.song("2"), Self.song("1")], from: urls))
+    }
+
     @Test func aFailedLookupCachesNothingAndChangesNothing() async throws {
         let (_, moment) = try insertLibrary()
 

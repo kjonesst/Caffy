@@ -6,9 +6,6 @@ import SwiftUI
 struct LibraryView: View {
     @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
 
-    /// Opens an era's card over the app.
-    @Environment(EraPresenter.self) private var presenter: EraPresenter?
-
     /// Where each print rests, in turn: its position across the river on a
     /// 390-point width, and its tilt in degrees.
     private static let resting: [(x: Double, tilt: Double)] = [(244, 3), (56, -3), (246, 2), (52, -2)]
@@ -63,9 +60,7 @@ struct LibraryView: View {
 
                 ForEach(Array(eras.enumerated()), id: \.element.id) { index, era in
                     let resting = Self.resting[index % Self.resting.count]
-                    EraPrint(era: era, isSelected: presenter?.era == era) {
-                        presenter?.present(era)
-                    }
+                    EraPrint(era: era)
                     .modifier(DriftingPrint(tilt: resting.tilt, drift: Self.drift(tilt: resting.tilt)))
                     .offset(
                         x: resting.x * scale,

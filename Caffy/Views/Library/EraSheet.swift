@@ -20,8 +20,10 @@ struct EraSheet: View {
     @State private var isPinned = false
     /// How far the list is pulled down past its top.
     @State private var overscroll: CGFloat = 0
-    /// How far the card has been dragged down by its top strip.
-    @State private var dragOffset: CGFloat = 0
+    /// How far the card has been dragged down by its top strip. Kept out of
+    /// `body` (only `SheetDragOffset` reads it), so a drag moves the card
+    /// without rebuilding its songs on every frame.
+    @State private var cardDrag = SheetDrag()
 
     static let cornerRadius: CGFloat = 40
     /// Half the compact pill's height: how far it rises above the card.
@@ -80,7 +82,7 @@ struct EraSheet: View {
                     .offset(y: -Self.pillOverhang)
             }
         }
-        .offset(y: dragOffset)
+        .modifier(SheetDragOffset(drag: cardDrag))
         .sensoryFeedback(.impact(weight: .light), trigger: isPinned)
         .onChange(of: canPin) { _, canPin in
             if !canPin { isPinned = false }
@@ -88,7 +90,9 @@ struct EraSheet: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // Worked out once per build: the playlist sorts every moment.
+        let songs = era.songs
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(era.whenLabel)
@@ -115,9 +119,9 @@ struct EraSheet: View {
                 .font(Theme.display(17))
 
             SongList(
-                sections: SongSection.groups(of: era.songs)
-                    + [SongSection(title: "You added in Apple Music", songs: era.appleMusicAdditions(besides: era.songs.map(\.song)))],
-                listenButton: hasPublisher && EraPublisher.canListen(to: era)
+                sections: SongSection.groups(of: songs)
+                    + [SongSection(title: "You added in Apple Music", songs: era.appleMusicAdditions(besides: songs.map(\.song)))],
+                listenButton: hasPublisher && EraPublisher.canListen(to: era, songs: songs)
                     ? AnyView(listenBar)
                     : nil
             )
@@ -174,7 +178,7 @@ struct EraSheet: View {
                     .onChanged { drag in
                         let down = drag.translation.height
                         // Follows a pull down; resists a push up.
-                        dragOffset = down > 0 ? down : -sqrt(-down) * 2
+                        cardDrag.offset = down > 0 ? down : -sqrt(-down) * 2
                     }
                     .onEnded { drag in
                         if drag.translation.height > Self.dragToClose
@@ -182,12 +186,28 @@ struct EraSheet: View {
                             onClose()
                         } else {
                             withAnimation(.spring(duration: 0.35, bounce: 0.2)) {
-                                dragOffset = 0
+                                cardDrag.offset = 0
                             }
                         }
                     }
             )
             .accessibilityHidden(true)
+    }
+}
+
+/// How far an `EraSheet` is dragged down by its top strip.
+@Observable
+private final class SheetDrag {
+    var offset: CGFloat = 0
+}
+
+/// Moves the card by the drag. Only this reads `SheetDrag.offset`, so each
+/// frame of a drag updates this modifier, not the card's contents.
+private struct SheetDragOffset: ViewModifier {
+    let drag: SheetDrag
+
+    func body(content: Content) -> some View {
+        content.offset(y: drag.offset)
     }
 }
 

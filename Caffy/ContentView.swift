@@ -52,10 +52,12 @@ struct ContentView: View {
             if eraPublisher == nil {
                 eraPublisher = EraPublisher.live(context: modelContext)
             }
-            // Before `showEras`, which keeps running while it watches the
-            // photo library.
-            await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music)
+            // Eras first: asking Apple Music about each published playlist
+            // takes a while, and the songs it finds can arrive a moment
+            // after the eras do. (`showEras` returns once the first sync is
+            // saved; the photo library is then watched in the background.)
             await showEras()
+            await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music)
         }
         // Photo access granted later, say from Settings: switch to the real library.
         .onChange(of: permissions.photos) { _, access in

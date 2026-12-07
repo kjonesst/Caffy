@@ -29,7 +29,8 @@ nonisolated enum MusicKitCatalog {
     /// Like `songs`, with a report of requests that failed to decode (see
     /// `CatalogBatcher`).
     static func fetch(_ ids: [String], batchSize: Int) async throws -> CatalogBatcher.Fetch<MusicKit.Song> {
-        try await CatalogBatcher.fetch(ids, batchSize: batchSize) { batch in
+        // A few batches at once: a first sync can need dozens of them.
+        try await CatalogBatcher.fetch(ids, batchSize: batchSize, maxConcurrent: 3) { batch in
             let request = MusicCatalogResourceRequest<MusicKit.Song>(matching: \.id, memberOf: batch.map { MusicItemID($0) })
             var found: [String: MusicKit.Song] = [:]
             for song in try await request.response().items {

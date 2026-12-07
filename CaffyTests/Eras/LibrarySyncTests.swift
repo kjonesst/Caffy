@@ -234,6 +234,87 @@ struct LibrarySyncTests {
         #expect(saved.era?.addedSongs?.map(\.song.id) == ["42"])
     }
 
+    /// A time a test can move forward.
+    private final class TestClock {
+        var now: Date
+        init(_ now: Date) { self.now = now }
+    }
+
+    @Test func aSyncRightAfterRecordingReusesThatLibraryRead() async throws {
+        let container = try CaffyStore.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let moment = try #require(Self.library.moments.first)
+        let music = FakeMusicLibrary([
+            LibrarySongSnapshot(
+                persistentID: 1, catalogID: "42", title: "Borderline", artist: "Tame Impala",
+                lastPlayedDate: moment.start, playCount: 3, dateAdded: moment.start
+            )
+        ])
+        let clock = TestClock(Self.library.now)
+        let sync = LibrarySync(
+            context: context,
+            reader: FixedLibrary(items: Self.photos(Self.library)),
+            listening: RecordedListeningSource(container: container),
+            recorder: ListeningRecorder(modelContainer: container, reader: music),
+            pipeline: EraPipeline(namer: SamplePlaceNamer(), sampler: SampleColorSampler(colors: [:])),
+            calendar: Self.library.calendar,
+            now: { clock.now }
+        )
+
+        // Coming back to the app: record, then sync because there were plays.
+        #expect(await sync.recordListening()?.newPlays == 1)
+        _ = await sync.sync()
+        #expect(await music.reads == 1)
+        let id = try #require(moment.photoIDs.first)
+        let saved = try #require(try context.fetch(FetchDescriptor<Moment>(predicate: #Predicate { $0.momentID == id })).first)
+        #expect(saved.songs?.map(\.id) == ["42"])
+        #expect(saved.era?.addedSongs?.map(\.song.id) == ["42"])
+
+        // A later sync reads the library again rather than reusing it.
+        _ = await sync.sync()
+        #expect(await music.reads == 2)
+
+        // So does one long after the last recording.
+        _ = await sync.recordListening()
+        clock.now = clock.now.addingTimeInterval(60)
+        _ = await sync.sync()
+        #expect(await music.reads == 4)
+    }
+
+    @Test func coverArtArrivesAfterTheSyncIsSaved() async throws {
+        let container = try CaffyStore.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let moment = try #require(Self.library.moments.first)
+        let music = FakeMusicLibrary([
+            LibrarySongSnapshot(
+                persistentID: 1, catalogID: "42", title: "Borderline", artist: "Tame Impala",
+                lastPlayedDate: moment.start, playCount: 3, dateAdded: moment.start
+            )
+        ])
+        let now = Self.library.now
+        let sync = LibrarySync(
+            context: context,
+            reader: FixedLibrary(items: Self.photos(Self.library)),
+            listening: RecordedListeningSource(container: container),
+            recorder: ListeningRecorder(modelContainer: container, reader: music),
+            pipeline: EraPipeline(namer: SamplePlaceNamer(), sampler: SampleColorSampler(colors: [:])),
+            calendar: Self.library.calendar,
+            now: { now },
+            artworkLookup: FakeCatalogLookup(knowing: ["42"])
+        )
+
+        _ = await sync.sync()
+        await sync.artworkFilled()
+
+        let id = try #require(moment.photoIDs.first)
+        let saved = try #require(try context.fetch(FetchDescriptor<Moment>(predicate: #Predicate { $0.momentID == id })).first)
+        #expect(saved.songs?.first?.artworkURL == URL(string: "https://art.example/42.jpg"))
+        // A second sync keeps the art (it's put on the songs before saving).
+        _ = await sync.sync()
+        await sync.artworkFilled()
+        #expect(saved.songs?.first?.artworkURL == URL(string: "https://art.example/42.jpg"))
+    }
+
     @Test func frozenErasWithNoPhotosDontHoldABoundary() {
         let scenario = Self.library
         let recent = scenario.now.addingTimeInterval(-20 * 24 * 60 * 60)
