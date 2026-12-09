@@ -35,18 +35,13 @@ struct EraCard: View {
         let moments = era.momentsNewestFirst
 
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Text(tag.uppercased())
-                    .font(Theme.mono(11, medium: true))
-                    .tracking(0.9)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .background(era.palette.ink)
-                    .foregroundStyle(era.palette.paper)
-                Spacer(minLength: 0)
-                Text(era.whenLabel)
-                    .font(Theme.handwritten(30))
-            }
+            Text(tag.uppercased())
+                .font(Theme.mono(11, medium: true))
+                .tracking(0.9)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .background(era.palette.ink)
+                .foregroundStyle(era.palette.paper)
 
             Text(era.title)
                 .font(Theme.display(56, weight: .heavy, relativeTo: .largeTitle))
@@ -65,6 +60,13 @@ struct EraCard: View {
             SongList(songs: songs + era.appleMusicAdditions(besides: songs), limit: Self.songLimit) {
                 presenter?.present(era)
             }
+
+            // At the foot of the card, clear of the profile button that
+            // floats over its top-right corner.
+            Text(era.whenLabel)
+                .font(Theme.handwritten(30))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 14)
         .padding(.top, 18)
