@@ -221,6 +221,42 @@ struct EraStoreTests {
         }
     }
 
+    @Test func aFrozenEraLeftAloneIsntRebuiltAndKeepsItsDate() async throws {
+        try await sync(Self.musicShift)
+        let frozen = try #require(try eras().first)
+        #expect(frozen.isFrozen)
+        let later = Self.musicShift.now.addingTimeInterval(Self.hour)
+
+        // Nothing about it can change, so saving skips rebuilding its playlist.
+        let result = await PipelineHarness.run(Self.musicShift, moments: Self.musicShift.moments, frozen: try store.frozenEras(), now: later)
+        let built = try #require(result.eras.first { $0.draft.id == frozen.eraID })
+        let stored = Dictionary(uniqueKeysWithValues: try allMoments().map { ($0.momentID!, $0) })
+        let mayChange = EraStore.songsMayChange(
+            frozen, to: built, lockedEraIDs: [frozen.eraID!],
+            momentIDsBefore: Set(frozen.moments.compactMap(\.momentID)), storedMoments: stored
+        )
+        #expect(!mayChange)
+
+        try store.save(result, moments: Self.musicShift.moments, now: later)
+        #expect(frozen.playlist?.lastUpdated == Self.musicShift.now)
+    }
+
+    @Test func aFrozenEraWhoseMomentsGetSongsAtLastMovesItsDate() async throws {
+        try await sync(Self.musicShift)
+        let frozen = try #require(try eras().first)
+        // As if it froze before its listening was recorded.
+        for moment in frozen.moments {
+            moment.setMatches(nil)
+        }
+        try context.save()
+
+        let later = Self.musicShift.now.addingTimeInterval(Self.hour)
+        try await sync(Self.musicShift, now: later)
+
+        #expect(!frozen.songs.isEmpty)
+        #expect(frozen.playlist?.lastUpdated == later)
+    }
+
     @Test func momentsSaveWhetherTheirPlaysWereObserved() async throws {
         let result = try await sync(Self.musicShift)
         let moment = try #require(try allMoments().first { !($0.songs ?? []).isEmpty })
@@ -296,9 +332,13 @@ struct EraStoreTests {
         #expect(frozen.isFrozen)
         #expect(addedTitles(frozen).isEmpty)
 
-        // With the library: the frozen era takes its additions.
-        try await sync(Self.musicShift(adding: ["Sorry I Missed Your Party"], then: ["Baby"]))
+        // With the library: the frozen era takes its additions, and its
+        // playlist counts as updated.
+        let withLibrary = Self.musicShift(adding: ["Sorry I Missed Your Party"], then: ["Baby"])
+        let later = withLibrary.now.addingTimeInterval(Self.hour)
+        try await sync(withLibrary, now: later)
         #expect(addedTitles(frozen) == ["Sorry I Missed Your Party"])
+        #expect(frozen.playlist?.lastUpdated == later)
         #expect(frozen.songs.contains { $0.evidence == .libraryAdded && $0.song.title == "Sorry I Missed Your Party" })
 
         // Different additions later don't change a frozen era's.

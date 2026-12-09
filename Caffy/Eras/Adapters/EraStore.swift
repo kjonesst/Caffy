@@ -33,26 +33,53 @@ struct EraStore {
     /// - Eras and moments that are no longer in the result are deleted,
     ///   including sample data from before the pipeline ran.
     /// - A playlist's `lastUpdated` moves to `now` only when its songs change.
+    ///
+    /// Telling whether songs changed means building the era's playlist before
+    /// and after, which is the slowest part of a save (it reads every
+    /// moment's songs). So it's only done for eras whose songs could change
+    /// (see `songsMayChange`): in a long library most eras are frozen, and
+    /// their songs stay as they are.
     func save(_ result: EraPipelineResult, moments: [PhotoMoment], now: Date) throws {
         let storedEras = try context.fetch(FetchDescriptor<Era>())
         let storedMoments = try context.fetch(FetchDescriptor<Moment>())
 
-        // Remember each era's moments and songs before anything moves.
+        // Remember each era's moments before anything moves.
         var momentIDsBefore: [PersistentIdentifier: Set<String>] = [:]
-        var songIDsBefore: [PersistentIdentifier: Set<String>] = [:]
         for era in storedEras {
             momentIDsBefore[era.persistentModelID] = Set(era.moments.compactMap(\.momentID))
-            songIDsBefore[era.persistentModelID] = Set(era.songs.map(\.id))
         }
         let lockedEraIDs = Set(storedEras.filter(\.isFrozen).compactMap(\.eraID))
 
+        // Which stored era each built era reuses, if any. Worked out before
+        // anything changes, exactly as it would be while saving.
+        var unmatched = storedEras.sorted { ($0.startDate, $0.eraID ?? "") < ($1.startDate, $1.eraID ?? "") }
+        let reused: [Era?] = result.eras.map { built in
+            matchIndex(for: built.draft, in: unmatched, momentIDsBefore: momentIDsBefore).map { unmatched.remove(at: $0) }
+        }
+
+        // The songs before, for the eras whose songs could change.
+        let storedByMomentID = Dictionary(
+            storedMoments.compactMap { moment in moment.momentID.map { ($0, moment) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var songIDsBefore: [PersistentIdentifier: Set<String>] = [:]
+        for (built, era) in zip(result.eras, reused) {
+            guard let era else { continue }
+            let mayChange = Self.songsMayChange(
+                era, to: built, lockedEraIDs: lockedEraIDs,
+                momentIDsBefore: momentIDsBefore[era.persistentModelID], storedMoments: storedByMomentID
+            )
+            if mayChange {
+                songIDsBefore[era.persistentModelID] = Set(era.songs.map(\.id))
+            }
+        }
+
         let moments = saveMoments(result, moments: moments, stored: storedMoments, lockedEraIDs: lockedEraIDs)
 
-        var unmatched = storedEras.sorted { ($0.startDate, $0.eraID ?? "") < ($1.startDate, $1.eraID ?? "") }
-        for built in result.eras {
+        for (built, reusedEra) in zip(result.eras, reused) {
             let era: Era
-            if let index = matchIndex(for: built.draft, in: unmatched, momentIDsBefore: momentIDsBefore) {
-                era = unmatched.remove(at: index)
+            if let reusedEra {
+                era = reusedEra
             } else {
                 era = Era(title: "", whenLabel: "", summary: "", startDate: built.draft.start, palette: built.palette)
                 context.insert(era)
@@ -72,10 +99,10 @@ struct EraStore {
                 }
             }
 
-            let songIDs = Set(era.songs.map(\.id))
             if let playlist = era.playlist {
                 playlist.assign(built.content.title, to: \.name)
-                if songIDs != songIDsBefore[era.persistentModelID] {
+                // No "before" means its songs couldn't have changed.
+                if let before = songIDsBefore[era.persistentModelID], Set(era.songs.map(\.id)) != before {
                     playlist.lastUpdated = now
                 }
             } else {
@@ -170,6 +197,29 @@ struct EraStore {
         }
         if reset > 0 { try context.save() }
         return reset
+    }
+
+    /// Whether `era`'s playlist could have different songs once it's updated
+    /// to `built`. Cheap: it builds no playlists, only compares what they're
+    /// built from.
+    ///
+    /// An open era always could. A frozen era's songs only change in the few
+    /// ways `save` allows: moments joining or leaving it, its library
+    /// additions arriving (once), its corroborated songs changing, or a
+    /// moment that was never matched, or whose plays weren't yet told apart,
+    /// being filled in. Both of those last leave `songObserved` empty.
+    static func songsMayChange(
+        _ era: Era,
+        to built: BuiltEra,
+        lockedEraIDs: Set<String>,
+        momentIDsBefore: Set<String>?,
+        storedMoments: [String: Moment]
+    ) -> Bool {
+        guard lockedEraIDs.contains(built.draft.id) else { return true }
+        if Set(built.draft.momentIDs) != momentIDsBefore { return true }
+        if (era.addedSongs ?? []).isEmpty && !built.addedSongs.isEmpty { return true }
+        if era.corroboratedSongIDs != built.corroboratedSongIDs.sorted() { return true }
+        return built.draft.momentIDs.contains { storedMoments[$0]?.songObserved == nil }
     }
 
     /// The stored era to reuse for `draft`: the one with the same id, or else

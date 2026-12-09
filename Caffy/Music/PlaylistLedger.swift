@@ -73,6 +73,19 @@ struct PlaylistLedger {
         if changed { try context.save() }
     }
 
+    /// The added songs the listen button has already announced for an
+    /// era's playlist (see `EraPublisher.newAdditions(for:)`).
+    func announcedAdditionKeys(forEraID eraID: String) throws -> [String]? {
+        try record(forEraID: eraID)?.announcedAdditionKeys
+    }
+
+    /// Records which added songs have been announced. Needs a saved link first.
+    func setAnnouncedAdditionKeys(_ keys: [String], forEraID eraID: String) throws {
+        guard let record = try record(forEraID: eraID) else { return }
+        record.assign(keys, to: \.announcedAdditionKeys)
+        try context.save()
+    }
+
     /// The photo already put in the cover album for an era's playlist.
     func coverPhotoID(forEraID eraID: String) throws -> String? {
         try record(forEraID: eraID)?.coverPhotoID

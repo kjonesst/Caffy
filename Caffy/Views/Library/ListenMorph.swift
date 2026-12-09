@@ -133,7 +133,14 @@ private struct TuckShape: Shape {
     var height: Double
     var corner: Double
 
+    /// How far past its frame the bar may draw while it isn't tucking, so its
+    /// press splash isn't cut off.
+    private static let restingOverhang = 120.0
+
     func path(in rect: CGRect) -> Path {
+        if width >= 1, height >= 1, corner <= 0 {
+            return Path(rect.insetBy(dx: -Self.restingOverhang, dy: -Self.restingOverhang))
+        }
         let size = CGSize(width: rect.width * max(width, 0), height: rect.height * max(height, 0))
         let frame = CGRect(
             x: rect.midX - size.width / 2,

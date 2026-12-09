@@ -28,6 +28,10 @@ final class PublishedPlaylistRecord {
     /// (see `CoverAlbum`). Kept so it's added once, and stays the same photo
     /// even as the era's newest photo changes. `nil` until added.
     var coverPhotoID: String?
+    /// Songs the user added to the playlist in Apple Music that the listen
+    /// button has already announced, as `PublishedTrack.key`s. Optional, so
+    /// existing records gain it on their own; `nil` means none yet.
+    var announcedAdditionKeys: [String]?
 
     init(eraID: String, link: PlaylistLink) {
         self.eraID = eraID

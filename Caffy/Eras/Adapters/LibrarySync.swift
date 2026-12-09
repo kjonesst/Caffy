@@ -93,7 +93,8 @@ final class LibrarySync {
             recorder: ListeningRecorder(modelContainer: context.container, reader: MediaPlayerLibraryReader()),
             pipeline: EraPipeline(namer: MapKitPlaceLookup.cachedNamer(), sampler: PhotoKitColorSampler()),
             relinksPlaylists: true,
-            artworkLookup: LiveCatalogSongLookup()
+            // A few requests at once: a first sync can need dozens of them.
+            artworkLookup: LiveCatalogSongLookup(maxConcurrent: 3)
         )
     }
 

@@ -98,140 +98,41 @@ struct SongList: View {
     }
 }
 
-/// What a listen button says: ready, working, or what went wrong.
-struct ListenDisplay: Equatable {
-    var title: String
-    /// Publishing is under way: shows a spinner and ignores taps.
-    var isWorking = false
-    /// Something stopped it; the title says what, and a tap tries again
-    /// (or opens Settings, where that's the fix).
-    var isProblem = false
-
-    static let ready = ListenDisplay(title: String(localized: "Listen in Apple Music"))
-}
-
 /// The big listen button on an era's card, printed in the era's colours.
 /// It only draws; `EraListenButton` decides what it says and does.
 struct ListenPill: View {
     let palette: EraPalette
     var display: ListenDisplay = .ready
+    var effects = ListenEffects()
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Group {
-                    if display.isWorking {
-                        ProgressView().tint(palette.ink)
-                    } else {
-                        Image(systemName: display.isProblem ? "exclamationmark" : "play.fill")
-                            .font(.system(size: 18, weight: display.isProblem ? .bold : .regular))
-                    }
-                }
-                .foregroundStyle(palette.ink)
-                .frame(width: 48, height: 48)
-                .background(palette.paper, in: .circle)
-
-                Text(display.title)
-                    .font(Theme.display(display.isProblem ? 17 : 20, weight: .heavy))
-                    .tracking(-0.2)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentTransition(.opacity)
-
-                Image(systemName: display.isProblem ? "arrow.clockwise" : "arrow.up.right")
-                    .font(.system(size: 17, weight: .bold))
-                    .opacity(display.isWorking ? 0 : 1)
-            }
-            .foregroundStyle(palette.paper)
-            .padding(.leading, 8)
-            .padding(.trailing, 22)
-            .padding(.vertical, 8)
-            .frame(minHeight: 64)
-            .background {
-                // The inner shadow is the thin highlight along the top edge.
-                Capsule()
-                    .fill(palette.ink.shadow(.inner(color: .white.opacity(0.35), radius: 0, y: 1)))
-                    .shadow(color: Color(hex: 0x281206).opacity(0.34), radius: 11, y: 10)
-            }
-            .contentShape(.capsule)
-            .animation(.easeOut(duration: 0.2), value: display)
-        }
-        .buttonStyle(.plain)
-        .disabled(display.isWorking)
-        .accessibilityLabel(display.title)
-        .accessibilityHint(display.isProblem ? "Tries again" : "Opens this era's playlist in Apple Music, making it first if needed")
+        ListenStateButton(look: ListenButtonLook(kind: .pill, palette: palette), display: display, effects: effects, action: action)
     }
 }
 
-/// The plain listen button above an era's full song list.
+/// The plain listen bar above an era's full song list.
 struct PlainListenButton: View {
+    let palette: EraPalette
     var display: ListenDisplay = .ready
+    var effects = ListenEffects()
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if display.isWorking {
-                    ProgressView().tint(Theme.cream)
-                }
-                Text(display.title)
-                    .font(Theme.display(16))
-                    .multilineTextAlignment(.center)
-            }
-            .foregroundStyle(Theme.cream)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(Theme.ink)
-        }
-        .buttonStyle(.plain)
-        .disabled(display.isWorking)
-        .accessibilityHint(display.isProblem ? "Tries again" : "Opens this era's playlist in Apple Music, making it first if needed")
+        ListenStateButton(look: ListenButtonLook(kind: .plain, palette: palette), display: display, effects: effects, action: action)
     }
 }
 
 /// The small ink pill an era's card pins over its top edge once the plain
 /// button scrolls up to it. Says the same things the plain button does.
 struct CompactListenPill: View {
+    let palette: EraPalette
     var display: ListenDisplay = .ready
+    var effects = ListenEffects()
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Group {
-                    if display.isWorking {
-                        ProgressView()
-                            .tint(Theme.cream)
-                            .controlSize(.small)
-                    } else {
-                        Image(systemName: display.isProblem ? "exclamationmark" : "play.fill")
-                            .font(.system(size: 13, weight: .bold))
-                    }
-                }
-                .frame(width: 16)
-
-                Text(display.title)
-                    .font(Theme.display(15))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .contentTransition(.opacity)
-            }
-            .foregroundStyle(Theme.cream)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .background {
-                Capsule()
-                    .fill(Theme.ink.shadow(.inner(color: .white.opacity(0.25), radius: 0, y: 1)))
-                    .shadow(color: Color(hex: 0x281206).opacity(0.28), radius: 8, y: 6)
-            }
-            .contentShape(.capsule)
-            .animation(.easeOut(duration: 0.2), value: display)
-        }
-        .buttonStyle(.plain)
-        .disabled(display.isWorking)
-        .accessibilityLabel(display.title)
-        .accessibilityHint(display.isProblem ? "Tries again" : "Opens this era's playlist in Apple Music, making it first if needed")
+        ListenStateButton(look: ListenButtonLook(kind: .compact, palette: palette), display: display, effects: effects, action: action)
     }
 }
 
@@ -300,13 +201,30 @@ struct SongArtwork: View {
     }
 }
 
+#Preview("Listen buttons") {
+    let creeping = EraPublisher.PublishProgress(step: .matching, since: .now, isUpdate: false)
+    let stalled = EraPublisher.PublishProgress(step: .creating, since: .now.addingTimeInterval(-10), isUpdate: false)
+    let states: [ListenDisplay] = [
+        .ready, .visit, .update(count: 2), .loading(creeping), .loading(stalled), .finished,
+        .problem("Couldn't reach Apple Music. Tap to try again")
+    ]
+    ScrollView {
+        VStack(spacing: 18) {
+            ForEach(Array(states.enumerated()), id: \.offset) { _, display in
+                ListenPill(palette: .rust, display: display) {}
+                PlainListenButton(palette: .rust, display: display) {}
+                CompactListenPill(palette: .rust, display: display) {}
+            }
+        }
+        .padding(.horizontal, 70)
+        .padding(.vertical, 40)
+    }
+    .background(Theme.cream)
+}
+
 #Preview {
     VStack {
-        ListenPill(palette: .rust) {}
-        ListenPill(palette: .rust, display: ListenDisplay(title: "Making your playlist…", isWorking: true)) {}
-        CompactListenPill {}
-        CompactListenPill(display: ListenDisplay(title: "Couldn't reach Apple Music. Tap to try again", isProblem: true)) {}
-        SongList(songs: SampleData.previewSongs, listenButton: AnyView(PlainListenButton {}))
+        SongList(songs: SampleData.previewSongs, listenButton: AnyView(PlainListenButton(palette: .rust) {}))
         SongList(sections: [
             SongSection(title: "Playing at these moments", songs: Array(SampleData.previewSongs.prefix(2))),
             SongSection(title: "Added to your library around this time", songs: Array(SampleData.previewSongs.suffix(2)))

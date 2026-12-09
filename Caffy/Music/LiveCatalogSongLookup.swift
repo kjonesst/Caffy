@@ -7,9 +7,13 @@ import MusicKit
 /// Apple Music access.
 nonisolated struct LiveCatalogSongLookup: CatalogSongLookup {
     var batchSize = MusicKitCatalog.defaultBatchSize
+    /// How many catalog requests may run at once. One by default, as
+    /// publishing needs; the background cover-art pass uses a few.
+    var maxConcurrent = 1
 
     func songs(catalogIDs: [String]) async throws -> [String: CatalogSong] {
-        try await MusicKitCatalog.songs(catalogIDs, batchSize: batchSize).mapValues(MusicKitCatalog.catalogSong)
+        try await MusicKitCatalog.songs(catalogIDs, batchSize: batchSize, maxConcurrent: maxConcurrent)
+            .mapValues(MusicKitCatalog.catalogSong)
     }
 }
 
@@ -22,15 +26,18 @@ nonisolated enum MusicKitCatalog {
     /// The catalog songs for `ids`, by id. Repeated ids are fetched once, in
     /// batches of `batchSize`. Ids the catalog doesn't return, or whose
     /// response can't be decoded, are left out.
-    static func songs(_ ids: [String], batchSize: Int) async throws -> [String: MusicKit.Song] {
-        try await fetch(ids, batchSize: batchSize).items
+    static func songs(_ ids: [String], batchSize: Int, maxConcurrent: Int = 1) async throws -> [String: MusicKit.Song] {
+        try await fetch(ids, batchSize: batchSize, maxConcurrent: maxConcurrent).items
     }
 
     /// Like `songs`, with a report of requests that failed to decode (see
     /// `CatalogBatcher`).
-    static func fetch(_ ids: [String], batchSize: Int) async throws -> CatalogBatcher.Fetch<MusicKit.Song> {
-        // A few batches at once: a first sync can need dozens of them.
-        try await CatalogBatcher.fetch(ids, batchSize: batchSize, maxConcurrent: 3) { batch in
+    ///
+    /// One request at a time unless `maxConcurrent` says otherwise: running
+    /// several at once is only used for cover art, where a failed request
+    /// just means the art comes a sync later. Publishing stays one at a time.
+    static func fetch(_ ids: [String], batchSize: Int, maxConcurrent: Int = 1) async throws -> CatalogBatcher.Fetch<MusicKit.Song> {
+        try await CatalogBatcher.fetch(ids, batchSize: batchSize, maxConcurrent: maxConcurrent) { batch in
             let request = MusicCatalogResourceRequest<MusicKit.Song>(matching: \.id, memberOf: batch.map { MusicItemID($0) })
             var found: [String: MusicKit.Song] = [:]
             for song in try await request.response().items {
