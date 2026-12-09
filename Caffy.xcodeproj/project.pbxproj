@@ -6,6 +6,10 @@
 	objectVersion = 90;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		7A11E0012F00000000000001 /* Lottie in Frameworks */ = {isa = PBXBuildFile; productRef = 7A11E0022F00000000000001 /* Lottie */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		2C3D622930A2AD320051D5ED /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -38,6 +42,7 @@
 		000000000000000130000000 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				7A11E0012F00000000000001 /* Lottie in Frameworks */,
 			);
 		};
 		2C3D622230A2AD320051D5ED /* Frameworks */ = {
@@ -83,6 +88,9 @@
 				000000000000000000000010 /* Caffy */,
 			);
 			name = Caffy;
+			packageProductDependencies = (
+				7A11E0022F00000000000001 /* Lottie */,
+			);
 			productName = MyApp;
 			productReference = 000000000000000000000120 /* Caffy.app */;
 			productType = "com.apple.product-type.application";
@@ -136,6 +144,9 @@
 			);
 			mainGroup = 000000000000000000000001;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				7A11E0032F00000000000001 /* XCRemoteSwiftPackageReference "lottie-spm" */,
+			);
 			preferredProjectObjectVersion = 90;
 			productRefGroup = 000000000000000000000020 /* Products */;
 			projectDirPath = "";
@@ -489,6 +500,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		7A11E0032F00000000000001 /* XCRemoteSwiftPackageReference "lottie-spm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/airbnb/lottie-spm";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 4.5.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7A11E0022F00000000000001 /* Lottie */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7A11E0032F00000000000001 /* XCRemoteSwiftPackageReference "lottie-spm" */;
+			productName = Lottie;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 000000000000000000000000 /* Project object */;
 }

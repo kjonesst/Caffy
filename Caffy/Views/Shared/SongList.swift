@@ -94,8 +94,13 @@ struct SongList: View {
         .padding(.horizontal, 10)
         .padding(.top, showsListenButton ? 10 : 4)
         .padding(.bottom, showsListenButton ? 4 : 6)
-        .background(Theme.cream)
+        // A background shape rather than a clip, so the listen button's
+        // splash can still reach past the panel.
+        .background(Theme.cream, in: .rect(cornerRadius: Self.cornerRadius, style: .continuous))
     }
+
+    /// The panel's small rounded corners.
+    static let cornerRadius: CGFloat = 8
 }
 
 /// The big listen button on an era's card, printed in the era's colours.
