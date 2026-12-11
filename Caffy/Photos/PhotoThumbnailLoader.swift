@@ -20,9 +20,20 @@ final class PhotoThumbnailLoader {
 
     private let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
-        cache.countLimit = 200
+        cache.totalCostLimit = cacheLimit
         return cache
     }()
+
+    /// How many bytes of photos the cache keeps: about seven of Home's cards.
+    /// By size rather than by count, because a big print takes many times the
+    /// memory of a small one.
+    private nonisolated static let cacheLimit = 64 * 1024 * 1024
+
+    /// The memory a decoded photo takes, in bytes.
+    nonisolated static func cost(of image: UIImage) -> Int {
+        guard let image = image.cgImage else { return 0 }
+        return image.bytesPerRow * image.height
+    }
 
     /// Whether `identifier` is a library photo Caffy may show: not missing,
     /// not sample data, and with photo access granted. Checked before asking
@@ -70,7 +81,7 @@ final class PhotoThumbnailLoader {
         if let cached = cache.object(forKey: key) { return cached }
 
         guard let image = await Self.load(identifier, size: size) else { return nil }
-        cache.setObject(image, forKey: key)
+        cache.setObject(image, forKey: key, cost: Self.cost(of: image))
         return image
     }
 

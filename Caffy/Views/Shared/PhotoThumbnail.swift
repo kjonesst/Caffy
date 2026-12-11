@@ -4,7 +4,8 @@ import SwiftUI
 ///
 /// Shows `PhotoPlaceholder` until the photo loads, and keeps showing it when
 /// there's no photo to load: sample data, no photo access, or a photo that's
-/// gone from the library.
+/// gone from the library. Also while `loadsPhotos` is off, when it lets go of
+/// the photo it had.
 struct PhotoThumbnail: View {
     /// The PhotoKit identifier of the photo to show.
     let assetIdentifier: String?
@@ -16,6 +17,7 @@ struct PhotoThumbnail: View {
     var showsIcon = true
 
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.loadsPhotos) private var loadsPhotos
     @State private var image: UIImage?
 
     var body: some View {
@@ -32,7 +34,11 @@ struct PhotoThumbnail: View {
             .accessibilityHidden(true)
             // Reloads when the photo or its size changes, and stops if the
             // view goes away first.
-            .task(id: "\(assetIdentifier ?? "")|\(Int(size.width))x\(Int(size.height))") {
+            .task(id: "\(assetIdentifier ?? "")|\(Int(size.width))x\(Int(size.height))|\(loadsPhotos)") {
+                guard loadsPhotos else {
+                    image = nil
+                    return
+                }
                 let pixels = CGSize(width: size.width * displayScale, height: size.height * displayScale)
                 // Already loaded (shown before, or the same photo elsewhere):
                 // show it straight away, without fading in again.

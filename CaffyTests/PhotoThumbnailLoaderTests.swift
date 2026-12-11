@@ -1,5 +1,6 @@
 import Photos
 import Testing
+import UIKit
 @testable import Caffy
 
 /// Tests for when `PhotoThumbnailLoader` asks PhotoKit for a photo at all.
@@ -34,6 +35,38 @@ struct PhotoThumbnailLoaderTests {
         let large = PhotoThumbnailLoader.cacheKey(for: Self.realID, requestSize: CGSize(width: 640, height: 448))
         #expect(small != large)
         #expect(large == "\(Self.realID)|640x448")
+    }
+
+    /// The cache's limit is in bytes, so a photo that cost nothing would
+    /// never be dropped.
+    @Test func photosCostTheMemoryTheyTake() {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let size = CGSize(width: 640, height: 448)
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.orange.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        #expect(PhotoThumbnailLoader.cost(of: image) >= 640 * 448 * 4)
+    }
+
+    // MARK: - Near the screen
+
+    /// A card 1,000 points tall, on a screen 800 tall.
+    private static func isNear(cardTopAt top: CGFloat) -> Bool {
+        PhotosNearScreen.isNear(size: CGSize(width: 350, height: 1_000), visible: CGRect(x: 0, y: -top, width: 350, height: 800))
+    }
+
+    @Test func cardsLoadPhotosWithinAScreenOfTheScreen() {
+        #expect(Self.isNear(cardTopAt: 0))
+        // Coming up from below, and gone off the top.
+        #expect(Self.isNear(cardTopAt: 1_599))
+        #expect(!Self.isNear(cardTopAt: 1_601))
+        #expect(Self.isNear(cardTopAt: -1_799))
+        #expect(!Self.isNear(cardTopAt: -1_801))
+        // Not in a scroll view.
+        #expect(PhotosNearScreen.isNear(size: CGSize(width: 350, height: 1_000), visible: nil))
     }
 
     @Test func samplePhotoIDsUseThePrefix() {
