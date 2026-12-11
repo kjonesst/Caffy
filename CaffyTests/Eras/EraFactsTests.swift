@@ -20,7 +20,7 @@ struct EraFactsTests {
     private static func build(_ scenario: Scenario, namer: some PlaceNamer = SamplePlaceNamer()) async -> Built {
         let home = HomeInference.infer(scenario.moments, calendar: scenario.calendar)
         let drafts = EraSegmenter.segment(scenario.moments, plays: scenario.plays, home: home, now: scenario.now, calendar: scenario.calendar)
-        let names = await EraFacts.placeNames(for: drafts, moments: scenario.moments, home: home, namer: namer)
+        let names = await EraFacts.knownPlaces(for: drafts, moments: scenario.moments, home: home, namer: namer).names
         let facts = EraFacts.make(
             for: drafts, moments: scenario.moments, plays: scenario.plays,
             home: home, names: names, now: scenario.now, calendar: scenario.calendar
@@ -132,7 +132,7 @@ struct EraFactsTests {
         #expect(!built.titles[0].isEmpty)
     }
 
-    // MARK: - Looking up names
+    // MARK: - Asking for names
 
     /// Records every coordinate it's asked about, in order.
     private actor Lookups {
@@ -142,13 +142,17 @@ struct EraFactsTests {
 
     private struct RecordingNamer: PlaceNamer {
         let lookups: Lookups
-        func name(for coordinate: Coordinate) async -> PlaceName? {
+        func known(_ coordinate: Coordinate) async -> PlaceLookupResult? {
             await lookups.record(coordinate)
-            return await SamplePlaceNamer().name(for: coordinate)
+            return await SamplePlaceNamer().known(coordinate)
+        }
+        func lookUp(_ coordinate: Coordinate) async -> PlaceLookupResult {
+            Issue.record("Nothing should be looked up here")
+            return .failed
         }
     }
 
-    @Test func eachPlaceIsLookedUpOnceInOrder() async {
+    @Test func eachPlaceIsAskedAboutOnceInOrder() async {
         let scenario = Self.weekendAway
             .trip(to: .hobart, nights: 2)
             .live(at: .sydney, days: 14)
@@ -158,7 +162,7 @@ struct EraFactsTests {
         let drafts = EraSegmenter.segment(scenario.moments, plays: scenario.plays, home: home, now: scenario.now, calendar: scenario.calendar)
         let lookups = Lookups()
 
-        let names = await EraFacts.placeNames(for: drafts, moments: scenario.moments, home: home, namer: RecordingNamer(lookups: lookups))
+        let names = await EraFacts.knownPlaces(for: drafts, moments: scenario.moments, home: home, namer: RecordingNamer(lookups: lookups)).names
         let ids = EraFacts.clustersToName(for: drafts, moments: scenario.moments, home: home)
 
         #expect(ids == ids.sorted())

@@ -24,8 +24,8 @@ nonisolated struct EraFacts: Equatable, Sendable {
     /// Set when the era starts because the user moved.
     let homeChange: HomeChange?
     /// Home's name for a home era; the destinations in visit order for a trip.
-    /// Empty when no name is known.
-    let placeNames: [String]
+    /// Empty when no name is known, or not yet (see `UnnamedEra`).
+    var placeNames: [String]
     /// The latitude of the era's place, to tell southern seasons from
     /// northern ones. `nil` when no photo has a location.
     let latitude: Double?
@@ -43,7 +43,7 @@ nonisolated extension EraFacts {
     /// Gathers the facts for every draft, in the same order.
     ///
     /// `names` maps place cluster ids (see `HomeTimeline.clusters`) to their
-    /// names, as found by `placeNames(for:moments:home:namer:)`.
+    /// names, as found by `knownPlaces(for:moments:home:namer:)`.
     static func make(
         for drafts: [EraDraft],
         moments: [PhotoMoment],
@@ -69,12 +69,11 @@ nonisolated extension EraFacts {
 
         for draft in ordered {
             let last = lastPhoto(of: draft, byID: byID)
-            let draftMoments = draft.momentIDs.compactMap { byID[$0] }
 
             switch draft.kind {
             case .trip:
                 let days = wholeDays(from: draft.start, to: last, calendar: calendar)
-                let destinations = uniqueInOrder(draftMoments.compactMap { $0.coordinate.flatMap(home.cluster(containing:))?.id })
+                let destinations = placeClusters(of: draft, byID: byID, home: home)
                 facts[draft.id] = EraFacts(
                     id: draft.id,
                     kind: .trip,
@@ -92,8 +91,7 @@ nonisolated extension EraFacts {
             case .home:
                 let interval = DateInterval(start: draft.start, end: max(draft.start, draft.end ?? now))
                 let listening = ListeningProfile(Self.plays(in: interval, from: sortedPlays, excluding: tripDays))
-                let clusterID = draft.centre.flatMap(home.cluster(containing:))?.id
-                    ?? home.home(on: draft.start)?.id
+                let clusterID = placeClusters(of: draft, byID: byID, home: home).first
 
                 var change: HomeChange?
                 if draft.startReason == .homeChange, let clusterID {
@@ -123,37 +121,46 @@ nonisolated extension EraFacts {
     /// home era's home and each trip's destinations.
     static func clustersToName(for drafts: [EraDraft], moments: [PhotoMoment], home: HomeTimeline) -> [Int] {
         let byID = Dictionary(moments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var ids = Set<Int>()
-        for draft in drafts {
-            switch draft.kind {
-            case .home:
-                if let id = draft.centre.flatMap(home.cluster(containing:))?.id ?? home.home(on: draft.start)?.id {
-                    ids.insert(id)
-                }
-            case .trip:
-                for moment in draft.momentIDs.compactMap({ byID[$0] }) {
-                    if let id = moment.coordinate.flatMap(home.cluster(containing:))?.id {
-                        ids.insert(id)
-                    }
-                }
-            }
-        }
-        return ids.sorted()
+        return Set(drafts.flatMap { placeClusters(of: $0, byID: byID, home: home) }).sorted()
     }
 
-    /// Looks up the name of every place the eras need, one at a time in id
-    /// order so the lookups always happen in the same order.
-    static func placeNames(
+    /// The place clusters one era's title can mention, in the order it would:
+    /// a home era's home, or a trip's destinations as they were visited.
+    static func placeClusters(of draft: EraDraft, byID: [String: PhotoMoment], home: HomeTimeline) -> [Int] {
+        switch draft.kind {
+        case .home:
+            let id = draft.centre.flatMap(home.cluster(containing:))?.id ?? home.home(on: draft.start)?.id
+            return id.map { [$0] } ?? []
+        case .trip:
+            return uniqueInOrder(draft.momentIDs.compactMap { byID[$0]?.coordinate.flatMap(home.cluster(containing:))?.id })
+        }
+    }
+
+    /// What's known about the places the eras need, by cluster id.
+    struct KnownPlaces {
+        var names: [Int: PlaceName] = [:]
+        /// Places that haven't been looked up yet, or whose lookup failed.
+        /// A place that was looked up and has no name isn't one of these.
+        var unknown: Set<Int> = []
+    }
+
+    /// Asks `namer` what it already knows about every place the eras need.
+    /// Nothing is looked up, so this never waits for the network.
+    static func knownPlaces(
         for drafts: [EraDraft],
         moments: [PhotoMoment],
         home: HomeTimeline,
         namer: some PlaceNamer
-    ) async -> [Int: PlaceName] {
-        var names: [Int: PlaceName] = [:]
+    ) async -> KnownPlaces {
+        var places = KnownPlaces()
         for id in clustersToName(for: drafts, moments: moments, home: home) {
-            names[id] = await namer.name(for: home.clusters[id].centre)
+            switch await namer.known(home.clusters[id].centre) {
+            case .found(let name): places.names[id] = name
+            case .notFound: break
+            case .failed, nil: places.unknown.insert(id)
+            }
         }
-        return names
+        return places
     }
 
     // MARK: - Helpers

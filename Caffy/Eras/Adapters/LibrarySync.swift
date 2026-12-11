@@ -25,6 +25,9 @@ enum LibrarySyncOutcome: Equatable {
 /// the photo reading run off the main actor; reading and saving the database
 /// happens here, on it.
 ///
+/// Place names and cover art need the network, so they're looked up after the
+/// eras are saved, and filled in as they arrive.
+///
 /// A sync asked for while one is running isn't lost: the running one goes
 /// round again when it finishes, so the database always ends up matching the
 /// latest library.
@@ -66,6 +69,10 @@ final class LibrarySync {
     @ObservationIgnored private var freshPass: (pass: RecordPass, at: Date)?
     /// Cover art being looked up after the last sync (see `sync()`).
     @ObservationIgnored private var artworkTask: Task<Void, Never>?
+    /// Eras saved without all their places' names, oldest first (see `nameEras()`).
+    @ObservationIgnored private var unnamedEras: [UnnamedEra] = []
+    /// The places being looked up for `unnamedEras`.
+    @ObservationIgnored private var namingTask: Task<Void, Never>?
     /// How old a `freshPass` may be and still stand in for a new read.
     private static let freshPassLifetime: TimeInterval = 30
 
@@ -144,6 +151,7 @@ final class LibrarySync {
         if case .synced = outcome {
             fillArtworkLater()
         }
+        startNamingEras()
         return outcome
     }
 
@@ -159,6 +167,60 @@ final class LibrarySync {
         artworkTask = Task {
             await previous?.value
             await fillArtwork(now: started)
+        }
+    }
+
+    /// Tries again to name eras whose places couldn't be looked up, say
+    /// because the iPhone was offline. Does nothing when there are none, or
+    /// when a sync or a lookup is running (a sync does this itself).
+    func retryNamingEras() {
+        guard !isRunning, namingTask == nil else { return }
+        startNamingEras()
+    }
+
+    /// Waits for the place lookups the last sync started. For tests.
+    func erasNamed() async {
+        await namingTask?.value
+    }
+
+    private func startNamingEras() {
+        guard !unnamedEras.isEmpty else { return }
+        namingTask = Task {
+            await nameEras()
+            // A sync that cancelled this has already cleared it.
+            if !Task.isCancelled { namingTask = nil }
+        }
+    }
+
+    /// Looks up the places of every era in `unnamedEras`, newest era first (as
+    /// Home shows them), and gives each era its title as soon as its own
+    /// places are done. Eras with a place that couldn't be looked up stay in
+    /// the list, for `retryNamingEras()` or the next sync.
+    private func nameEras() async {
+        let store = EraStore(context: context)
+        let narrator = TemplateNarrator(calendar: calendar, now: now(), config: pipeline.config)
+        var results: [Coordinate: PlaceLookupResult] = [:]
+        for era in unnamedEras.reversed() {
+            for place in era.places where results[place] == nil {
+                let result = await pipeline.namer.lookUp(place)
+                // A sync has started, and works from the titles as they are.
+                // It starts this again; the names found so far are remembered.
+                guard !Task.isCancelled else { return }
+                results[place] = result
+            }
+            let hasUnknownPlaces = era.hasUnknownPlaces(in: results)
+            do {
+                try store.rename(
+                    eraID: era.id, to: era.title(from: results, narrator: narrator), hasUnknownPlaces: hasUnknownPlaces
+                )
+            } catch {
+                context.rollback()
+                Self.logger.error("Naming an era failed: \(String(describing: error), privacy: .public)")
+                continue
+            }
+            if !hasUnknownPlaces {
+                unnamedEras.removeAll { $0.id == era.id }
+            }
         }
     }
 
@@ -186,6 +248,9 @@ final class LibrarySync {
     }
 
     private func syncOnce() async -> LibrarySyncOutcome {
+        // So no title changes between reading the saved eras and saving them.
+        namingTask?.cancel()
+        namingTask = nil
         guard let photos = await reader.photos() else { return .noAccess }
         let moments = await Self.group(photos)
         let now = now()
@@ -214,6 +279,7 @@ final class LibrarySync {
                 result = ArtworkResolver.apply(try artwork.cachedURLs(), to: result)
             }
             try store.save(result, moments: moments, now: now)
+            unnamedEras = result.unnamed
             if relinksPlaylists {
                 try PlaylistLedger(context: context).relinkPlaylists()
             }

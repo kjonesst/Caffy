@@ -7,7 +7,7 @@ nonisolated enum PlaceLookupResult: Equatable, Sendable {
     /// Remembered, so the place isn't looked up again.
     case notFound
     /// The lookup didn't work (offline, rate-limited). Not remembered, so
-    /// the next sync tries again.
+    /// it's tried again later.
     case failed
 }
 
@@ -86,19 +86,20 @@ nonisolated struct CachedPlaceNamer<Lookup: PlaceLookup>: PlaceNamer {
     let lookup: Lookup
     let cache: PlaceNameCache
 
-    func name(for coordinate: Coordinate) async -> PlaceName? {
-        if let remembered = await cache.entry(for: coordinate) {
-            return remembered.name
+    func known(_ coordinate: Coordinate) async -> PlaceLookupResult? {
+        await cache.entry(for: coordinate).map { entry in
+            entry.name.map(PlaceLookupResult.found) ?? .notFound
         }
-        switch await lookup.lookUp(coordinate) {
-        case .found(let name):
-            await cache.store(name, for: coordinate)
-            return name
-        case .notFound:
-            await cache.store(nil, for: coordinate)
-            return nil
-        case .failed:
-            return nil
+    }
+
+    func lookUp(_ coordinate: Coordinate) async -> PlaceLookupResult {
+        if let known = await known(coordinate) { return known }
+        let result = await lookup.lookUp(coordinate)
+        switch result {
+        case .found(let name): await cache.store(name, for: coordinate)
+        case .notFound: await cache.store(nil, for: coordinate)
+        case .failed: break
         }
+        return result
     }
 }

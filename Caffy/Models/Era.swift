@@ -18,8 +18,14 @@ final class Era {
     /// kinds later never stops an existing database from opening. Use `kind`.
     var kindRaw: String = "home"
 
-    /// Frozen eras are never re-cut, renamed or recoloured again.
+    /// Frozen eras are never re-cut, renamed or recoloured again, except that
+    /// the title gets its places once they're known (see `hasUnknownPlaces`).
     var isFrozen: Bool = false
+
+    /// Whether the title was written before all the era's places had been
+    /// looked up (offline, say), so it's written again once they have. `nil`
+    /// for sample data and eras saved before this was kept.
+    var hasUnknownPlaces: Bool?
 
     /// `EraBoundaryReason`'s raw value: why the era starts where it does.
     var startReasonRaw: String?
@@ -146,6 +152,7 @@ extension Era {
         assign(draft.id, to: \.eraID)
         assign(draft.kind.rawValue, to: \.kindRaw)
         assign(built.isFrozen, to: \.isFrozen)
+        assign(built.hasUnknownPlaces, to: \.hasUnknownPlaces)
         assign(draft.startReason.rawValue, to: \.startReasonRaw)
         assign(draft.centre?.latitude, to: \.centreLatitude)
         assign(draft.centre?.longitude, to: \.centreLongitude)
@@ -181,7 +188,8 @@ extension Era {
             draft: draft,
             content: EraContent(title: title, summary: summary, whenLabel: whenLabel),
             palette: palette,
-            addedSongIDs: Set((addedSongs ?? []).map(\.song.id))
+            addedSongIDs: Set((addedSongs ?? []).map(\.song.id)),
+            hasUnknownPlaces: hasUnknownPlaces
         )
     }
 }

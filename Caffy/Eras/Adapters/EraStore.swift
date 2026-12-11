@@ -118,6 +118,20 @@ struct EraStore {
         try context.save()
     }
 
+    /// Gives a saved era, and its playlist, a title written now that more of
+    /// its places are known. `nil` keeps the title. Saves only when something
+    /// changed.
+    func rename(eraID: String, to title: String?, hasUnknownPlaces: Bool) throws {
+        for era in try context.fetch(FetchDescriptor<Era>(predicate: #Predicate { $0.eraID == eraID })) {
+            era.assign(hasUnknownPlaces, to: \.hasUnknownPlaces)
+            if let title {
+                era.assign(title, to: \.title)
+                era.playlist?.assign(title, to: \.name)
+            }
+        }
+        if context.hasChanges { try context.save() }
+    }
+
     /// Updates, adds and deletes moments to match the result. Returns the
     /// moments that belong to an era, by `momentID`.
     private func saveMoments(

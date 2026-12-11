@@ -81,7 +81,11 @@ struct ContentView: View {
                 Task {
                     guard let librarySync else { return }
                     let newPlays = await librarySync.recordListening()?.newPlays ?? 0
-                    guard newPlays > 0 || librarySync.lastSyncFailed else { return }
+                    guard newPlays > 0 || librarySync.lastSyncFailed else {
+                        // Eras made offline may be missing their places.
+                        librarySync.retryNamingEras()
+                        return
+                    }
                     await librarySync.sync()
                 }
             }
