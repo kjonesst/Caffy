@@ -328,6 +328,85 @@ struct LibrarySyncTests {
         #expect(await music.reads == 4)
     }
 
+    @Test func comingBackReadsTheMusicLibraryAtMostOnceAMinute() async throws {
+        let container = try CaffyStore.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let moment = try #require(Self.library.moments.last)
+        let music = FakeMusicLibrary([.fixture(1, catalogID: "42", count: 0)])
+        let clock = TestClock(Self.library.now)
+        let sync = LibrarySync(
+            context: context,
+            reader: FixedLibrary(items: Self.photos(Self.library)),
+            listening: RecordedListeningSource(container: container),
+            recorder: ListeningRecorder(modelContainer: container, reader: music),
+            pipeline: EraPipeline(namer: SamplePlaceNamer(), sampler: SampleColorSampler(colors: [:])),
+            calendar: Self.library.calendar,
+            now: { clock.now }
+        )
+        func plays() throws -> Int { try ModelContext(container).fetchCount(FetchDescriptor<RecordedPlay>()) }
+        await sync.sync()
+        #expect(await music.reads == 1)
+
+        // Back 20 seconds later: the sync has only just read it.
+        await music.set([.fixture(1, catalogID: "42", lastPlayed: moment.start, count: 1)])
+        clock.now += 20
+        await sync.catchUp()
+        #expect(await music.reads == 1)
+
+        // Back after a minute: the play is recorded, and reaches its moment.
+        clock.now += 40
+        await sync.catchUp()
+        #expect(await music.reads == 2)
+        #expect(try plays() == 1)
+        #expect(try context.fetch(FetchDescriptor<Moment>()).contains { $0.songs?.map(\.id) == ["42"] })
+
+        // A clock set back doesn't stop it reading.
+        clock.now -= 60 * 60
+        await sync.catchUp()
+        #expect(await music.reads == 3)
+    }
+
+    /// Without music access there's nothing to wait for: it may have been
+    /// granted in Settings a moment ago.
+    @Test func comingBackWithMusicAccessReadsStraightAway() async throws {
+        let container = try CaffyStore.makeContainer(inMemory: true)
+        let music = FakeMusicLibrary(nil)
+        let now = Self.library.now
+        let sync = LibrarySync(
+            context: container.mainContext,
+            reader: FixedLibrary(items: Self.photos(Self.library)),
+            listening: RecordedListeningSource(container: container),
+            recorder: ListeningRecorder(modelContainer: container, reader: music),
+            pipeline: EraPipeline(namer: SamplePlaceNamer(), sampler: SampleColorSampler(colors: [:])),
+            calendar: Self.library.calendar,
+            now: { now }
+        )
+        await sync.sync()
+        await music.set([.fixture(1, catalogID: "42", lastPlayed: Self.library.moments[0].start, count: 1)])
+        await sync.catchUp()
+        #expect(try container.mainContext.fetch(FetchDescriptor<Moment>()).contains { $0.songs?.map(\.id) == ["42"] })
+    }
+
+    /// A failed sync is tried again on every return, even a quick one.
+    @Test func comingBackAfterAFailedSyncTriesAgain() async throws {
+        let listening = UnreliableListening(isReadable: false)
+        let now = Self.library.now
+        let sync = LibrarySync(
+            context: context,
+            reader: FixedLibrary(items: Self.photos(Self.library)),
+            listening: listening,
+            pipeline: EraPipeline(namer: SamplePlaceNamer(), sampler: SampleColorSampler(colors: [:])),
+            calendar: Self.library.calendar,
+            now: { now }
+        )
+        await sync.sync()
+        try #require(sync.lastSyncFailed)
+        await listening.setReadable(true)
+        await sync.catchUp()
+        #expect(!sync.lastSyncFailed)
+        #expect(try !eras().isEmpty)
+    }
+
     @Test func coverArtArrivesAfterTheSyncIsSaved() async throws {
         let container = try CaffyStore.makeContainer(inMemory: true)
         let context = container.mainContext

@@ -17,6 +17,8 @@ struct ContentView: View {
     @State private var eraPublisher: EraPublisher?
     /// The era card open over everything, if any.
     @State private var eraPresenter = EraPresenter()
+    /// Tells coming back to Caffy from closing Control Center and the like.
+    @State private var timeAway = TimeAway()
 
     private static let logger = Logger(subsystem: "com.kjonesst.caffy", category: "sync")
 
@@ -70,25 +72,13 @@ struct ContentView: View {
             }
         }
         // The user may have changed access in Settings while away, and has
-        // probably listened to something. Each read of the music library
-        // narrows down when those plays happened, so record on every return,
-        // and sync if anything new was played or the last sync failed.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                Task { await permissions.refresh() }
-                // Songs added to Caffy's playlists in Apple Music while away.
-                Task { await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music) }
-                Task {
-                    guard let librarySync else { return }
-                    let newPlays = await librarySync.recordListening()?.newPlays ?? 0
-                    guard newPlays > 0 || librarySync.lastSyncFailed else {
-                        // Eras made offline may be missing their places.
-                        librarySync.retryNamingEras()
-                        return
-                    }
-                    await librarySync.sync()
-                }
-            }
+        // probably listened to something.
+        .onChange(of: scenePhase) { old, phase in
+            guard timeAway.phaseChanged(from: old, to: phase) else { return }
+            Task { await permissions.refresh() }
+            // Songs added to Caffy's playlists in Apple Music while away.
+            Task { await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music) }
+            Task { await librarySync?.catchUp() }
         }
     }
 

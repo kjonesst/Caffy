@@ -327,6 +327,31 @@ struct EraPublisherTests {
         #expect(era.playlist?.addedInAppleMusic == [])
     }
 
+    /// Launching and coming back can both ask for a refresh. They used to read
+    /// every playlist side by side, and the older answer could win.
+    @Test func refreshesNeverOverlapAndTheLastChangeIsSeen() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let playlistID = try #require(era.playlist?.appleMusicID)
+        func fetches() async -> Int { await library.calls.count { $0 == .fetch(id: playlistID) } }
+        let before = await fetches()
+
+        await library.holdFetches()
+        let first = Task { await publisher.refreshAppleMusicAdditions(music: .authorized) }
+        while await fetches() == before { await Task.yield() }
+        // Added after the first refresh read the playlist.
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9"])
+        for _ in 0..<3 { await publisher.refreshAppleMusicAdditions(music: .authorized) }
+        #expect(await fetches() == before + 1)
+
+        await library.releaseFetches()
+        await first.value
+        // Three more asks while it ran make one more round.
+        #expect(await fetches() == before + 2)
+        #expect(era.playlist?.addedInAppleMusic?.map(\.title) == ["Title 9"])
+    }
+
     @Test func nothingIsReadWithoutMusicAccess() async throws {
         let era = try insertEra()
         let (publisher, _) = publisher()

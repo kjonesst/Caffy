@@ -90,6 +90,8 @@ final class EraPublisher {
     @ObservationIgnored private let lookup: any CatalogSongLookup
     @ObservationIgnored private let album: (any CoverAlbum)?
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private var isRefreshingAdditions = false
+    @ObservationIgnored private var refreshAdditionsAgain = false
 
     /// Why a publish failed, in the device console (filter by "publish").
     /// The listen button only says "Couldn't reach Apple Music" for every
@@ -291,8 +293,25 @@ final class EraPublisher {
     /// skipped. For a playlist Caffy has no record of its tracks for
     /// (published before they were recorded), the playlist as it is now
     /// becomes the record, if it still has exactly the songs Caffy wrote.
+    ///
+    /// Called while a refresh is running, it makes that one go round once more
+    /// instead of reading alongside it: the running one may already have
+    /// passed a playlist that has changed since.
     func refreshAppleMusicAdditions(music: MusicAccess) async {
         guard music == .authorized else { return }
+        guard !isRefreshingAdditions else {
+            refreshAdditionsAgain = true
+            return
+        }
+        isRefreshingAdditions = true
+        defer { isRefreshingAdditions = false }
+        repeat {
+            refreshAdditionsAgain = false
+            await readAppleMusicAdditions()
+        } while refreshAdditionsAgain
+    }
+
+    private func readAppleMusicAdditions() async {
         let ledger = PlaylistLedger(context: context)
         guard let saved = try? ledger.links() else { return }
         for (eraID, link) in saved where !(states[eraID]?.isBusy ?? false) {

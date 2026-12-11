@@ -62,9 +62,24 @@ actor FakePlaylistPublisher: PlaylistPublishing {
         return reported(playlist)
     }
 
+    private var isHeld = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    /// Fetches from now on wait for `releaseFetches()`, and then answer with
+    /// the playlist as it was when they were made.
+    func holdFetches() { isHeld = true }
+
+    func releaseFetches() {
+        isHeld = false
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+
     func playlist(id: String) async throws -> PublishedPlaylist? {
         calls.append(.fetch(id: id))
-        return playlists[id]
+        let playlist = playlists[id]
+        if isHeld { await withCheckedContinuation { waiting.append($0) } }
+        return playlist
     }
 
     func replaceTracks(of id: String, with catalogIDs: [String]) async throws -> PublishedPlaylist {

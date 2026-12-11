@@ -91,6 +91,12 @@ final class LibrarySync {
     @ObservationIgnored private var namingTask: Task<Void, Never>?
     /// How old a `freshPass` may be and still stand in for a new read.
     private static let freshPassLifetime: TimeInterval = 30
+    /// When the music library was last read, if Caffy may read it.
+    @ObservationIgnored private var lastLibraryRead: Date?
+    /// The shortest time between two reads by `catchUp()`. A song takes
+    /// longer than this to play, so a sooner read would rarely find anything,
+    /// and the next one finds it anyway.
+    private static let minimumReadInterval: TimeInterval = 60
 
     init(
         context: ModelContext,
@@ -249,6 +255,23 @@ final class LibrarySync {
         }
     }
 
+    /// Catches up when the user comes back to the app: records what they
+    /// played while away, and syncs if there was anything new or the last sync
+    /// failed. Each read of the music library narrows down when those plays
+    /// happened, so this reads it on every return, unless it just has.
+    func catchUp() async {
+        let sinceRead = lastLibraryRead.map { now().timeIntervalSince($0) }
+        // A negative time means the clock was set back, so that says nothing.
+        let hasJustRead = sinceRead.map { (0..<Self.minimumReadInterval).contains($0) } ?? false
+        let newPlays = hasJustRead ? 0 : await recordListening()?.newPlays ?? 0
+        guard newPlays > 0 || lastSyncFailed else {
+            // Eras made offline may be missing their places.
+            retryNamingEras()
+            return
+        }
+        await sync()
+    }
+
     /// Records any new plays from the music library, without syncing.
     /// Returns `nil` without a recorder or music access.
     @discardableResult
@@ -257,6 +280,7 @@ final class LibrarySync {
         let at = now()
         let pass = await recorder.pass(now: at)
         freshPass = (pass, at)
+        if pass.library != nil { lastLibraryRead = at }
         return pass.summary
     }
 
@@ -269,7 +293,9 @@ final class LibrarySync {
                 return library
             }
         }
-        return await recorder?.pass(now: now).library ?? []
+        guard let library = await recorder?.pass(now: now).library else { return [] }
+        lastLibraryRead = now
+        return library
     }
 
     private func syncOnce() async -> LibrarySyncOutcome {
