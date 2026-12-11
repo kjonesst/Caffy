@@ -52,6 +52,9 @@ actor ListeningRecorder: ModelActor {
     /// The pass under way, if any, so a second call waits for it instead of
     /// comparing against half-saved state.
     private var inFlight: Task<RecordPass, Never>?
+    /// New plays recorded that no sync has put in the eras yet, such as those
+    /// found in the background.
+    private(set) var unsyncedPlays = 0
 
     /// - Parameter defaults: where one-off fixes to saved history remember
     ///   that they've run.
@@ -98,7 +101,14 @@ actor ListeningRecorder: ModelActor {
             Self.logger.error("Marking seeded plays failed: \(String(describing: error), privacy: .public)")
         }
         guard let songs = await reader.songs() else { return RecordPass(summary: nil, library: nil) }
-        return RecordPass(summary: savePlays(songs, now: now), library: songs)
+        let summary = savePlays(songs, now: now)
+        unsyncedPlays += summary?.newPlays ?? 0
+        return RecordPass(summary: summary, library: songs)
+    }
+
+    /// Says that a sync has used `count` of the `unsyncedPlays`.
+    func markSynced(_ count: Int) {
+        unsyncedPlays = max(0, unsyncedPlays - count)
     }
 
     /// Compares `songs` with the last pass and saves the new plays.

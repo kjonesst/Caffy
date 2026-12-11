@@ -366,6 +366,37 @@ struct LibrarySyncTests {
         #expect(await music.reads == 3)
     }
 
+    /// A background run only records, so the next return has to notice that
+    /// its plays aren't in the eras yet, though it finds nothing new itself.
+    @Test func playsRecordedInTheBackgroundReachTheErasOnReturning() async throws {
+        let container = try CaffyStore.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let moment = try #require(Self.library.moments.last)
+        let music = FakeMusicLibrary([.fixture(1, catalogID: "42", count: 0)])
+        let clock = TestClock(Self.library.now)
+        let recorder = ListeningRecorder(modelContainer: container, reader: music)
+        let sync = LibrarySync(
+            context: context,
+            reader: FixedLibrary(items: Self.photos(Self.library)),
+            listening: RecordedListeningSource(container: container),
+            recorder: recorder,
+            pipeline: EraPipeline(namer: SamplePlaceNamer(), sampler: SampleColorSampler(colors: [:])),
+            calendar: Self.library.calendar,
+            now: { clock.now }
+        )
+        await sync.sync()
+
+        await music.set([.fixture(1, catalogID: "42", lastPlayed: moment.start, count: 1)])
+        clock.now += 60 * 60
+        #expect(await recorder.record(now: clock.now)?.newPlays == 1)
+        #expect(await recorder.unsyncedPlays == 1)
+
+        clock.now += 60 * 60
+        await sync.catchUp()
+        #expect(try context.fetch(FetchDescriptor<Moment>()).contains { $0.songs?.map(\.id) == ["42"] })
+        #expect(await recorder.unsyncedPlays == 0)
+    }
+
     /// Without music access there's nothing to wait for: it may have been
     /// granted in Settings a moment ago.
     @Test func comingBackWithMusicAccessReadsStraightAway() async throws {

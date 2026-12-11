@@ -9,17 +9,17 @@ import SwiftUI
     /// The on-device database: eras and moments in one store, recorded
     /// listening history in another (see `CaffyStore`). A failure here shows
     /// `DatabaseErrorView` rather than crashing on every launch.
-    private let database: Result<ModelContainer, Error>
+    @State private var database = AppDatabase()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         Theme.registerFonts()
-        database = CaffyStore.openForApp()
     }
 
     var body: some Scene {
         WindowGroup {
-            switch database {
-            case .success(let container):
+            switch database.state {
+            case .open(let container):
                 // The steaming-cup splash plays over everything on each launch, then
                 // flies the title to Home's "caffy" heading (or fades it during onboarding).
                 CaffyLaunchContainer {
@@ -36,11 +36,27 @@ import SwiftUI
                     }
                 }
                 .environment(permissions)
+                .environment(database)
                 // Makes the database available to every view through the environment.
                 .modelContainer(container)
-            case .failure(let error):
+            case .locked:
+                // Launched in the background with the iPhone locked. Nobody
+                // sees this: it opens as Caffy comes on screen, below.
+                Theme.cream.ignoresSafeArea()
+            case .failed(let error):
                 DatabaseErrorView(error: error)
             }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            switch phase {
+            case .active: database.openIfLocked()
+            case .background where hasOnboarded: Task { await BackgroundRecording.schedule() }
+            default: break
+            }
+        }
+        // Records plays now and then while Caffy is closed.
+        .backgroundTask(.appRefresh(BackgroundRecording.taskID)) {
+            await BackgroundRecording.run(in: database)
         }
     }
 }

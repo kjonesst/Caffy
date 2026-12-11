@@ -218,12 +218,21 @@ nonisolated enum CaffyStore {
     ///   again with a fresh one. Eras are rebuilt from the photo library on
     ///   the next sync. If that doesn't open either (a full disk, say), the
     ///   old store goes back where it was and this returns the error.
+    ///
+    /// A store that can't be read because the iPhone is locked isn't at fault,
+    /// so nothing is moved and this returns `Locked`.
     static func openForApp(folder: URL? = nil, fileManager: FileManager = .default) -> Result<ModelContainer, Error> {
+        // Asked first, so a locked store is never even tried.
+        guard !isLocked(folder: folder) else { return .failure(Locked()) }
         do {
-            return .success(try makeContainer(folder: folder))
+            let container = try makeContainer(folder: folder)
+            allowHistoryWhileLocked(folder: folder, fileManager: fileManager)
+            return .success(container)
         } catch {
             logger.error("The database didn't open: \(String(describing: error), privacy: .public)")
         }
+        // It may have been locked in the meantime.
+        guard !isLocked(folder: folder) else { return .failure(Locked()) }
 
         do {
             _ = try ModelContainer(
@@ -240,6 +249,7 @@ nonisolated enum CaffyStore {
             let aside = try moveAside(store, fileManager: fileManager)
             do {
                 let container = try makeContainer(folder: folder)
+                allowHistoryWhileLocked(folder: folder, fileManager: fileManager)
                 logger.notice("The era store was set aside and will be rebuilt")
                 removeCopies(of: store, except: aside, fileManager: fileManager)
                 return .success(container)
@@ -250,6 +260,58 @@ nonisolated enum CaffyStore {
         } catch {
             logger.error("The era store couldn't be replaced: \(String(describing: error), privacy: .public)")
             return .failure(error)
+        }
+    }
+
+    // MARK: - While the iPhone is locked
+
+    /// The database can't be read now because the iPhone is locked (see
+    /// Caffy.entitlements). It's fine, and opens once it's unlocked.
+    struct Locked: Error {}
+
+    /// Whether any of the database's files is there but may not be read, which
+    /// is how iOS treats protected files while the iPhone is locked.
+    private static func isLocked(folder: URL?) -> Bool {
+        let stores = [derivedConfiguration(folder: folder).url, ListeningHistoryStore.configuration(folder: folder).url]
+        return stores.contains { store in
+            storeFileSuffixes.contains { suffix in
+                let descriptor = open(file(store, suffix).path, O_RDONLY)
+                guard descriptor < 0 else {
+                    close(descriptor)
+                    return false
+                }
+                return errno == EPERM || errno == EACCES
+            }
+        }
+    }
+
+    /// Opens only the listening history, for recording plays while the rest
+    /// of the database is locked.
+    static func openHistoryOnly(folder: URL? = nil) throws -> ModelContainer {
+        let container = try ModelContainer(
+            for: Schema(ListeningHistoryStore.models),
+            configurations: ListeningHistoryStore.configuration(folder: folder)
+        )
+        allowHistoryWhileLocked(folder: folder)
+        return container
+    }
+
+    /// Lets the listening history be opened while the iPhone is locked, once
+    /// it's been unlocked since it was last restarted. Everything else keeps
+    /// the stricter protection in Caffy.entitlements.
+    ///
+    /// Done each time it's opened, because SQLite may have made its side files
+    /// anew. If it doesn't work, plays just aren't recorded while locked.
+    private static func allowHistoryWhileLocked(folder: URL?, fileManager: FileManager = .default) {
+        let store = ListeningHistoryStore.configuration(folder: folder).url
+        for suffix in storeFileSuffixes where fileManager.fileExists(atPath: file(store, suffix).path) {
+            do {
+                try fileManager.setAttributes(
+                    [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: file(store, suffix).path
+                )
+            } catch {
+                logger.error("The history's protection wasn't changed: \(String(describing: error), privacy: .public)")
+            }
         }
     }
 

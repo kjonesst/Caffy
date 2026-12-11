@@ -54,7 +54,7 @@ Recorded history lives in its own local store (`ListeningHistoryStore`), apart f
 2. ~~Use fake listening data to build the matching logic and collage.~~ Done.
 3. Validate listening snapshots on a real iPhone (recording on a device since 19 Nov 2026; the two-week report is still to come): record for two weeks, opening Caffy at least once a day, then read the Listening coverage report. **Pass:** at least 40% of the moments since recording began have songs played near them, counting only plays Caffy saw happen (not seeded last-played dates), and 7 of 10 spot-checked matches are right. **Borderline (20–40%):** try background recording first. **Fail (under 20%):** music becomes era-level only (genres and listening profile), and Caffy becomes photo-led. Set the thresholds before recording starts.
 4. ~~Create and edit one test playlist, then connect publishing to moments.~~ Done: "Listen in Apple Music" publishes one playlist per era, and updates it on later taps.
-5. Add `CLVisit`, background work, and notifications. Not started.
+5. Add `CLVisit`, background work, and notifications. Background recording of plays is in (`BackgroundRecording`), but not yet checked on a device. The rest isn't started.
 
 Step 3 is the main validation point. If snapshots turn out to be too unreliable, the concept gets revisited before any UI polish.
 
@@ -69,7 +69,7 @@ DEBUG builds have a few shortcuts for working on onboarding: the profile button'
 - **Listening history:** Apple's recently played data has no play timestamps and is reportedly limited to about 30 items. Caffy builds its own history by comparing MediaPlayer reads of library songs (`lastPlayedDate`, `playCount`). Only library songs are seen. Catalog songs played without being added are missed, and plays from other devices arrive only as estimates.
 - **The newest era is always the richest:** `lastPlayedDate` keeps only each song's last play, so every song replayed recently lands in the newest era, and its older plays are gone. Older eras fill in only from recorded history over time, or from importing Apple's privacy export.
 - **Seeded plays are one per song:** the first library read saves each song's last-played date as a seeded play. These plays are real, so they're kept, but they're tagged and ordered after stronger evidence (more moments, observed plays). One added long before its last play goes back to the era it was added in, as long as that era has it.
-- **Recording needs the app open:** plays are only recorded when Caffy opens, until background recording (`BGAppRefreshTask`) exists. The longer between opens, the vaguer the estimates.
+- **Background recording isn't guaranteed:** plays are recorded whenever Caffy opens, and now and then in the background (`BackgroundRecording`), but iOS decides when and whether that runs. The longer between reads, the vaguer the estimates.
 - **History is per-device:** the listening history store is local and never synced (iCloud Music Library already syncs play counts, so two devices would count each play twice).
 - **Library ids change:** a song's `persistentID` can change after a library reset or an iCloud Music Library resync. Catalog songs keep their id; for others, the next read starts a fresh baseline.
 - **Playlists:** `MusicLibrary.shared.edit` replaces the full track list, and Caffy only edits playlists it created. Playlists are published only when the user taps "Listen in Apple Music" on an era; each tap creates the playlist, or brings it up to date, and opens it. Eras with no songs have no button.

@@ -106,6 +106,67 @@ struct CaffyStoreRecoveryTests {
         #expect(try Data(contentsOf: folder.appendingPathComponent(copy)) == Self.garbage)
     }
 
+    // MARK: - Locked
+
+    /// Makes the era store unreadable, as iOS does while the iPhone is locked.
+    private func setErasLocked(_ locked: Bool) throws {
+        for name in try files() where name.hasPrefix("default.store") {
+            try FileManager.default.setAttributes(
+                [.posixPermissions: locked ? 0o000 : 0o644], ofItemAtPath: folder.appendingPathComponent(name).path
+            )
+        }
+    }
+
+    /// Caffy can be launched in the background while the iPhone is locked.
+    /// The eras it can't read then aren't broken, and mustn't be replaced.
+    @Test func aLockedEraStoreIsLeftAlone() throws {
+        try saveDatabase()
+        let before = try files()
+        try setErasLocked(true)
+
+        for _ in 0..<3 {
+            #expect(throws: CaffyStore.Locked.self) { try CaffyStore.openForApp(folder: folder).get() }
+        }
+        #expect(try files() == before)
+
+        try setErasLocked(false)
+        let context = ModelContext(try CaffyStore.openForApp(folder: folder).get())
+        #expect(try context.fetch(FetchDescriptor<Era>()).map(\.title) == ["Sydney"])
+    }
+
+    @Test func playsAreRecordedWhileTheErasAreLocked() async throws {
+        try saveDatabase()
+        try setErasLocked(true)
+        let played = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let music = FakeMusicLibrary([.fixture(1, catalogID: "42", lastPlayed: played, count: 1)])
+
+        let database = AppDatabase(folder: folder, reader: music)
+        guard case .locked = database.state else { Issue.record("It should be locked, not \(database.state)"); return }
+        let recorder = try #require(database.recorder())
+        #expect(await recorder.record(now: played.addingTimeInterval(60))?.newPlays == 1)
+
+        // Still locked: nothing happens. Unlocked: it opens, with the plays.
+        database.openIfLocked()
+        guard case .locked = database.state else { Issue.record("It should still be locked"); return }
+        try setErasLocked(false)
+        database.openIfLocked()
+        guard case .open(let container) = database.state else { Issue.record("It should be open, not \(database.state)"); return }
+        let context = ModelContext(container)
+        #expect(try context.fetch(FetchDescriptor<Era>()).map(\.title) == ["Sydney"])
+        #expect(try context.fetch(FetchDescriptor<RecordedPlay>()).map(\.songID) == ["42"])
+        // Everything goes on sharing the one recorder.
+        #expect(database.recorder() === recorder)
+        #expect(await recorder.record(now: played.addingTimeInterval(120))?.newPlays == 0)
+    }
+
+    @Test func aBrokenHistoryStoreHasNoRecorder() throws {
+        try saveDatabase()
+        try replaceWithGarbage("ListeningHistory.store")
+        let database = AppDatabase(folder: folder, reader: FakeMusicLibrary([]))
+        guard case .failed = database.state else { Issue.record("It should have failed, not \(database.state)"); return }
+        #expect(database.recorder() == nil)
+    }
+
     /// However often the app is opened, the healthy era store stays put.
     @Test func aBrokenHistoryStoreLeavesTheErasAlone() throws {
         try saveDatabase()

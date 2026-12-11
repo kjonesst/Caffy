@@ -7,7 +7,13 @@
 		listening history, and its place-name cache) are encrypted while the
 		iPhone is locked, unless Caffy already has them open. "Unless open"
 		rather than "complete" lets SwiftData finish a write if the phone is
-		locked mid-sync. Revisit this when background refresh is added.
+		locked mid-sync.
+
+		The listening history is the exception: Caffy records plays in the
+		background, often with the iPhone locked, so it can be opened any time
+		after the first unlock since a restart (see
+		`CaffyStore.allowHistoryWhileLocked`). It holds songs and times, and
+		no places.
 	-->
 	<key>com.apple.developer.default-data-protection</key>
 	<string>NSFileProtectionCompleteUnlessOpen</string>

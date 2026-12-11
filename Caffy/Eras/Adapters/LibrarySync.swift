@@ -130,12 +130,15 @@ final class LibrarySync {
     /// colours from thumbnails, the listening history Caffy records from
     /// the music library (none without Apple Music access), and cover art
     /// from the Apple Music catalog.
-    static func live(context: ModelContext) -> LibrarySync {
+    ///
+    /// - Parameter recorder: the app's shared one (see `AppDatabase`). `nil`
+    ///   makes its own.
+    static func live(context: ModelContext, recorder: ListeningRecorder? = nil) -> LibrarySync {
         LibrarySync(
             context: context,
             reader: PhotoKitLibraryReader(),
             listening: RecordedListeningSource(container: context.container),
-            recorder: ListeningRecorder(modelContainer: context.container, reader: MediaPlayerLibraryReader()),
+            recorder: recorder ?? ListeningRecorder(modelContainer: context.container, reader: MediaPlayerLibraryReader()),
             pipeline: EraPipeline(namer: MapKitPlaceLookup.cachedNamer(), sampler: PhotoKitColorSampler()),
             relinksPlaylists: true,
             artworkLookup: LiveCatalogSongLookup(),
@@ -256,14 +259,15 @@ final class LibrarySync {
     }
 
     /// Catches up when the user comes back to the app: records what they
-    /// played while away, and syncs if there was anything new or the last sync
-    /// failed. Each read of the music library narrows down when those plays
+    /// played while away, and syncs if there's anything new, recorded now or in
+    /// the background, or the last sync failed. Each read of the music library narrows down when those plays
     /// happened, so this reads it on every return, unless it just has.
     func catchUp() async {
         let sinceRead = lastLibraryRead.map { now().timeIntervalSince($0) }
         // A negative time means the clock was set back, so that says nothing.
         let hasJustRead = sinceRead.map { (0..<Self.minimumReadInterval).contains($0) } ?? false
-        let newPlays = hasJustRead ? 0 : await recordListening()?.newPlays ?? 0
+        if !hasJustRead { await recordListening() }
+        let newPlays = await recorder?.unsyncedPlays ?? 0
         guard newPlays > 0 || lastSyncFailed else {
             // Eras made offline may be missing their places.
             retryNamingEras()
@@ -308,6 +312,9 @@ final class LibrarySync {
         // Before reading plays, so this sync sees everything played so far.
         // The library it reads also gives the eras' library additions.
         let library = await libraryForSync(now: now)
+        // Counted before the plays are read, so one recorded in between waits
+        // for the next sync rather than being missed.
+        let newPlays = await recorder?.unsyncedPlays ?? 0
 
         do {
             // If the history can't be read, the sync fails. Carrying on as if
@@ -325,6 +332,7 @@ final class LibrarySync {
                 : nil
             if let inputs, let saved = try await unchangedSince(inputs, now: now) {
                 skippedSyncs += 1
+                await recorder?.markSynced(newPlays)
                 return .synced(eras: saved.eras, moments: moments.count)
             }
 
@@ -362,6 +370,7 @@ final class LibrarySync {
                 ).save(to: defaults)
                 mustSyncInFull = false
             }
+            await recorder?.markSynced(newPlays)
             return .synced(eras: result.eras.count, moments: moments.count)
         } catch {
             context.rollback()

@@ -15,6 +15,40 @@ struct PrivacyTests {
         #expect(PlaceNameCache.key(for: rounded) == PlaceNameCache.key(for: home))
     }
 
+    /// Recording with the iPhone locked needs the listening history to be
+    /// readable then. The eras, which hold places, must not be.
+    @Test(.enabled(if: isOnDevice, "The simulator doesn't protect files"))
+    func onlyTheListeningHistoryOpensWhileLocked() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let container = try CaffyStore.openForApp(folder: folder).get()
+        func protection(_ name: String) throws -> FileProtectionType? {
+            try FileManager.default.attributesOfItem(atPath: folder.appending(path: name).path)[.protectionKey] as? FileProtectionType
+        }
+        for suffix in ["", "-wal", "-shm"] {
+            #expect(try protection("ListeningHistory.store" + suffix) == .completeUntilFirstUserAuthentication)
+        }
+        #expect(try protection("default.store") == .completeUnlessOpen)
+        withExtendedLifetime(container) {}
+    }
+
+    #if targetEnvironment(simulator)
+    private static let isOnDevice = false
+    #else
+    private static let isOnDevice = true
+    #endif
+
+    /// iOS refuses background recording unless the app says it does it.
+    @Test func backgroundRecordingIsDeclared() {
+        let info = Bundle.main.infoDictionary
+        #expect(info?["BGTaskSchedulerPermittedIdentifiers"] as? [String] == [BackgroundRecording.taskID])
+        #expect(info?["UIBackgroundModes"] as? [String] == ["fetch"])
+        // What Xcode generates is still there too.
+        #expect(info?["NSPhotoLibraryUsageDescription"] != nil)
+        #expect(info?["UILaunchScreen"] != nil)
+    }
+
     /// The App Store needs a privacy manifest, and it must be in the app.
     @Test func thePrivacyManifestShipsInTheApp() throws {
         // The tests run inside the app, so `Bundle.main` is Caffy.app.

@@ -7,6 +7,8 @@ struct ContentView: View {
     /// The SwiftData context provided by `.modelContainer` in `CaffyApp`.
     @Environment(\.modelContext) private var modelContext
     @Environment(PermissionsManager.self) private var permissions
+    /// `nil` in previews.
+    @Environment(AppDatabase.self) private var database: AppDatabase?
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTab: AppTab = .home
@@ -86,7 +88,7 @@ struct ContentView: View {
     /// changes). Without it, shows the sample eras instead.
     private func showEras() async {
         if permissions.photos.isGranted {
-            let sync = librarySync ?? LibrarySync.live(context: modelContext)
+            let sync = librarySync ?? LibrarySync.live(context: modelContext, recorder: database?.recorder())
             librarySync = sync
             switch await sync.sync() {
             case .synced, .queued, .failed:
