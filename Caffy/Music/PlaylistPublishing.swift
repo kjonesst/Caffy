@@ -153,6 +153,8 @@ nonisolated struct PlaylistSync: Sendable {
         }
         if renames {
             let playlist = try await publisher.rename(link.playlistID, to: name)
+            // The same id as before, as far as anyone knows.
+            updated.playlistID = playlist.id
             updated.name = playlist.name
             updated.url = playlist.url ?? updated.url
         }

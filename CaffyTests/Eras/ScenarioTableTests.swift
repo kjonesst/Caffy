@@ -87,7 +87,7 @@ struct ScenarioTableTests {
             .live(at: .sydney, days: 56)
         let result = await PipelineHarness.run(scenario)
 
-        #expect(result.titles == ["On repeat: Tame Impala", "On repeat: Fred again.."])
+        #expect(result.titles == ["Tame Impala on repeat", "Fred again.. on repeat"])
         #expect(result.eras[1].content.summary == "Electronic takes over from Psychedelic.")
         #expect(abs(result.eras[1].draft.start.timeIntervalSince(before.cursor)) <= 7 * Self.day)
     }

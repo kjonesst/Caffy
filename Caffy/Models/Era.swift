@@ -23,7 +23,8 @@ nonisolated final class Era {
     var kindRaw: String = "home"
 
     /// Frozen eras are never re-cut, renamed or recoloured again, except that
-    /// the title gets its places once they're known (see `hasUnknownPlaces`).
+    /// the title gets its places once they're known (see `hasUnknownPlaces`),
+    /// and was written again once (see `EraStore.retitledFrozenErasKey`).
     var isFrozen: Bool = false
 
     /// Whether the title was written before all the era's places had been

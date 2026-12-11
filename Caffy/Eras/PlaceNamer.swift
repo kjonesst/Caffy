@@ -4,8 +4,15 @@ import Foundation
 nonisolated struct PlaceName: Codable, Hashable, Sendable {
     /// The town or city.
     let locality: String
-    var region: String? = nil
+    /// The country's name in English, such as "Australia".
     var country: String? = nil
+
+    /// Saved names call the country "region", as MapKit does. Keeping that
+    /// means the places already looked up don't have to be again.
+    private enum CodingKeys: String, CodingKey {
+        case locality
+        case country = "region"
+    }
 }
 
 /// Turns coordinates into place names.

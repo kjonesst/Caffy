@@ -35,8 +35,15 @@ struct EraNamingTests {
         )
     }
 
-    private func makeSync(_ namer: any PlaceNamer, in context: ModelContext? = nil) -> LibrarySync {
-        let photos = Self.scenario.moments.flatMap { moment in
+    /// `defaults` without a record of frozen eras' titles being written again
+    /// makes the sync do it. Other tests start with it done.
+    private func makeSync(
+        _ namer: any PlaceNamer,
+        in context: ModelContext? = nil,
+        scenario: Scenario = scenario,
+        defaults: UserDefaults? = nil
+    ) -> LibrarySync {
+        let photos = scenario.moments.flatMap { moment in
             moment.photoIDs.enumerated().map { index, id in
                 PhotoItem(id: id, creationDate: moment.start.addingTimeInterval(Double(index) * 5 * 60), coordinate: moment.coordinate)
             }
@@ -46,16 +53,31 @@ struct EraNamingTests {
             reader: FixedLibrary(items: photos),
             listening: MockListeningSource(events: []),
             pipeline: EraPipeline(namer: namer, sampler: SampleColorSampler(colors: [:])),
-            calendar: Self.scenario.calendar,
-            now: { Self.scenario.now }
+            calendar: scenario.calendar,
+            now: { scenario.now },
+            defaults: defaults ?? Self.retitledDefaults
         )
     }
+
+    private static func makeDefaults() -> UserDefaults {
+        UserDefaults(suiteName: "EraNamingTests-\(UUID().uuidString)")!
+    }
+
+    private static let retitledDefaults: UserDefaults = {
+        let defaults = makeDefaults()
+        defaults.set(true, forKey: EraStore.retitledFrozenErasKey)
+        return defaults
+    }()
 
     private func eras(in context: ModelContext? = nil) throws -> [Era] {
         try (context ?? self.context).fetch(FetchDescriptor<Era>(sortBy: [SortDescriptor(\.startDate)]))
     }
 
     private func titles() throws -> [String] { try eras().map(\.title) }
+    private func tripTitles() throws -> [String] { try eras().filter { $0.kind == .trip }.map(\.title) }
+
+    /// What the two trips are called while their places aren't known.
+    private nonisolated static let placelessTrips = ["Five days away, May 2026", "Five days away, Aug 2026"]
 
     /// The titles when every place is known from the start.
     private func titlesWithPlaces() async throws -> [String] {
@@ -75,7 +97,7 @@ struct EraNamingTests {
 
         // Returns although no lookup can finish yet.
         guard case .synced = await sync.sync() else { Issue.record("The sync should work"); return }
-        #expect(try titles().contains("Five days away"))
+        #expect(try tripTitles() == Self.placelessTrips)
         #expect(try eras().allSatisfy { $0.hasUnknownPlaces == true })
 
         await namer.release()
@@ -83,7 +105,7 @@ struct EraNamingTests {
         let expected = try await titlesWithPlaces()
         #expect(try titles() == expected)
         #expect(try eras().allSatisfy { $0.hasUnknownPlaces == false })
-        #expect(try eras().allSatisfy { $0.playlist?.name == $0.title })
+        #expect(try eras().allSatisfy { $0.playlist?.name == EraContent.playlistName(title: $0.title, whenLabel: $0.whenLabel) })
     }
 
     @Test func aSyncDuringTheLookupsStillEndsWithEveryName() async throws {
@@ -111,7 +133,7 @@ struct EraNamingTests {
         await offline.sync()
         await offline.erasNamed()
         let frozen = try eras().filter(\.isFrozen)
-        try #require(frozen.contains { $0.title == "Five days away" })
+        try #require(try tripTitles() == Self.placelessTrips)
         #expect(frozen.allSatisfy { $0.hasUnknownPlaces == true })
         let before = frozen.map { [$0.summary, $0.whenLabel, $0.palette.paperHex.description] }
 
@@ -154,7 +176,7 @@ struct EraNamingTests {
         let sync = makeSync(namer)
         await sync.sync()
         await sync.erasNamed()
-        #expect(try titles().contains("Five days away"))
+        #expect(try tripTitles() == Self.placelessTrips)
         #expect(try eras().allSatisfy { $0.hasUnknownPlaces == false })
     }
 
@@ -169,6 +191,83 @@ struct EraNamingTests {
         #expect(trip.title == "Kept")
     }
 
+    // MARK: - Writing frozen titles again, once
+
+    @Test func frozenErasAreRenamedOnceAndOnlyTheirTitlesChange() async throws {
+        await makeSync(SamplePlaceNamer()).sync()
+        let expected = try titles()
+        let frozen = try eras().filter(\.isFrozen)
+        try #require(frozen.count > 2)
+        let before = frozen.map { [$0.summary, $0.whenLabel, $0.palette.paperHex.description, $0.startDate.description] }
+        // As an earlier version named them.
+        for era in frozen { era.title = "Spring, 2026" }
+        try context.save()
+
+        let defaults = Self.makeDefaults()
+        await makeSync(SamplePlaceNamer(), defaults: defaults).sync()
+        #expect(try titles() == expected)
+        #expect(frozen.map { [$0.summary, $0.whenLabel, $0.palette.paperHex.description, $0.startDate.description] } == before)
+
+        // From then on they're settled.
+        frozen[0].title = "Kept"
+        try context.save()
+        await makeSync(SamplePlaceNamer(), defaults: defaults).sync()
+        #expect(frozen[0].title == "Kept")
+    }
+
+    /// Offline, an old title with its place beats a new one without.
+    @Test func erasRenamedOfflineKeepTheirTitlesUntilTheirPlacesAreKnown() async throws {
+        await makeSync(SamplePlaceNamer()).sync()
+        let expected = try titles()
+        let trip = try #require(try eras().first { $0.kind == .trip && $0.isFrozen })
+        trip.title = "Melbourne, as it was"
+        try context.save()
+
+        let namer = LookupPlaceNamer(isOnline: false)
+        let defaults = Self.makeDefaults()
+        let offline = makeSync(namer, defaults: defaults)
+        await offline.sync()
+        await offline.erasNamed()
+        #expect(trip.title == "Melbourne, as it was")
+        #expect(trip.hasUnknownPlaces == true)
+
+        await namer.goOnline()
+        let online = makeSync(namer, defaults: defaults)
+        await online.sync()
+        await online.erasNamed()
+        #expect(try titles() == expected)
+    }
+
+    // MARK: - No two the same
+
+    /// Two weekends in Melbourne a year apart.
+    private nonisolated static let repeated = Scenario()
+        .live(at: .sydney, days: 60)
+        .trip(to: .melbourne, nights: 4)
+        .live(at: .sydney, days: 361)
+        .trip(to: .melbourne, nights: 4)
+        .live(at: .sydney, days: 60)
+
+    @Test func placesFoundLaterNeverMakeTwoTitlesTheSame() async throws {
+        let namer = LookupPlaceNamer(isOnline: true)
+        let sync = makeSync(namer, scenario: Self.repeated)
+        await sync.sync()
+        #expect(Set(try titles()).count == (try titles().count))
+        await sync.erasNamed()
+
+        let found = try titles()
+        #expect(Set(found).count == found.count)
+        #expect(found.contains("Five days in Melbourne 2026"))
+        #expect(found.contains("Five days in Melbourne 2027"))
+        // The same as when every place is known from the start.
+        let clean = try Self.makeContainer()
+        await makeSync(SamplePlaceNamer(), in: clean.mainContext, scenario: Self.repeated).sync()
+        #expect(try eras(in: clean.mainContext).map(\.title) == found)
+        // And they stay that way, frozen or not.
+        await makeSync(namer, scenario: Self.repeated).sync()
+        #expect(try titles() == found)
+    }
+
     // MARK: - Eras saved before this was kept
 
     @Test func olderErasWithoutPlacesAreFixedAndTheRestLeftAlone() async throws {
@@ -176,9 +275,10 @@ struct EraNamingTests {
         await offline.sync()
         await offline.erasNamed()
         let trips = try eras().filter { $0.kind == .trip }
-        try #require(trips.count == 2 && trips.allSatisfy { $0.title == "Five days away" })
+        try #require(trips.map(\.title) == Self.placelessTrips)
         // As an earlier version saved them: one without its place, one with.
         for era in try eras() { era.hasUnknownPlaces = nil }
+        trips[0].title = "Five days away"
         trips[1].title = "Hobart, as it was saved"
         try context.save()
 

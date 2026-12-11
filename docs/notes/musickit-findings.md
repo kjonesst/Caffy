@@ -58,7 +58,7 @@ So Apple Music builds the cover from album art. Caffy shows a one-time guide aft
 ## Decisions
 
 ### Publishing happens on tap
-Decided 20 Nov 2026. Every era with songs shows "Listen in Apple Music". The first tap creates its playlist, and later taps bring it up to date and open it. A tap first checks the playlist is still in the on-device library, and makes it again if it was deleted. Nothing is published without a tap. Playlists keep the era's title, even where titles repeat, until era titles are made unique.
+Decided 20 Nov 2026. Every era with songs shows "Listen in Apple Music". The first tap creates its playlist, and later taps bring it up to date and open it. A tap first checks the playlist is still in the on-device library, and makes it again if it was deleted. Nothing is published without a tap. Playlists were first named after the era's title alone, which could repeat. Since 11 Dec 2026 the name also has the era's date label ("Spring at home · 2025"), so playlists published before then are renamed on their next tap. Whether an id survives a rename is still open (above), so check it on one playlist first.
 
 ### Fallback for songs without a catalog ID
 **Proposed, not decided.** For now, `PlaylistSongMatcher` leaves these songs out, giving the reason `noCatalogID`, and the spike's preview lists them.

@@ -13,6 +13,7 @@ import SwiftData
 /// database gains them on its own when the app updates.
 @Model
 nonisolated final class CaffyPlaylist {
+    /// The era's title with its when-label (see `EraContent.playlistName`).
     var name: String
     var lastUpdated: Date
 

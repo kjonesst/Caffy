@@ -91,11 +91,37 @@ struct EraPublisherTests {
         let era = try insertEra()
         let (publisher, _) = publisher()
         _ = await listen(publisher, to: era)
-        era.title = "Spring in Fremantle"
+        era.title = "Spring in Hobart"
+        era.playlist?.name = "Spring in Hobart · 2026"
 
         _ = await listen(publisher, to: era)
 
-        #expect(await library.writes.last == .rename(id: "p.1", name: "Spring in Fremantle"))
+        #expect(await library.writes.last == .rename(id: "p.1", name: "Spring in Hobart · 2026"))
+    }
+
+    @Test func thePlaylistIsCalledItsOwnNameNotTheCardsTitle() async throws {
+        let era = try insertEra()
+        era.playlist?.name = "Spring at home · 2026"
+        let (publisher, _) = publisher()
+
+        _ = await listen(publisher, to: era)
+
+        #expect(await library.writes == [.create(name: "Spring at home · 2026", catalogIDs: ["1", "2"])])
+    }
+
+    /// It's never written again, so its name stays different for good, and
+    /// saying "updating" on every tap would be wrong.
+    @Test func aPlaylistTheUserEditedIsNotShownAsUpdating() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.userSetTracks(of: "p.1", to: ["1", "2", "9"])
+        era.playlist?.name = "Spring at home · 2026"
+
+        #expect(await listen(publisher, to: era) != nil)
+
+        #expect(publisher.stepsTaken["e1"] == [])
+        #expect(await library.writes.count == 1)
     }
 
     @Test func aPlaylistDeletedInAppleMusicIsMadeAgain() async throws {

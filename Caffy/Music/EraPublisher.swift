@@ -190,8 +190,13 @@ final class EraPublisher {
             // again rather than open a dead link. This reads the on-device
             // library, not the network.
             step = "checking the playlist is still in the library"
-            if let saved = link, try await publisher.playlist(id: saved.playlistID) == nil {
-                link = nil
+            var wasEdited = false
+            if let saved = link {
+                if let current = try await publisher.playlist(id: saved.playlistID) {
+                    wasEdited = PlaylistSync.userEdited(current, since: saved)
+                } else {
+                    link = nil
+                }
             }
             step = "finding the era's songs in the catalog"
             if isFirstTap { show(.matching) }
@@ -206,12 +211,13 @@ final class EraPublisher {
 
             step = (link == nil ? "creating the playlist" : "updating the playlist") + " with \(match.catalogIDs.count) songs"
             let sync = PlaylistSync(publisher: publisher)
-            let name = era.title
+            let name = era.playlist?.name ?? era.title
             let description = Self.description(for: era)
             // Shown as an update only when `PlaylistSync` will write: a new
-            // name or new songs (see `PlaylistSync.publish`).
+            // name or new songs, in a playlist the user hasn't edited (see
+            // `PlaylistSync.publish`).
             if let link {
-                if link.name != name || link.songIDs != match.catalogIDs { show(.updating) }
+                if !wasEdited, link.name != name || link.songIDs != match.catalogIDs { show(.updating) }
             } else {
                 show(.creating)
             }

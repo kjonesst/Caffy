@@ -37,7 +37,8 @@ struct MusicKitSpikeView: View {
     /// The current era called "Spring at home". Other eras with the same name
     /// are in the past, so never match.
     private var era: Era? {
-        openEras.first { $0.title == Self.eraTitle && $0.eraID != nil }
+        // The title has a date when another era has the same one.
+        openEras.first { $0.title.hasPrefix(Self.eraTitle) && $0.eraID != nil }
     }
 
     private var ledger: PlaylistLedger { PlaylistLedger(context: modelContext) }

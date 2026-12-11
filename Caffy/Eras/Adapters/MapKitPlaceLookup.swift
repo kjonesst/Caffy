@@ -54,7 +54,7 @@ nonisolated struct MapKitPlaceLookup: PlaceLookup {
             guard let representations = items.lazy.compactMap(\.addressRepresentations).first(where: { city($0) != nil }),
                   let name = city(representations)
             else { return .notFound }
-            return .found(PlaceName(locality: name, region: representations.regionName))
+            return .found(PlaceName(locality: name, country: representations.regionName))
         } catch {
             return .failed
         }

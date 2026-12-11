@@ -202,7 +202,8 @@ private struct CoverImageProvider: AnimationImageProvider, Equatable {
     }
 }
 
-/// Puts the era's title on the playlist, and the cover album's name on its tile.
+/// Puts the era's title on the playlist (without the date its real name ends
+/// with, which wouldn't fit), and the cover album's name on its tile.
 private final class WalkthroughText: AnimationKeypathTextProvider, Equatable {
     let playlistTitle: String
     let albumTitle: String

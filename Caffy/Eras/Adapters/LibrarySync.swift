@@ -85,6 +85,8 @@ final class LibrarySync {
     @ObservationIgnored private var artworkTask: Task<Void, Never>?
     /// Eras saved without all their places' names, oldest first (see `nameEras()`).
     @ObservationIgnored private var unnamedEras: [UnnamedEra] = []
+    /// What the saved titles were written from.
+    @ObservationIgnored private var eraTitles = EraTitles()
     /// The places being looked up for `unnamedEras`.
     @ObservationIgnored private var namingTask: Task<Void, Never>?
     /// How old a `freshPass` may be and still stand in for a new read.
@@ -222,7 +224,7 @@ final class LibrarySync {
         let narrator = TemplateNarrator(calendar: calendar, now: now(), config: pipeline.config)
         var results: [Coordinate: PlaceLookupResult] = [:]
         for era in unnamedEras.reversed() {
-            for place in era.places where results[place] == nil {
+            for place in era.lookups where results[place] == nil {
                 let result = await pipeline.namer.lookUp(place)
                 // A sync has started, and works from the titles as they are.
                 // It starts this again; the names found so far are remembered.
@@ -230,10 +232,13 @@ final class LibrarySync {
                 results[place] = result
             }
             let hasUnknownPlaces = era.hasUnknownPlaces(in: results)
+            var titles = eraTitles
+            era.name(in: &titles, from: results, narrator: narrator)
+            let before = eraTitles.unique(narrator: narrator)
+            let changed = titles.unique(narrator: narrator).filter { before[$0.key] != $0.value }
             do {
-                try store.rename(
-                    eraID: era.id, to: era.title(from: results, narrator: narrator), hasUnknownPlaces: hasUnknownPlaces
-                )
+                try store.rename(changed, named: era.id, hasUnknownPlaces: hasUnknownPlaces)
+                eraTitles = titles
             } catch {
                 context.rollback()
                 Self.logger.error("Naming an era failed: \(String(describing: error), privacy: .public)")
@@ -300,8 +305,10 @@ final class LibrarySync {
 
             try EraStore(context: context).resetEmptyFrozenMomentSongsOnce(defaults: defaults)
             let frozen = try await Self.frozenEras(in: container)
+            let retitlesFrozen = !defaults.bool(forKey: EraStore.retitledFrozenErasKey)
             var result = await pipeline.run(
-                moments: moments, plays: plays, library: library, frozen: frozen, now: now, calendar: calendar
+                moments: moments, plays: plays, library: library, frozen: frozen, retitlesFrozen: retitlesFrozen,
+                now: now, calendar: calendar
             )
             if artworkLookup != nil {
                 result = await Self.apply(try ArtworkFiller.cachedURLs(in: container), to: result)
@@ -310,6 +317,8 @@ final class LibrarySync {
             if skipsUnchanged { SyncRecord.clear(in: defaults) }
             try await save(result, moments: moments, now: now)
             unnamedEras = result.unnamed
+            eraTitles = result.titles
+            if retitlesFrozen { defaults.set(true, forKey: EraStore.retitledFrozenErasKey) }
             if relinksPlaylists {
                 try PlaylistLedger(context: context).relinkPlaylists()
             }

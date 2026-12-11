@@ -83,7 +83,7 @@ struct EraStoreTests {
 
         for (era, built) in zip(saved, result.eras) {
             #expect(Set(era.moments.compactMap(\.momentID)) == Set(built.draft.momentIDs))
-            #expect(era.playlist?.name == built.content.title)
+            #expect(era.playlist?.name == built.content.playlistName)
             #expect(era.playlist?.lastUpdated == Self.weekendAway.now)
         }
         for moment in try allMoments() {

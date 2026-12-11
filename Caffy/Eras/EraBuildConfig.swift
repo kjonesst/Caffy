@@ -87,7 +87,7 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
 
     // MARK: - Stability
 
-    /// An era is frozen (never re-cut or renamed) this long after it ends.
+    /// An era is frozen (never re-cut, and not renamed) this long after it ends.
     var freezeAfter: TimeInterval = 14 * 24 * 60 * 60
 
     // MARK: - Library additions: era songs from when songs were added
@@ -143,9 +143,40 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
 
     // MARK: - Title
 
+    /// The longest a title can be and still fit the card.
+    var maxTitleLength: Int = 32
     /// An artist with at least this share of an era's plays can title it
-    /// ("On repeat: …").
+    /// ("Tame Impala on repeat").
     var dominantArtistShare: Double = 0.25
+    /// A finished home era with at most this many moments, all in one month,
+    /// is "A few days in March" rather than a whole season.
+    var fewMoments: Int = 3
+    /// A home era at least this long is named after the seasons it starts and
+    /// ends in, when they differ ("Spring into summer").
+    var longEraLength: TimeInterval = 90 * 24 * 60 * 60
+    /// How much of each end of a long era is left out when choosing those
+    /// seasons, so a few days of spring don't count as one.
+    var longEraEdge: TimeInterval = 14 * 24 * 60 * 60
+    /// An era with at most this many times the user's usual plays per day is
+    /// "quiet".
+    var quietPace: Double = 0.5
+    /// An era with at least this many times the user's usual plays per day is
+    /// "loud".
+    var loudPace: Double = 1.75
+    /// An era needs this much recorded time at home before its plays per day
+    /// are compared with the usual.
+    var paceMinEraTime: TimeInterval = 21 * 24 * 60 * 60
+    /// The usual plays per day need this much recorded time at home outside
+    /// the era.
+    var paceMinUsualTime: TimeInterval = 60 * 24 * 60 * 60
+    /// A trip with three or more stops is named from first to last when every
+    /// leg is at most this many metres: a drive, not a flight.
+    var roadTripMaxLeg: Double = 300_000
+    /// The most nights a trip like that can have.
+    var roadTripMaxNights: Int = 7
+    /// A trip's music is "all new" when at least this share of its plays are
+    /// songs added to the library for it or during it.
+    var newMusicShare: Double = 0.8
 
     static let standard = EraBuildConfig()
 }

@@ -81,6 +81,6 @@ nonisolated struct ArtworkResolver: Sendable {
             era.addedSongs = apply(urls, to: era.addedSongs)
             return era
         }
-        return EraPipelineResult(eras: eras, matches: result.matches.mapValues { apply(urls, to: $0) }, unnamed: result.unnamed)
+        return EraPipelineResult(eras: eras, matches: result.matches.mapValues { apply(urls, to: $0) }, unnamed: result.unnamed, titles: result.titles)
     }
 }

@@ -1,7 +1,8 @@
 import Foundation
 
 /// An era as it was saved when it froze. Its words and colours never change,
-/// except that its title gets its places once they've been looked up.
+/// except that its title gets its places once they've been looked up, and is
+/// written again once when the way titles are written changes.
 nonisolated struct FrozenEra: Equatable, Sendable {
     let draft: EraDraft
     let content: EraContent
@@ -44,6 +45,9 @@ nonisolated struct EraPipelineResult: Equatable, Sendable {
     let matches: [String: [EraSong]]
     /// The eras whose places still have to be looked up, oldest first.
     var unnamed: [UnnamedEra] = []
+    /// What the titles were written from, to write them again once `unnamed`
+    /// eras have their places.
+    var titles = EraTitles()
 
     /// `matches` without evidence or weights.
     var songs: [String: [Song]] {
@@ -78,12 +82,16 @@ nonisolated struct EraPipeline: Sendable {
 
     /// `@concurrent` so the work happens off the main actor even when called
     /// from it (this project runs plain `async` functions on the caller's actor).
+    ///
+    /// `retitlesFrozen` writes the titles of `frozen` eras again too, and
+    /// nothing else about them.
     @concurrent
     func run(
         moments: [PhotoMoment],
         plays: [ListeningEvent],
         library: [LibrarySongSnapshot] = [],
         frozen: [FrozenEra] = [],
+        retitlesFrozen: Bool = false,
         now: Date,
         calendar: Calendar
     ) async -> EraPipelineResult {
@@ -117,13 +125,13 @@ nonisolated struct EraPipeline: Sendable {
 
         // Frozen eras that froze before their places were looked up still
         // need them. (`nil`: saved before that was kept, so it's worked out.)
-        let toName = build.drafts.filter { saved[$0.id]?.hasUnknownPlaces != false }
+        let toName = build.drafts.filter { retitlesFrozen || saved[$0.id]?.hasUnknownPlaces != false }
         let places = await EraFacts.knownPlaces(for: toName, moments: moments, home: build.home, namer: namer)
         // Facts for every era, so the first open one can compare its music
         // with the frozen era before it.
         let facts = EraFacts.make(
-            for: build.drafts, moments: moments, plays: plays,
-            home: build.home, names: places.names, now: now, calendar: calendar
+            for: build.drafts, moments: moments, plays: plays, library: library,
+            home: build.home, names: places.names, now: now, calendar: calendar, config: config
         )
         let factsByID = Dictionary(facts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
@@ -139,42 +147,52 @@ nonisolated struct EraPipeline: Sendable {
         let narrator = TemplateNarrator(calendar: calendar, now: now, config: config)
         let momentsByID = Dictionary(moments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var unnamed: [UnnamedEra] = []
-        let eras = build.drafts.map { draft in
+        var titles = EraTitles()
+        for draft in build.drafts {
             let facts = factsByID[draft.id]!
             let saved = saved[draft.id]
-            let canRename = saved.map { Self.canRename($0, facts: facts, narrator: narrator) } ?? true
+            let canRename = saved.map { retitlesFrozen || Self.canRename($0, facts: facts, narrator: narrator) } ?? true
             var hasUnknownPlaces = false
             if canRename {
                 let clusters = EraFacts.placeClusters(of: draft, byID: momentsByID, home: build.home)
-                hasUnknownPlaces = clusters.contains(where: places.unknown.contains)
+                let homeCluster = EraFacts.homeCluster(ofTrip: draft, to: clusters, home: build.home)
+                hasUnknownPlaces = (clusters + [homeCluster].compactMap { $0 }).contains(where: places.unknown.contains)
                 if hasUnknownPlaces {
-                    unnamed.append(UnnamedEra(facts: facts, places: clusters.map { build.home.clusters[$0].centre }))
+                    unnamed.append(UnnamedEra(
+                        id: draft.id, places: clusters.map { build.home.clusters[$0].centre },
+                        home: homeCluster.map { build.home.clusters[$0].centre }
+                    ))
                 }
             }
+            // A frozen era keeps its title until there are places to put in
+            // it, or, when all titles are written again, none left to find.
+            if let saved, !canRename || (facts.placeNames.isEmpty && (hasUnknownPlaces || !retitlesFrozen)) {
+                titles.add(.init(facts: facts, title: saved.content.title, isSettled: true))
+            } else {
+                titles.add(.init(facts: facts, title: narrator.title(for: facts), isSettled: false))
+            }
+        }
 
-            if let saved {
-                var content = saved.content
-                if canRename, !facts.placeNames.isEmpty {
-                    content = EraContent(title: narrator.title(for: facts), summary: content.summary, whenLabel: content.whenLabel)
-                }
-                return BuiltEra(
-                    draft: draft, content: content, palette: saved.palette,
-                    isFrozen: true, addedSongs: additions[draft.id] ?? [],
-                    returnedSongIDs: returned[draft.id] ?? [],
-                    hasUnknownPlaces: hasUnknownPlaces
-                )
-            }
+        let titleByID = titles.unique(narrator: narrator)
+        let unnamedIDs = Set(unnamed.map(\.id))
+        let eras = build.drafts.map { draft in
+            let facts = factsByID[draft.id]!
+            let saved = saved[draft.id]
             return BuiltEra(
                 draft: draft,
-                content: narrator.content(for: facts),
-                palette: palettes[draft.id]!,
-                isFrozen: build.frozenIDs.contains(draft.id),
+                content: EraContent(
+                    title: titleByID[draft.id]!,
+                    summary: saved?.content.summary ?? narrator.summary(for: facts),
+                    whenLabel: saved?.content.whenLabel ?? narrator.whenLabel(for: facts)
+                ),
+                palette: saved?.palette ?? palettes[draft.id]!,
+                isFrozen: saved != nil || build.frozenIDs.contains(draft.id),
                 addedSongs: additions[draft.id] ?? [],
                 returnedSongIDs: returned[draft.id] ?? [],
-                hasUnknownPlaces: hasUnknownPlaces
+                hasUnknownPlaces: unnamedIDs.contains(draft.id)
             )
         }
-        return EraPipelineResult(eras: eras, matches: matches, unnamed: unnamed)
+        return EraPipelineResult(eras: eras, matches: matches, unnamed: unnamed, titles: titles)
     }
 
     /// Whether a frozen era's title may still change, because it was written

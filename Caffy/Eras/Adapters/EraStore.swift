@@ -108,13 +108,13 @@ nonisolated struct EraStore {
             }
 
             if let playlist = era.playlist {
-                playlist.assign(built.content.title, to: \.name)
+                playlist.assign(built.content.playlistName, to: \.name)
                 // No "before" means its songs couldn't have changed.
                 if let before = songIDsBefore[era.persistentModelID], Set(era.songs.map(\.id)) != before {
                     playlist.lastUpdated = now
                 }
             } else {
-                era.playlist = CaffyPlaylist(name: built.content.title, lastUpdated: now)
+                era.playlist = CaffyPlaylist(name: built.content.playlistName, lastUpdated: now)
             }
         }
 
@@ -125,15 +125,19 @@ nonisolated struct EraStore {
         }
     }
 
-    /// Gives a saved era, and its playlist, a title written now that more of
-    /// its places are known. `nil` keeps the title. Saves only when something
-    /// changed.
-    func rename(eraID: String, to title: String?, hasUnknownPlaces: Bool) throws {
-        for era in try context.fetch(FetchDescriptor<Era>(predicate: #Predicate { $0.eraID == eraID })) {
-            era.assign(hasUnknownPlaces, to: \.hasUnknownPlaces)
-            if let title {
+    /// Saves what looking up one era's places gave: the titles that changed,
+    /// by era id, and whether the era `eraID` still has places to look up.
+    /// Another era's title can change too, to stay different from this one.
+    /// Saves only when something changed.
+    func rename(_ titles: [String: String], named eraID: String, hasUnknownPlaces: Bool) throws {
+        let ids: [String?] = titles.keys.map { $0 } + [eraID]
+        for era in try context.fetch(FetchDescriptor<Era>(predicate: #Predicate { ids.contains($0.eraID) })) {
+            if era.eraID == eraID {
+                era.assign(hasUnknownPlaces, to: \.hasUnknownPlaces)
+            }
+            if let title = era.eraID.flatMap({ titles[$0] }) {
                 era.assign(title, to: \.title)
-                era.playlist?.assign(title, to: \.name)
+                era.playlist?.assign(EraContent.playlistName(title: title, whenLabel: era.whenLabel), to: \.name)
             }
         }
         if context.hasChanges { try context.save() }
@@ -191,6 +195,11 @@ nonisolated struct EraStore {
     }
 
     // MARK: - One-off fixes
+
+    /// The `UserDefaults` key recording that frozen eras have been given
+    /// titles in the current style, with no two the same. They're written
+    /// once, by the first sync that doesn't find it (see `LibrarySync`).
+    static let retitledFrozenErasKey = "didRetitleFrozenEras"
 
     /// The `UserDefaults` key (shared with `@AppStorage`) recording that
     /// `resetEmptyFrozenMomentSongs()` has run.
