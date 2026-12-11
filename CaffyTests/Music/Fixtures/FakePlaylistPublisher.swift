@@ -106,6 +106,47 @@ actor FakeCatalogLookup: CatalogSongLookup {
     }
 }
 
+/// A catalog with art for every song, whose lookups a test can make fail or
+/// hold up.
+actor UnreliableCatalogLookup: CatalogSongLookup {
+    private var failingIDs: Set<String>
+    private var isHeld = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var lookups: [[String]] = []
+    private(set) var mostAtOnce = 0
+    private var underWay = 0
+
+    /// - Parameter ids: a lookup asking for any of these fails.
+    init(failingFor ids: Set<String> = []) {
+        failingIDs = ids
+    }
+
+    func recover() { failingIDs = [] }
+
+    /// Lookups from now on wait for `release()`, even if they're cancelled.
+    func hold() { isHeld = true }
+
+    func release() {
+        isHeld = false
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+
+    static func art(_ id: String) -> URL? { URL(string: "https://art.example/\(id).jpg") }
+
+    func songs(catalogIDs: [String]) async throws -> [String: CatalogSong] {
+        lookups.append(catalogIDs)
+        underWay += 1
+        mostAtOnce = max(mostAtOnce, underWay)
+        defer { underWay -= 1 }
+        if isHeld { await withCheckedContinuation { waiting.append($0) } } else { await Task.yield() }
+        if !failingIDs.isDisjoint(with: catalogIDs) { throw URLError(.timedOut) }
+        return Dictionary(uniqueKeysWithValues: catalogIDs.map {
+            ($0, CatalogSong(id: $0, title: "Title \($0)", artist: "Artist \($0)", artworkURL: Self.art($0)))
+        })
+    }
+}
+
 /// A Photos album kept in memory. Records each photo added, or fails.
 actor FakeCoverAlbum: CoverAlbum {
     /// In the order added.

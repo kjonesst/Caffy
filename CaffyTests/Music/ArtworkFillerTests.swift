@@ -104,6 +104,75 @@ struct ArtworkFillerTests {
         #expect(moment.songs?.allSatisfy { $0.artworkURL == nil } == true)
     }
 
+    // MARK: - Lookups cut short
+
+    /// Moments with `count` songs between them, ids 1 to `count`.
+    private func insertSongs(_ count: Int) throws -> [Moment] {
+        let moments = stride(from: 1, through: count, by: 10).map { first in
+            Moment(date: Self.now, songs: (first..<min(first + 10, count + 1)).map { Self.song("\($0)") })
+        }
+        moments.forEach(context.insert)
+        try context.save()
+        return moments
+    }
+
+    private func songsWithArt(_ moments: [Moment]) -> Int {
+        moments.flatMap { $0.songs ?? [] }.count { $0.artworkURL != nil }
+    }
+
+    @Test func aFailedBatchLosesOnlyItself() async throws {
+        let size = ArtworkFiller.batchSize
+        let moments = try insertSongs(size * 3)
+        let lookup = UnreliableCatalogLookup(failingFor: ["1"])
+
+        await #expect(throws: URLError.self) { try await filler(lookup).fill(now: Self.now) }
+        let found = try cached().count
+        #expect(found == size * 2)
+        #expect(songsWithArt(moments) == found)
+
+        // The next try only asks for what's still missing.
+        await lookup.recover()
+        let before = await lookup.lookups.count
+        #expect(try await filler(lookup).fill(now: Self.now) == size)
+        #expect(await lookup.lookups.dropFirst(before).map(\.count) == [size])
+        #expect(songsWithArt(moments) == size * 3)
+    }
+
+    @Test func batchesAreLookedUpAFewAtATimeAndStopAfterAFailure() async throws {
+        _ = try insertSongs(ArtworkFiller.batchSize * 10)
+        let offline = UnreliableCatalogLookup(failingFor: Set((1...ArtworkFiller.batchSize * 10).map(String.init)))
+        await #expect(throws: URLError.self) { try await filler(offline).fill(now: Self.now) }
+        #expect(await offline.lookups.count == 3)
+
+        // Held up, so every lookup that can start is under way at once.
+        let online = UnreliableCatalogLookup()
+        await online.hold()
+        let filler = filler(online)
+        let task = Task { try await filler.fill(now: Self.now) }
+        while await online.lookups.count < 3 { await Task.yield() }
+        await online.release()
+        _ = try await task.value
+        #expect(await online.lookups.count == 10)
+        #expect(await online.mostAtOnce == 3)
+    }
+
+    /// A sync cancels the lookup and goes ahead, so nothing may be written
+    /// after that, even if the answer still arrives.
+    @Test func aCancelledFillWritesNothingMore() async throws {
+        let moments = try insertSongs(20)
+        let lookup = UnreliableCatalogLookup()
+        await lookup.hold()
+        let filler = filler(lookup)
+        let task = Task { try await filler.fill(now: Self.now) }
+        while await lookup.lookups.isEmpty { await Task.yield() }
+
+        task.cancel()
+        await lookup.release()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(try cached().isEmpty)
+        #expect(songsWithArt(moments) == 0)
+    }
+
     @Test func cachedURLsLeaveOutSongsWithNoArt() async throws {
         try insertLibrary()
         let filler = filler(FakeCatalogLookup(knowing: ["1"]))

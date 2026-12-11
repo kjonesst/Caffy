@@ -132,8 +132,7 @@ final class LibrarySync {
             recorder: ListeningRecorder(modelContainer: context.container, reader: MediaPlayerLibraryReader()),
             pipeline: EraPipeline(namer: MapKitPlaceLookup.cachedNamer(), sampler: PhotoKitColorSampler()),
             relinksPlaylists: true,
-            // A few requests at once: a first sync can need dozens of them.
-            artworkLookup: LiveCatalogSongLookup(maxConcurrent: 3),
+            artworkLookup: LiveCatalogSongLookup(),
             skipsUnchanged: true
         )
     }
@@ -157,9 +156,6 @@ final class LibrarySync {
         var outcome: LibrarySyncOutcome
         repeat {
             runAgain = false
-            // Art from the last sync is still being looked up: let it finish
-            // first, so the two never write the same songs at once.
-            await artworkTask?.value
             outcome = await syncOnce()
         } while runAgain
 
@@ -170,8 +166,9 @@ final class LibrarySync {
         }
         // Art is decoration, and a first sync can need dozens of catalog
         // requests, so it's looked up after the eras are saved and this
-        // returns, rather than holding up the sync.
-        if case .synced = outcome {
+        // returns, rather than holding up the sync. A sync that failed may have
+        // interrupted the last lookup, so it carries on then too.
+        if outcome != .noAccess {
             fillArtworkLater()
         }
         startNamingEras()
@@ -183,13 +180,15 @@ final class LibrarySync {
         await artworkTask?.value
     }
 
+    /// Does nothing when a lookup is still running, which it is only after a
+    /// sync that stopped early: one that saves has interrupted it.
     private func fillArtworkLater() {
-        guard artworkLookup != nil else { return }
+        guard artworkLookup != nil, artworkTask == nil else { return }
         let started = now()
-        let previous = artworkTask
         artworkTask = Task {
-            await previous?.value
             await fillArtwork(now: started)
+            // A sync that cancelled this has already cleared it.
+            if !Task.isCancelled { artworkTask = nil }
         }
     }
 
@@ -303,6 +302,12 @@ final class LibrarySync {
                 return .synced(eras: saved.eras, moments: moments.count)
             }
 
+            // So the two never write the same songs at once. A cancelled lookup
+            // writes nothing more, so there's no need to wait for it, and the
+            // art it has found so far is cached. It carries on after this sync.
+            artworkTask?.cancel()
+            artworkTask = nil
+
             try EraStore(context: context).resetEmptyFrozenMomentSongsOnce(defaults: defaults)
             let frozen = try await Self.frozenEras(in: container)
             let retitlesFrozen = !defaults.bool(forKey: EraStore.retitledFrozenErasKey)
@@ -372,14 +377,15 @@ final class LibrarySync {
     }
 
     /// Looks up missing cover art once the eras are saved. Art is only
-    /// decoration, so a failure (offline, no Apple Music access) leaves the
-    /// songs as they were and doesn't fail the sync; the next sync tries again.
+    /// decoration, so a failure (offline, no Apple Music access) doesn't fail
+    /// the sync; the next one looks up what's still missing.
     private func fillArtwork(now: Date) async {
         guard let artwork else { return }
         do {
             try await artwork.fill(now: now)
         } catch {
             context.rollback()
+            guard !Task.isCancelled else { return }
             Self.logger.info("Cover art wasn't filled in: \(String(describing: error), privacy: .public)")
         }
     }

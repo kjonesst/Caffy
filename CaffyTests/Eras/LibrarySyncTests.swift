@@ -362,6 +362,38 @@ struct LibrarySyncTests {
         #expect(saved.songs?.first?.artworkURL == URL(string: "https://art.example/42.jpg"))
     }
 
+    /// A slow art lookup used to hold up the next sync until it was done.
+    @Test func aSyncDoesntWaitForArtAndTheLookupCarriesOn() async throws {
+        let container = try CaffyStore.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let scenario = Self.library
+        let lookup = UnreliableCatalogLookup()
+        await lookup.hold()
+        let sync = LibrarySync(
+            context: context,
+            reader: FixedLibrary(items: Self.photos(scenario)),
+            listening: MockListeningSource(events: scenario.moments.map {
+                ListeningEvent(song: Song(id: "42", title: "Borderline", artist: "Tame Impala"), interval: DateInterval(start: $0.start, duration: 0))
+            }),
+            pipeline: EraPipeline(namer: SamplePlaceNamer(), sampler: SampleColorSampler(colors: [:])),
+            calendar: scenario.calendar,
+            now: { scenario.now },
+            artworkLookup: lookup
+        )
+        await sync.sync()
+        while await lookup.lookups.isEmpty { await Task.yield() }
+
+        // Returns while the first lookup still hasn't answered.
+        guard case .synced = await sync.sync() else { Issue.record("The sync should work"); return }
+        while await lookup.lookups.count < 2 { await Task.yield() }
+        await lookup.release()
+        await sync.artworkFilled()
+
+        let songs = try context.fetch(FetchDescriptor<Moment>()).flatMap { $0.songs ?? [] }
+        #expect(!songs.isEmpty)
+        #expect(songs.allSatisfy { $0.artworkURL == UnreliableCatalogLookup.art("42") })
+    }
+
     @Test func frozenErasWithNoPhotosDontHoldABoundary() {
         let scenario = Self.library
         let recent = scenario.now.addingTimeInterval(-20 * 24 * 60 * 60)

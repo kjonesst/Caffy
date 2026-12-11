@@ -19,8 +19,8 @@ nonisolated struct ArtworkCacheEntry: Equatable, Sendable {
 /// Works out which covers to look up, looks them up, and puts them on songs.
 ///
 /// Plain values and a `CatalogSongLookup`, so it's tested without MusicKit.
-/// Batching (and narrowing down bad responses) is the lookup's job: the live
-/// one goes through `CatalogBatcher`. `ArtworkFiller` stores the results.
+/// Narrowing down bad responses is the lookup's job: the live one goes through
+/// `CatalogBatcher`. `ArtworkFiller` asks in batches and stores the results.
 nonisolated struct ArtworkResolver: Sendable {
     let lookup: any CatalogSongLookup
     /// How long a song the catalog gave no art for waits before it's tried
@@ -40,7 +40,7 @@ nonisolated struct ArtworkResolver: Sendable {
 
     /// Looks up `ids` and returns an entry for every one of them: its art,
     /// or `nil` if the catalog gave none. If the lookup fails, this throws
-    /// and nothing should be cached, so the next try asks again.
+    /// and none of them should be cached, so the next try asks again.
     func fetch(_ ids: [String], now: Date) async throws -> [String: ArtworkCacheEntry] {
         guard !ids.isEmpty else { return [:] }
         let found = try await lookup.songs(catalogIDs: ids)

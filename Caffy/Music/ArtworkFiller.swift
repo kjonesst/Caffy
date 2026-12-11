@@ -4,8 +4,10 @@ import SwiftData
 /// Puts catalog cover art on the songs Caffy has saved, and remembers it.
 ///
 /// After each sync, `fill(now:)` finds saved songs without art, looks up only
-/// the ones not already cached, caches the answers in `CatalogArtwork`, and
-/// writes the art onto moments' songs and eras' library additions. Before
+/// the ones not already cached, caches the answers in `CatalogArtwork` as each
+/// batch arrives, and then writes the art onto moments' songs and eras'
+/// library additions. So a lookup that's cut short (a bad connection, a new
+/// sync, the app closing) carries on next time rather than starting over. Before
 /// the next save, `cachedURLs(in:)` lets the sync put the same art on the
 /// pipeline's songs, so nothing changes needlessly.
 ///
@@ -19,8 +21,12 @@ struct ArtworkFiller {
     let context: ModelContext
     let resolver: ArtworkResolver
 
-    /// How many records are written before the main actor gets a turn.
-    private static let batchSize = 100
+    /// How many songs are looked up at a time, and how many records are
+    /// written before the main actor gets a turn. It's what fits in one catalog
+    /// request, so a failed one loses nothing but itself.
+    nonisolated static let batchSize = MusicKitCatalog.defaultBatchSize
+    /// How many lookups run at once: a first sync can need dozens of them.
+    private static let maxConcurrentLookups = 3
 
     /// Every cached cover, by catalog id. Read off the main actor.
     @concurrent
@@ -29,22 +35,57 @@ struct ArtworkFiller {
     }
 
     /// Looks up missing art and puts it on saved songs. Returns how many
-    /// songs got art. Throws if the lookup fails; nothing is cached then.
+    /// songs got art.
+    ///
+    /// If a lookup fails, this keeps and uses what the others found before it
+    /// throws. If the task is cancelled, it throws without writing anything
+    /// more, so a sync can cancel it and go ahead without waiting.
     @discardableResult
     func fill(now: Date) async throws -> Int {
         var (missing, cache) = try await Self.songsWithoutArt(in: context.container)
         guard !missing.isEmpty else { return 0 }
 
-        let fetched = try await resolver.fetch(resolver.idsToFetch(missing, cache: cache, now: now), now: now)
-        if !fetched.isEmpty {
-            try await store(fetched)
-            cache.merge(fetched) { _, new in new }
-        }
+        let (fetched, failure) = await lookUp(resolver.idsToFetch(missing, cache: cache, now: now), now: now)
+        try Task.checkCancellation()
+        cache.merge(fetched) { _, new in new }
         let urls = cache.compactMapValues(\.url)
-        // Most syncs end here: the songs still without art are ones the
-        // catalog has none for, so rewriting every saved song would change nothing.
-        guard Self.anyCanGetArt(missing, from: urls) else { return 0 }
-        return try await applyToSavedSongs(urls)
+        // Most syncs change nothing here: the songs still without art are ones
+        // the catalog has none for, so there's no need to go through them all.
+        let filled = Self.anyCanGetArt(missing, from: urls) ? try await applyToSavedSongs(urls) : 0
+        if let failure { throw failure }
+        return filled
+    }
+
+    /// Looks up `ids` a few batches at a time, and caches each batch as it
+    /// arrives. After a failure no more are started, since the rest would
+    /// most likely fail too, but those under way still count. Returns what was
+    /// cached, and the first failure.
+    private func lookUp(_ ids: [String], now: Date) async -> (found: [String: ArtworkCacheEntry], failure: (any Error)?) {
+        let resolver = resolver
+        var waiting = Self.batches(of: ids)[...]
+        var found: [String: ArtworkCacheEntry] = [:]
+        var failure: (any Error)?
+        await withTaskGroup(of: Result<[String: ArtworkCacheEntry], any Error>.self) { group in
+            func startNext() {
+                guard failure == nil, let batch = waiting.popFirst() else { return }
+                group.addTask {
+                    do { return .success(try await resolver.fetch(batch, now: now)) } catch { return .failure(error) }
+                }
+            }
+            for _ in 0..<Self.maxConcurrentLookups { startNext() }
+            while let result = await group.next() {
+                do {
+                    let batch = try result.get()
+                    try Task.checkCancellation()
+                    try store(batch)
+                    found.merge(batch) { _, new in new }
+                } catch {
+                    failure = failure ?? error
+                }
+                startNext()
+            }
+        }
+        return (found, failure)
     }
 
     /// Whether any of `songs` (all without art) has art in `urls`, so saved
@@ -101,6 +142,7 @@ struct ArtworkFiller {
     private func applyToSavedSongs(_ urls: [String: URL]) async throws -> Int {
         let updates = try await Self.updates(with: urls, in: context.container)
         for ids in Self.batches(of: Array(updates.moments.keys)) {
+            try Task.checkCancellation()
             for moment in try context.fetch(FetchDescriptor<Moment>(predicate: #Predicate { ids.contains($0.persistentModelID) })) {
                 if let songs = updates.moments[moment.persistentModelID] { moment.assign(songs, to: \.songs) }
             }
@@ -108,6 +150,7 @@ struct ArtworkFiller {
             await Task.yield()
         }
         for ids in Self.batches(of: Array(updates.eras.keys)) {
+            try Task.checkCancellation()
             for era in try context.fetch(FetchDescriptor<Era>(predicate: #Predicate { ids.contains($0.persistentModelID) })) {
                 if let songs = updates.eras[era.persistentModelID] { era.assign(songs, to: \.addedSongs) }
             }
@@ -134,20 +177,24 @@ struct ArtworkFiller {
         return Dictionary(records.map { ($0.catalogID, $0.entry) }, uniquingKeysWith: { first, _ in first })
     }
 
-    private func store(_ entries: [String: ArtworkCacheEntry]) async throws {
-        for ids in Self.batches(of: Array(entries.keys)) {
-            let existing = try context.fetch(FetchDescriptor<CatalogArtwork>(predicate: #Predicate { ids.contains($0.catalogID) }))
-            let byID = Dictionary(existing.map { ($0.catalogID, $0) }, uniquingKeysWith: { first, _ in first })
-            for id in ids {
-                guard let entry = entries[id] else { continue }
-                if let record = byID[id] {
-                    record.update(from: entry)
-                } else {
-                    context.insert(CatalogArtwork(catalogID: id, entry: entry))
-                }
+    /// Caches one batch.
+    private func store(_ entries: [String: ArtworkCacheEntry]) throws {
+        let ids = Array(entries.keys)
+        let existing = try context.fetch(FetchDescriptor<CatalogArtwork>(predicate: #Predicate { ids.contains($0.catalogID) }))
+        let byID = Dictionary(existing.map { ($0.catalogID, $0) }, uniquingKeysWith: { first, _ in first })
+        for (id, entry) in entries {
+            if let record = byID[id] {
+                record.update(from: entry)
+            } else {
+                context.insert(CatalogArtwork(catalogID: id, entry: entry))
             }
+        }
+        do {
             try context.save()
-            await Task.yield()
+        } catch {
+            // Other work goes on in this context before `fill` throws.
+            context.rollback()
+            throw error
         }
     }
 }
