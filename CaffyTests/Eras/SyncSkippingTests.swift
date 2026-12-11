@@ -1,0 +1,154 @@
+import Foundation
+import SwiftData
+import Testing
+@testable import Caffy
+
+/// Tests for `SyncRecord`: a sync whose input hasn't changed stops early, and
+/// anything that could change the eras makes it run in full.
+@MainActor
+struct SyncSkippingTests {
+    private nonisolated static let library = Scenario()
+        .live(at: .sydney, days: 40)
+        .trip(to: .melbourne, nights: 2)
+        .live(at: .sydney, days: 30)
+
+    private actor Photos: PhotoLibraryReader {
+        var items: [PhotoItem]
+        init(_ items: [PhotoItem]) { self.items = items }
+        func removeLast() { items.removeLast() }
+        func photos() async -> [PhotoItem]? { items }
+    }
+
+    private final class World {
+        var now = SyncSkippingTests.library.now
+    }
+
+    private let container: ModelContainer
+    private let defaults: UserDefaults
+    private let photos: Photos
+    private let music: FakeMusicLibrary
+    private let world = World()
+
+    init() throws {
+        container = try CaffyStore.makeContainer(inMemory: true)
+        defaults = try #require(UserDefaults(suiteName: "SyncSkippingTests-\(UUID().uuidString)"))
+        music = FakeMusicLibrary([.fixture(1, catalogID: "42", lastPlayed: Self.library.moments[0].start, count: 3)])
+        photos = Photos(Self.library.moments.flatMap { moment in
+            moment.photoIDs.enumerated().map { index, id in
+                PhotoItem(id: id, creationDate: moment.start.addingTimeInterval(Double(index) * 5 * 60), coordinate: moment.coordinate)
+            }
+        })
+    }
+
+    /// The app's sync as a new launch makes it.
+    private func launch(namer: any PlaceNamer = SamplePlaceNamer(), build: String = "1", container: ModelContainer? = nil) -> LibrarySync {
+        let container = container ?? self.container
+        return LibrarySync(
+            context: container.mainContext,
+            reader: photos,
+            listening: RecordedListeningSource(container: container),
+            recorder: ListeningRecorder(modelContainer: container, reader: music, defaults: defaults),
+            pipeline: EraPipeline(namer: namer, sampler: SampleColorSampler(colors: [:])),
+            calendar: Self.library.calendar,
+            now: { [world] in world.now },
+            defaults: defaults,
+            skipsUnchanged: true,
+            build: build
+        )
+    }
+
+    /// Whether a new launch's sync stops early.
+    private func skips(_ sync: LibrarySync) async -> Bool {
+        await sync.sync()
+        return sync.skippedSyncs == 1
+    }
+
+    @Test func anUnchangedLibraryIsSkippedEvenAfterALaunch() async throws {
+        let sync = launch()
+        let first = await sync.sync()
+        #expect(sync.skippedSyncs == 0)
+        #expect(await sync.sync() == first)
+        #expect(sync.skippedSyncs == 1)
+        #expect(await skips(launch()))
+    }
+
+    @Test func aPhotoOrAPlayMakesItRun() async throws {
+        await launch().sync()
+        await photos.removeLast()
+        #expect(await !skips(launch()))
+        #expect(await skips(launch()))
+
+        world.now += 60
+        await music.set([.fixture(1, catalogID: "42", lastPlayed: world.now, count: 4)])
+        #expect(await !skips(launch()))
+        #expect(await skips(launch()))
+    }
+
+    @Test func aNewDayOrBuildMakesItRun() async throws {
+        await launch().sync()
+        #expect(await !skips(launch(build: "2")))
+        #expect(await skips(launch(build: "2")))
+        world.now += 24 * 60 * 60
+        #expect(await !skips(launch(build: "2")))
+        // A clock set back says nothing about what's been saved.
+        world.now -= 12 * 60 * 60
+        #expect(await !skips(launch(build: "2")))
+    }
+
+    @Test func aReplacedDatabaseIsFilledAgain() async throws {
+        await launch().sync()
+        let fresh = try CaffyStore.makeContainer(inMemory: true)
+        #expect(await !skips(launch(container: fresh)))
+        #expect(try fresh.mainContext.fetchCount(FetchDescriptor<Era>()) > 0)
+    }
+
+    @Test func erasStillWithoutPlacesMakeItRun() async throws {
+        let namer = LookupPlaceNamer(isOnline: false)
+        let offline = launch(namer: namer)
+        await offline.sync()
+        await offline.erasNamed()
+
+        await namer.goOnline()
+        let online = launch(namer: namer)
+        #expect(await !skips(online))
+        await online.erasNamed()
+        #expect(await skips(launch(namer: namer)))
+        #expect(try container.mainContext.fetch(FetchDescriptor<Era>()).contains { $0.title.contains("Melbourne") })
+    }
+
+    // MARK: - Time passing
+
+    @Test func aRecordLastsUntilAnEraCouldEndOrFreeze() async throws {
+        let hour: TimeInterval = 60 * 60
+        let calendar = Self.library.calendar
+        let config = EraBuildConfig.standard
+        let now = calendar.startOfDay(for: Self.library.now).addingTimeInterval(10 * hour)
+        func validUntil(lastPhoto: Date, end: Date?, isFrozen: Bool = false) -> Date {
+            let moment = PhotoMoment(id: "m", start: lastPhoto, end: lastPhoto, photoIDs: ["m"], coverID: "m", coverAspectRatio: 1, coordinate: nil)
+            let draft = EraDraft(id: "m", kind: .home, momentIDs: ["m"], start: lastPhoto, end: end, centre: nil, startReason: .firstMoment)
+            let era = BuiltEra(draft: draft, content: EraContent(title: "", summary: "", whenLabel: ""), palette: .rust, isFrozen: isFrozen)
+            return SyncRecord.validUntil(eras: [era], moments: [moment], now: now, calendar: calendar, config: config)
+        }
+        let midnight = calendar.startOfDay(for: now).addingTimeInterval(24 * hour)
+
+        // A trip's last photo was 22 hours ago: it stops being "now" in 2.
+        #expect(validUntil(lastPhoto: now - 22 * hour, end: nil) == now + 2 * hour)
+        // It ended almost two weeks ago, and freezes in an hour.
+        let end = now - config.freezeAfter + hour
+        #expect(validUntil(lastPhoto: end, end: end) == now + hour)
+        // Nothing can change today.
+        #expect(validUntil(lastPhoto: now - hour, end: nil) == midnight)
+        #expect(validUntil(lastPhoto: end, end: end, isFrozen: true) == midnight)
+    }
+
+    @Test func textRunsIntoEachOtherDifferently() {
+        func hash(_ texts: String?...) -> UInt64 {
+            var hasher = StableHasher()
+            texts.forEach { hasher.combine($0) }
+            return hasher.value
+        }
+        #expect(hash("ab", "c") != hash("a", "bc"))
+        #expect(hash("", nil) != hash(nil, ""))
+        #expect(hash("a", "b") == hash("a", "b"))
+    }
+}

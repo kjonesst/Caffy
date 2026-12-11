@@ -8,7 +8,7 @@ import SwiftData
 /// `@Model` turns this class into a SwiftData model: its properties are saved to
 /// disk automatically, and SwiftUI views update when they change.
 @Model
-final class Place {
+nonisolated final class Place {
     var name: String
     var latitude: Double
     var longitude: Double

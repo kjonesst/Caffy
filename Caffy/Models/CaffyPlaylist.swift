@@ -12,7 +12,7 @@ import SwiftData
 /// Fields added after the first release are optional, so an existing
 /// database gains them on its own when the app updates.
 @Model
-final class CaffyPlaylist {
+nonisolated final class CaffyPlaylist {
     var name: String
     var lastUpdated: Date
 

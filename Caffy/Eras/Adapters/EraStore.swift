@@ -8,8 +8,10 @@ import SwiftData
 /// pipeline works on plain values; this copies them into `Era`, `Moment` and
 /// `CaffyPlaylist`, keeping existing objects wherever it can so playlists
 /// and anything else attached to an era survive each sync.
-@MainActor
-struct EraStore {
+///
+/// It works in whichever context it's given. A sync uses one of its own, off
+/// the main actor, and then repeats the changes in the app's (see `EraChanges`).
+nonisolated struct EraStore {
     let context: ModelContext
 
     /// Every saved frozen era, oldest first, ready to pass to `EraPipeline.run`.
@@ -20,7 +22,13 @@ struct EraStore {
             .sorted { ($0.draft.start, $0.draft.id) < ($1.draft.start, $1.draft.id) }
     }
 
-    /// Makes the database match `result`.
+    /// Makes the database match `result`, and saves.
+    func save(_ result: EraPipelineResult, moments: [PhotoMoment], now: Date) throws {
+        try update(to: result, moments: moments, now: now)
+        try context.save()
+    }
+
+    /// Makes the context's objects match `result`, without saving.
     ///
     /// - Moments are matched by `momentID` and updated in place. Moments in
     ///   eras that were already frozen keep their songs, unless they were
@@ -39,7 +47,7 @@ struct EraStore {
     /// moment's songs). So it's only done for eras whose songs could change
     /// (see `songsMayChange`): in a long library most eras are frozen, and
     /// their songs stay as they are.
-    func save(_ result: EraPipelineResult, moments: [PhotoMoment], now: Date) throws {
+    func update(to result: EraPipelineResult, moments: [PhotoMoment], now: Date) throws {
         let storedEras = try context.fetch(FetchDescriptor<Era>())
         let storedMoments = try context.fetch(FetchDescriptor<Moment>())
 
@@ -115,7 +123,6 @@ struct EraStore {
             era.moments.removeAll { $0.momentID.map { moments[$0] != nil } ?? false }
             context.delete(era)
         }
-        try context.save()
     }
 
     /// Gives a saved era, and its playlist, a title written now that more of

@@ -21,9 +21,12 @@ enum LibrarySyncOutcome: Equatable {
 ///
 /// One sync: read every photo → group into moments → record new listening
 /// (reading the music library once) → fetch listening → run the era pipeline
-/// (with saved frozen eras and the library) → save. The pipeline and
-/// the photo reading run off the main actor; reading and saving the database
-/// happens here, on it.
+/// (with saved frozen eras and the library) → save. Nearly all of it, reading
+/// the database included, runs off the main actor; only what's different is
+/// written here, on it (see `EraChanges`).
+///
+/// A sync whose input is the same as last time's stops before the pipeline
+/// (see `SyncRecord`).
 ///
 /// Place names and cover art need the network, so they're looked up after the
 /// eras are saved, and filled in as they arrive.
@@ -58,6 +61,17 @@ final class LibrarySync {
     /// without art. Needs a container with the listening history store.
     private let artworkLookup: (any CatalogSongLookup)?
 
+    /// Whether a sync may stop early when nothing has changed since the last
+    /// one, even in an earlier launch. Only the app's own sync does.
+    private let skipsUnchanged: Bool
+    /// Identifies this build of the app, for `SyncRecord`.
+    private let build: String
+
+    /// The next sync runs in full whatever its input looks like: a photo's
+    /// picture changed, which can change colours but isn't in the input.
+    @ObservationIgnored private var mustSyncInFull = false
+    /// How many syncs stopped early. For tests.
+    @ObservationIgnored private(set) var skippedSyncs = 0
     @ObservationIgnored private var isRunning = false
     @ObservationIgnored private var runAgain = false
     @ObservationIgnored private var isObservingChanges = false
@@ -86,8 +100,12 @@ final class LibrarySync {
         now: @escaping () -> Date = { .now },
         defaults: UserDefaults = .standard,
         relinksPlaylists: Bool = false,
-        artworkLookup: (any CatalogSongLookup)? = nil
+        artworkLookup: (any CatalogSongLookup)? = nil,
+        skipsUnchanged: Bool = false,
+        build: String = SyncRecord.currentBuild
     ) {
+        self.skipsUnchanged = skipsUnchanged
+        self.build = build
         self.relinksPlaylists = relinksPlaylists
         self.artworkLookup = artworkLookup
         self.context = context
@@ -113,13 +131,16 @@ final class LibrarySync {
             pipeline: EraPipeline(namer: MapKitPlaceLookup.cachedNamer(), sampler: PhotoKitColorSampler()),
             relinksPlaylists: true,
             // A few requests at once: a first sync can need dozens of them.
-            artworkLookup: LiveCatalogSongLookup(maxConcurrent: 3)
+            artworkLookup: LiveCatalogSongLookup(maxConcurrent: 3),
+            skipsUnchanged: true
         )
     }
 
     private var artwork: ArtworkFiller? {
         artworkLookup.map { ArtworkFiller(context: context, resolver: ArtworkResolver(lookup: $0)) }
     }
+
+    private var container: ModelContainer { context.container }
 
     /// Syncs now, or, if a sync is running, makes it go round once more.
     @discardableResult
@@ -269,19 +290,37 @@ final class LibrarySync {
                 plays = try await listening.plays(in: span)
             }
 
-            let store = EraStore(context: context)
-            try store.resetEmptyFrozenMomentSongsOnce(defaults: defaults)
-            let frozen = try store.frozenEras()
+            let inputs = skipsUnchanged
+                ? await SyncRecord.hash(moments: moments, plays: plays, library: library, calendar: calendar, build: build)
+                : nil
+            if let inputs, let saved = try await unchangedSince(inputs, now: now) {
+                skippedSyncs += 1
+                return .synced(eras: saved.eras, moments: moments.count)
+            }
+
+            try EraStore(context: context).resetEmptyFrozenMomentSongsOnce(defaults: defaults)
+            let frozen = try await Self.frozenEras(in: container)
             var result = await pipeline.run(
                 moments: moments, plays: plays, library: library, frozen: frozen, now: now, calendar: calendar
             )
-            if let artwork {
-                result = ArtworkResolver.apply(try artwork.cachedURLs(), to: result)
+            if artworkLookup != nil {
+                result = await Self.apply(try ArtworkFiller.cachedURLs(in: container), to: result)
             }
-            try store.save(result, moments: moments, now: now)
+            // The old record no longer describes the database from here on.
+            if skipsUnchanged { SyncRecord.clear(in: defaults) }
+            try await save(result, moments: moments, now: now)
             unnamedEras = result.unnamed
             if relinksPlaylists {
                 try PlaylistLedger(context: context).relinkPlaylists()
+            }
+            if let inputs {
+                let validUntil = SyncRecord.validUntil(
+                    eras: result.eras, moments: moments, now: now, calendar: calendar, config: pipeline.config
+                )
+                SyncRecord(
+                    inputs: inputs, savedAt: now, validUntil: validUntil, saved: try await SyncRecord.savedCounts(in: container)
+                ).save(to: defaults)
+                mustSyncInFull = false
             }
             return .synced(eras: result.eras.count, moments: moments.count)
         } catch {
@@ -289,6 +328,38 @@ final class LibrarySync {
             Self.logger.error("Sync failed: \(String(describing: error), privacy: .public)")
             return .failed(error.localizedDescription)
         }
+    }
+
+    /// What's saved, if the last full sync had these same `inputs` and the
+    /// database still holds what it saved. `nil` means a full sync is needed.
+    private func unchangedSince(_ inputs: UInt64, now: Date) async throws -> SyncRecord.SavedCounts? {
+        guard !mustSyncInFull, let record = SyncRecord.load(from: defaults), record.covers(inputs: inputs, now: now),
+              try await SyncRecord.savedCounts(in: container) == record.saved,
+              try await !SyncRecord.hasUnnamedEras(in: container)
+        else { return nil }
+        return record.saved
+    }
+
+    /// Saves what `result` changes, having compared it off the main actor.
+    private func save(_ result: EraPipelineResult, moments: [PhotoMoment], now: Date) async throws {
+        let changes = try await EraChanges.prepare(result, moments: moments, now: now, container: container)
+        do {
+            try changes.apply(to: context)
+        } catch EraChanges.ApplyError.missingObjects {
+            // The database changed in between, so compare again, here.
+            context.rollback()
+            try EraStore(context: context).save(result, moments: moments, now: now)
+        }
+    }
+
+    @concurrent
+    private static func frozenEras(in container: ModelContainer) async throws -> [FrozenEra] {
+        try EraStore(context: ModelContext(container)).frozenEras()
+    }
+
+    @concurrent
+    private static func apply(_ urls: [String: URL], to result: EraPipelineResult) async -> EraPipelineResult {
+        ArtworkResolver.apply(urls, to: result)
     }
 
     /// Looks up missing cover art once the eras are saved. Art is only
@@ -332,6 +403,7 @@ final class LibrarySync {
         pendingChange = Task {
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
+            mustSyncInFull = true
             await sync()
         }
     }

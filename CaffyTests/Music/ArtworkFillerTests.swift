@@ -109,7 +109,7 @@ struct ArtworkFillerTests {
         let filler = filler(FakeCatalogLookup(knowing: ["1"]))
         try await filler.fill(now: Self.now)
 
-        #expect(try filler.cachedURLs() == ["1": Self.art("1")!])
+        #expect(try await ArtworkFiller.cachedURLs(in: container) == ["1": Self.art("1")!])
     }
 
     @Test func cachedArtGoesOnAPipelineResultBeforeSaving() {

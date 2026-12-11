@@ -6,8 +6,12 @@ import SwiftData
 /// After each sync, `fill(now:)` finds saved songs without art, looks up only
 /// the ones not already cached, caches the answers in `CatalogArtwork`, and
 /// writes the art onto moments' songs and eras' library additions. Before
-/// the next save, `cachedURLs()` lets the sync put the same art on the
+/// the next save, `cachedURLs(in:)` lets the sync put the same art on the
 /// pipeline's songs, so nothing changes needlessly.
+///
+/// Finding the songs reads every moment, so that happens off the main actor,
+/// in a context of its own. Only songs that get art are written, in the app's
+/// context and a batch at a time, so a first fill doesn't hold up the screen.
 ///
 /// The context's container must include both stores (`CaffyStore`).
 @MainActor
@@ -15,29 +19,32 @@ struct ArtworkFiller {
     let context: ModelContext
     let resolver: ArtworkResolver
 
-    /// Every cached cover, by catalog id.
-    func cachedURLs() throws -> [String: URL] {
-        try cache().compactMapValues(\.url)
+    /// How many records are written before the main actor gets a turn.
+    private static let batchSize = 100
+
+    /// Every cached cover, by catalog id. Read off the main actor.
+    @concurrent
+    static func cachedURLs(in container: ModelContainer) async throws -> [String: URL] {
+        try cache(in: ModelContext(container)).compactMapValues(\.url)
     }
 
     /// Looks up missing art and puts it on saved songs. Returns how many
     /// songs got art. Throws if the lookup fails; nothing is cached then.
     @discardableResult
     func fill(now: Date) async throws -> Int {
-        let missing = try songsWithoutArt()
+        var (missing, cache) = try await Self.songsWithoutArt(in: context.container)
         guard !missing.isEmpty else { return 0 }
 
-        var cache = try cache()
         let fetched = try await resolver.fetch(resolver.idsToFetch(missing, cache: cache, now: now), now: now)
         if !fetched.isEmpty {
-            try store(fetched)
+            try await store(fetched)
             cache.merge(fetched) { _, new in new }
         }
         let urls = cache.compactMapValues(\.url)
         // Most syncs end here: the songs still without art are ones the
         // catalog has none for, so rewriting every saved song would change nothing.
         guard Self.anyCanGetArt(missing, from: urls) else { return 0 }
-        return try applyToSavedSongs(urls)
+        return try await applyToSavedSongs(urls)
     }
 
     /// Whether any of `songs` (all without art) has art in `urls`, so saved
@@ -51,30 +58,67 @@ struct ArtworkFiller {
 
     // MARK: - Saved songs
 
-    private func songsWithoutArt() throws -> [Song] {
+    /// Every saved song without art, and everything cached.
+    @concurrent
+    private static func songsWithoutArt(in container: ModelContainer) async throws -> ([Song], [String: ArtworkCacheEntry]) {
+        let context = ModelContext(container)
         let momentSongs = try context.fetch(FetchDescriptor<Moment>()).flatMap { $0.songs ?? [] }
         let addedSongs = try context.fetch(FetchDescriptor<Era>()).flatMap { ($0.addedSongs ?? []).map(\.song) }
-        return (momentSongs + addedSongs).filter { $0.artworkURL == nil }
+        let missing = (momentSongs + addedSongs).filter { $0.artworkURL == nil }
+        return (missing, missing.isEmpty ? [:] : try cache(in: context))
     }
 
-    /// Writes art onto saved songs, only where it changes anything.
-    private func applyToSavedSongs(_ urls: [String: URL]) throws -> Int {
-        guard !urls.isEmpty else { return 0 }
-        var changed = 0
+    /// The saved songs that art changes, by the moment or era they're on.
+    private nonisolated struct Updates: Sendable {
+        var moments: [PersistentIdentifier: [Song]] = [:]
+        var eras: [PersistentIdentifier: [EraSong]] = [:]
+        /// How many songs get art.
+        var songs = 0
+    }
+
+    @concurrent
+    private static func updates(with urls: [String: URL], in container: ModelContainer) async throws -> Updates {
+        let context = ModelContext(container)
+        var updates = Updates()
         for moment in try context.fetch(FetchDescriptor<Moment>()) {
             guard let songs = moment.songs else { continue }
             let updated = ArtworkResolver.apply(urls, to: songs)
-            changed += zip(songs, updated).count { $0.artworkURL != $1.artworkURL }
-            moment.assign(updated, to: \.songs)
+            guard updated != songs else { continue }
+            updates.songs += zip(songs, updated).count { $0.artworkURL != $1.artworkURL }
+            updates.moments[moment.persistentModelID] = updated
         }
         for era in try context.fetch(FetchDescriptor<Era>()) {
             guard let added = era.addedSongs else { continue }
             let updated = ArtworkResolver.apply(urls, to: added)
-            changed += zip(added, updated).count { $0.song.artworkURL != $1.song.artworkURL }
-            era.assign(updated, to: \.addedSongs)
+            guard updated != added else { continue }
+            updates.songs += zip(added, updated).count { $0.song.artworkURL != $1.song.artworkURL }
+            updates.eras[era.persistentModelID] = updated
         }
-        if context.hasChanges { try context.save() }
-        return changed
+        return updates
+    }
+
+    /// Writes art onto saved songs, only where it changes anything.
+    private func applyToSavedSongs(_ urls: [String: URL]) async throws -> Int {
+        let updates = try await Self.updates(with: urls, in: context.container)
+        for ids in Self.batches(of: Array(updates.moments.keys)) {
+            for moment in try context.fetch(FetchDescriptor<Moment>(predicate: #Predicate { ids.contains($0.persistentModelID) })) {
+                if let songs = updates.moments[moment.persistentModelID] { moment.assign(songs, to: \.songs) }
+            }
+            try context.save()
+            await Task.yield()
+        }
+        for ids in Self.batches(of: Array(updates.eras.keys)) {
+            for era in try context.fetch(FetchDescriptor<Era>(predicate: #Predicate { ids.contains($0.persistentModelID) })) {
+                if let songs = updates.eras[era.persistentModelID] { era.assign(songs, to: \.addedSongs) }
+            }
+            try context.save()
+            await Task.yield()
+        }
+        return updates.songs
+    }
+
+    private static func batches<Element>(of items: [Element]) -> [[Element]] {
+        stride(from: 0, to: items.count, by: batchSize).map { Array(items[$0..<min($0 + batchSize, items.count)]) }
     }
 
     // MARK: - Cache
@@ -82,20 +126,28 @@ struct ArtworkFiller {
     /// Everything cached, by catalog id. `EraPublisher` reads it too, to
     /// know which songs the catalog has without asking again.
     func cache() throws -> [String: ArtworkCacheEntry] {
+        try Self.cache(in: context)
+    }
+
+    nonisolated private static func cache(in context: ModelContext) throws -> [String: ArtworkCacheEntry] {
         let records = try context.fetch(FetchDescriptor<CatalogArtwork>())
         return Dictionary(records.map { ($0.catalogID, $0.entry) }, uniquingKeysWith: { first, _ in first })
     }
 
-    private func store(_ entries: [String: ArtworkCacheEntry]) throws {
-        let existing = try context.fetch(FetchDescriptor<CatalogArtwork>())
-        let byID = Dictionary(existing.map { ($0.catalogID, $0) }, uniquingKeysWith: { first, _ in first })
-        for (id, entry) in entries {
-            if let record = byID[id] {
-                record.update(from: entry)
-            } else {
-                context.insert(CatalogArtwork(catalogID: id, entry: entry))
+    private func store(_ entries: [String: ArtworkCacheEntry]) async throws {
+        for ids in Self.batches(of: Array(entries.keys)) {
+            let existing = try context.fetch(FetchDescriptor<CatalogArtwork>(predicate: #Predicate { ids.contains($0.catalogID) }))
+            let byID = Dictionary(existing.map { ($0.catalogID, $0) }, uniquingKeysWith: { first, _ in first })
+            for id in ids {
+                guard let entry = entries[id] else { continue }
+                if let record = byID[id] {
+                    record.update(from: entry)
+                } else {
+                    context.insert(CatalogArtwork(catalogID: id, entry: entry))
+                }
             }
+            try context.save()
+            await Task.yield()
         }
-        try context.save()
     }
 }

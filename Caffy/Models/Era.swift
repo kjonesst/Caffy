@@ -7,9 +7,13 @@ import SwiftData
 /// one on the genre river, and each era owns one self-updating playlist.
 ///
 /// Fields added after the first release are optional or have a default, so
-/// an existing database gains them on its own when the app updates.
+/// an existing database gains them on its own when the app updates. Add them
+/// to `Values` too, or a sync won't save them.
+///
+/// `nonisolated` so a sync can read eras off the main actor, in a context of
+/// its own. Objects never leave the context they were read in.
 @Model
-final class Era {
+nonisolated final class Era {
     /// The id of the `EraDraft` this was saved from, so the next sync can find
     /// it again. `nil` for sample data.
     var eraID: String?
@@ -144,7 +148,7 @@ final class Era {
     }
 }
 
-extension Era {
+nonisolated extension Era {
     /// Copies an era worked out by the pipeline, except its moments and
     /// playlist. Only what changed is set (see `assign`).
     func update(from built: BuiltEra) {
@@ -194,8 +198,74 @@ extension Era {
     }
 }
 
+nonisolated extension Era {
+    /// Every attribute, as plain values that can move between contexts (see
+    /// `EraChanges`).
+    struct Values: Sendable {
+        private let eraID: String?
+        private let kindRaw: String
+        private let isFrozen: Bool
+        private let hasUnknownPlaces: Bool?
+        private let startReasonRaw: String?
+        private let centreLatitude: Double?
+        private let centreLongitude: Double?
+        private let title: String
+        private let whenLabel: String
+        private let summary: String
+        private let startDate: Date
+        private let endDate: Date?
+        private let colors: EraPalette?
+        private let addedSongs: [EraSong]?
+        private let returnedSongIDs: [String]?
+
+        init(_ era: Era) {
+            eraID = era.eraID
+            kindRaw = era.kindRaw
+            isFrozen = era.isFrozen
+            hasUnknownPlaces = era.hasUnknownPlaces
+            startReasonRaw = era.startReasonRaw
+            centreLatitude = era.centreLatitude
+            centreLongitude = era.centreLongitude
+            title = era.title
+            whenLabel = era.whenLabel
+            summary = era.summary
+            startDate = era.startDate
+            endDate = era.endDate
+            colors = era.colors
+            addedSongs = era.addedSongs
+            returnedSongIDs = era.returnedSongIDs
+        }
+
+        /// A new era with these values, not yet in any context.
+        func makeEra() -> Era {
+            let era = Era(title: title, whenLabel: whenLabel, summary: summary, startDate: startDate, palette: colors ?? .rust)
+            apply(to: era)
+            return era
+        }
+
+        /// Sets only what's different.
+        func apply(to era: Era) {
+            era.assign(eraID, to: \.eraID)
+            era.assign(kindRaw, to: \.kindRaw)
+            era.assign(isFrozen, to: \.isFrozen)
+            era.assign(hasUnknownPlaces, to: \.hasUnknownPlaces)
+            era.assign(startReasonRaw, to: \.startReasonRaw)
+            era.assign(centreLatitude, to: \.centreLatitude)
+            era.assign(centreLongitude, to: \.centreLongitude)
+            era.assign(title, to: \.title)
+            era.assign(whenLabel, to: \.whenLabel)
+            era.assign(summary, to: \.summary)
+            era.assign(startDate, to: \.startDate)
+            era.assign(endDate, to: \.endDate)
+            era.assign(colors, to: \.colors)
+            era.assign(addedSongs, to: \.addedSongs)
+            era.assign(returnedSongIDs, to: \.returnedSongIDs)
+        }
+    }
+}
+
 /// Both values, or `nil` if either is missing.
-private func both<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
+private nonisolated func both<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
     guard let a, let b else { return nil }
     return (a, b)
 }
