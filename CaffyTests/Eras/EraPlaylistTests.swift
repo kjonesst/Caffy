@@ -113,62 +113,21 @@ struct EraPlaylistTests {
         // Moments saved before plays were told apart.
         let moments = [[Self.near("old", 1, observed: nil), Self.near("observed", 2, observed: true)]]
         #expect(EraPlaylist.nearEvidence(momentSongs: moments)["old"]?.isSeededOnly == false)
-        let playlist = EraPlaylist.build(momentSongs: moments, added: [], seededNeedCorroboration: true, corroborated: [])
+        // So it's never left out, either.
+        let playlist = EraPlaylist.build(momentSongs: moments, added: [], returned: ["old"])
         #expect(Self.ids(playlist) == ["observed", "old"])
     }
 
-    // MARK: - Corroboration flag
+    // MARK: - Songs that went back to their own era
 
-    private static let flagMoments = [[
-        Self.near("observed", 3, observed: true),
-        Self.near("lonely", 2, observed: false),
-        Self.near("newThen", 1, observed: false),
-        Self.near("playedInEra", 1, observed: false, title: "p")
-    ]]
-
-    @Test func flagOffKeepsSeededOnlySongs() {
-        #expect(!EraBuildConfig.standard.seededPlaysNeedCorroboration)
-        let playlist = EraPlaylist.build(momentSongs: Self.flagMoments, added: [], corroborated: ["newThen"])
-        #expect(Self.ids(playlist) == ["observed", "lonely", "newThen", "playedInEra"])
+    @Test func returnedSongsAreLeftOut() {
+        let moments = [[Self.near("observed", observed: true), Self.near("favourite", observed: false), Self.near("found", observed: false)]]
+        #expect(Self.ids(EraPlaylist.build(momentSongs: moments, added: [])) == ["observed", "favourite", "found"])
+        #expect(Self.ids(EraPlaylist.build(momentSongs: moments, added: [], returned: ["favourite"])) == ["observed", "found"])
     }
 
-    @Test func flagOnDropsOnlyUncorroboratedSeededOnlySongs() {
-        let playlist = EraPlaylist.build(
-            momentSongs: Self.flagMoments, added: [],
-            seededNeedCorroboration: true, corroborated: ["newThen", "playedInEra"]
-        )
-        #expect(Self.ids(playlist) == ["observed", "newThen", "playedInEra"])
-    }
-
-    @Test func flagOnWithoutCorroborationFactsDropsNothing() {
-        let playlist = EraPlaylist.build(momentSongs: Self.flagMoments, added: [], seededNeedCorroboration: true, corroborated: nil)
-        #expect(playlist.count == 4)
-    }
-
-    @Test func corroboratedByDateAddedOrAnObservedPlayInTheEra() {
-        let day: TimeInterval = 24 * 60 * 60
-        let start = Date(timeIntervalSinceReferenceDate: 100 * day)
-        let end = start.addingTimeInterval(30 * day)
-        let draft = EraDraft(id: "era", kind: .home, momentIDs: ["m"], start: start, end: end, centre: nil, startReason: .firstMoment)
-        let ids = ["lonely", "newThen", "playedInEra", "addedLongAgo", "observedAfter"]
-        let matches = ["m": ids.map { Self.near($0, observed: false) }]
-        func song(_ id: String) -> Song { Song(id: id, title: id, artist: "Artist") }
-        func snapshot(_ id: String, added: Date) -> LibrarySongSnapshot {
-            LibrarySongSnapshot(persistentID: 1, catalogID: id, title: id, artist: "Artist", dateAdded: added)
-        }
-        let library = [
-            // In the lead-in, so it was new then.
-            snapshot("newThen", added: start.addingTimeInterval(-day)),
-            snapshot("addedLongAgo", added: start.addingTimeInterval(-60 * day))
-        ]
-        let plays = [
-            ListeningEvent(song: song("playedInEra"), interval: DateInterval(start: start.addingTimeInterval(5 * day), duration: 0)),
-            ListeningEvent(song: song("observedAfter"), interval: DateInterval(start: end.addingTimeInterval(day), duration: 0)),
-            ListeningEvent(song: song("lonely"), interval: DateInterval(start: start.addingTimeInterval(day), duration: 0), isSeeded: true)
-        ]
-        let corroborated = EraPipeline.corroboratedSongIDs(
-            for: [draft], matches: matches, plays: plays, library: library, now: end, config: .standard
-        )
-        #expect(corroborated["era"] == ["newThen", "playedInEra"])
+    @Test func aReturnedSongSeenPlayedNearAMomentIsBack() {
+        let moments = [[Self.near("favourite", observed: false)], [Self.near("favourite", observed: true)]]
+        #expect(Self.ids(EraPlaylist.build(momentSongs: moments, added: [], returned: ["favourite"])) == ["favourite"])
     }
 }

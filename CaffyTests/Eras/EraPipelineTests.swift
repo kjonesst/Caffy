@@ -60,4 +60,39 @@ struct EraPipelineTests {
             }
         }
     }
+
+    // MARK: - Seeded songs' homes
+
+    @Test func anOldFavouriteIsOnlyInTheEraItWasAddedIn() async throws {
+        let scenario = Scenario()
+            .listen(to: "Tame Impala", genre: "Psychedelic")
+            .addToLibrary(["Old Favourite"], by: "Pond", genre: "Psychedelic")
+            .live(at: .sydney, days: 10)
+            // Added in a bulk import, which keeps only its most played songs.
+            .bulkImport(80)
+            .live(at: .sydney, days: 53)
+            .listen(to: "Fred again..", genre: "Electronic")
+            .live(at: .sydney, days: 46)
+            .addToLibrary(["New Find"], by: "Four Tet", genre: "Electronic")
+            .live(at: .sydney, days: 10)
+        let titles = ["Old Favourite", "Imported Song 2", "New Find"]
+        let result = await PipelineHarness.run(scenario, extraPlays: titles.map(scenario.seededPlay))
+        #expect(result.eras.count == 2)
+        let oldest = try #require(result.eras.first)
+        let newest = try #require(result.eras.last)
+
+        func evidence(of title: String, in era: BuiltEra) -> SongEvidence? {
+            result.playlist(for: era).first { $0.song.title == title }?.evidence
+        }
+        #expect(evidence(of: "Old Favourite", in: oldest) == .libraryAdded)
+        #expect(evidence(of: "Old Favourite", in: newest) == nil)
+        // The import filter left this one out of the oldest era, so it stays.
+        #expect(evidence(of: "Imported Song 2", in: oldest) == nil)
+        #expect(evidence(of: "Imported Song 2", in: newest) == .nearPlay)
+        #expect(evidence(of: "New Find", in: newest) == .nearPlay)
+
+        // Its moment still has it.
+        let moment = try #require(scenario.moments.last)
+        #expect(result.matches[moment.id]?.contains { $0.song.title == "Old Favourite" } == true)
+    }
 }

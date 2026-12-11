@@ -205,9 +205,10 @@ struct EraStore {
     ///
     /// An open era always could. A frozen era's songs only change in the few
     /// ways `save` allows: moments joining or leaving it, its library
-    /// additions arriving (once), its corroborated songs changing, or a
-    /// moment that was never matched, or whose plays weren't yet told apart,
-    /// being filled in. Both of those last leave `songObserved` empty.
+    /// additions arriving (once), a change in which songs went back to their
+    /// own era, or a moment that was never matched, or whose plays weren't
+    /// yet told apart, being filled in. Both of those last leave
+    /// `songObserved` empty.
     static func songsMayChange(
         _ era: Era,
         to built: BuiltEra,
@@ -218,7 +219,7 @@ struct EraStore {
         guard lockedEraIDs.contains(built.draft.id) else { return true }
         if Set(built.draft.momentIDs) != momentIDsBefore { return true }
         if (era.addedSongs ?? []).isEmpty && !built.addedSongs.isEmpty { return true }
-        if era.corroboratedSongIDs != built.corroboratedSongIDs.sorted() { return true }
+        if era.returnedSongIDs != built.returnedSongIDs.sorted() { return true }
         return built.draft.momentIDs.contains { storedMoments[$0]?.songObserved == nil }
     }
 

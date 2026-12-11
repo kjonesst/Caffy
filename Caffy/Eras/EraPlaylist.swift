@@ -14,6 +14,9 @@ import Foundation
 ///    against a single last-played date is what used to fill the newest era
 ///    with almost every song in the library.
 ///
+/// Songs that belong to the era they were added in are left out (see
+/// `SeededSongHomes`).
+///
 /// Nothing is capped. A song found more than one way appears once, with its
 /// strongest evidence. Ties among additions and loose plays go to the song
 /// seen first, then to the lower id, so the order never depends on
@@ -38,16 +41,14 @@ nonisolated enum EraPlaylist {
 
     /// - Parameters:
     ///   - momentSongs: each moment's songs, newest moment first.
-    ///   - seededNeedCorroboration: `EraBuildConfig.seededPlaysNeedCorroboration`.
-    ///   - corroborated: the era's songs that are corroborated (see
-    ///     `EraPipeline.corroboratedSongIDs`). `nil` when not known, and then
-    ///     nothing is left out.
+    ///   - returned: songs that went back to the era they were added in.
+    ///     They're left out only while they're still seeded-only here: once
+    ///     Caffy sees one played near a moment, it's back.
     static func build(
         momentSongs: [[EraSong]],
         added: [EraSong],
         includeLoose: Bool = EraBuildConfig.standard.includeLoosePlaysInEraPlaylist,
-        seededNeedCorroboration: Bool = EraBuildConfig.standard.seededPlaysNeedCorroboration,
-        corroborated: Set<String>? = nil
+        returned: Set<String> = []
     ) -> [EraSong] {
         let plays = momentSongs.flatMap { $0 }
         let evidence = nearEvidence(momentSongs: momentSongs)
@@ -69,17 +70,9 @@ nonisolated enum EraPlaylist {
             .sorted { ($1.element.score, $0.offset) < ($0.element.score, $1.offset) }
             .map(\.element)
 
-        var seen = Set<String>()
-        if seededNeedCorroboration, let corroborated {
-            seen = dropped(evidence, corroborated: corroborated)
-        }
+        // Counted as seen already, so they're left out.
+        var seen = returned.filter { evidence[$0]?.isSeededOnly == true }
         return (near + additions + loose).filter { seen.insert($0.song.id).inserted }
-    }
-
-    /// The seeded-only songs that `seededPlaysNeedCorroboration` leaves out:
-    /// those not in `corroborated`.
-    static func dropped(_ evidence: [String: NearEvidence], corroborated: Set<String>) -> Set<String> {
-        Set(evidence.filter { $0.value.isSeededOnly && !corroborated.contains($0.key) }.keys)
     }
 
     /// The evidence for every song played near one of `momentSongs`, by song id.

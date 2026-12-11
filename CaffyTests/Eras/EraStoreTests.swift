@@ -50,6 +50,7 @@ struct EraStoreTests {
     private func sync(
         _ scenario: Scenario,
         moments: [PhotoMoment]? = nil,
+        extraPlays: [ListeningEvent] = [],
         now: Date? = nil,
         config: EraBuildConfig = .standard,
         useFrozen: Bool = true
@@ -57,7 +58,9 @@ struct EraStoreTests {
         let moments = moments ?? scenario.moments
         let now = now ?? scenario.now
         let frozen = useFrozen ? try store.frozenEras() : []
-        let result = await PipelineHarness.run(scenario, moments: moments, frozen: frozen, now: now, config: config)
+        let result = await PipelineHarness.run(
+            scenario, moments: moments, extraPlays: extraPlays, frozen: frozen, now: now, config: config
+        )
         try store.save(result, moments: moments, now: now)
         return result
     }
@@ -285,16 +288,6 @@ struct EraStoreTests {
         }
     }
 
-    @Test func erasSaveTheirCorroboratedSongs() async throws {
-        let result = try await sync(Self.musicShift)
-        let saved = try eras()
-        #expect(saved.map(\.corroboratedSongIDs) == result.eras.map { $0.corroboratedSongIDs.sorted() })
-        // Scenario plays are observed, so every near song is corroborated.
-        let near = Set(saved[1].songs.filter { $0.evidence == .nearPlay }.map(\.id))
-        #expect(!near.isEmpty)
-        #expect(near.isSubset(of: Set(saved[1].corroboratedSongIDs ?? [])))
-    }
-
     @Test func frozenMomentsMatchedWithNothingStayThatWay() async throws {
         try await sync(Self.musicShift)
         let frozen = try #require(try eras().first)
@@ -360,6 +353,64 @@ struct EraStoreTests {
         try await sync(scenario, now: scenario.now.addingTimeInterval(Self.hour))
         #expect(open.songs == songs)
         #expect(open.playlist?.lastUpdated == scenario.now)
+    }
+
+    // MARK: - Seeded songs' homes
+
+    private func nearTitles(_ era: Era) -> Set<String> {
+        Set(era.songs.filter { $0.evidence == .nearPlay }.map(\.song.title))
+    }
+
+    @Test func anOldFavouriteLeavesTheOpenEraOnce() async throws {
+        let scenario = Self.musicShift(adding: ["Old Favourite"], then: [])
+        let replay = scenario.seededPlay(of: "Old Favourite")
+        try await sync(scenario, extraPlays: [replay])
+        let home = try #require(try eras().first)
+        let open = try #require(try eras().last)
+        #expect(open.returnedSongIDs == [replay.song.id])
+        #expect(!open.songs.contains { $0.song.id == replay.song.id })
+        #expect(home.songs.contains { $0.song.id == replay.song.id })
+        // Its moment still shows it.
+        #expect(open.moments.contains { ($0.songs ?? []).contains { $0.id == replay.song.id } })
+
+        // As if saved before songs went back to their own era.
+        open.returnedSongIDs = nil
+        #expect(open.songs.contains { $0.song.id == replay.song.id })
+        try context.save()
+
+        let later = scenario.now.addingTimeInterval(Self.hour)
+        try await sync(scenario, extraPlays: [replay], now: later)
+        #expect(!open.songs.contains { $0.song.id == replay.song.id })
+        #expect(open.playlist?.lastUpdated == later)
+
+        // Nothing changes after that.
+        try await sync(scenario, extraPlays: [replay], now: later.addingTimeInterval(Self.hour))
+        #expect(open.playlist?.lastUpdated == later)
+        #expect(home.playlist?.lastUpdated == scenario.now)
+    }
+
+    @Test func aFrozenErasFixedAdditionsDecideWhatGoesBack() async throws {
+        try await sync(Self.musicShift(adding: ["Kept"], then: []))
+        let frozen = try #require(try eras().first)
+        #expect(frozen.isFrozen)
+        #expect(addedTitles(frozen) == ["Kept"])
+
+        // "Late" would be one of its additions too, but those are fixed, so
+        // no era has it and it stays in the open one.
+        let scenario = Self.musicShift(adding: ["Kept", "Late"], then: [])
+        try await sync(scenario, extraPlays: ["Kept", "Late"].map(scenario.seededPlay))
+        #expect(addedTitles(frozen) == ["Kept"])
+        let open = try #require(try eras().last)
+        #expect(nearTitles(open).contains("Late"))
+        #expect(!nearTitles(open).contains("Kept"))
+    }
+
+    @Test func losingMusicAccessSendsNothingBack() async throws {
+        let scenario = Self.musicShift(adding: ["Old Favourite"], then: [])
+        // The same photos and plays, with no library to read.
+        try await sync(Self.musicShift, extraPlays: [scenario.seededPlay(of: "Old Favourite")])
+        #expect(try eras().allSatisfy { $0.returnedSongIDs == [] })
+        #expect(nearTitles(try #require(try eras().last)).contains("Old Favourite"))
     }
 
     // MARK: - No caps

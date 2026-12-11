@@ -277,7 +277,7 @@ extension ListeningCoverage {
         let songs = await reader.songs()
         let recorded = (try? await RecordedListeningSource(container: container).plays(in: DateInterval(start: .distantPast, end: now))) ?? []
         let history = historyFacts(in: container.mainContext)
-        let (eras, playlists) = savedEras(in: container.mainContext, now: now)
+        let (eras, playlists) = savedEras(in: container.mainContext, songs: songs ?? [], plays: recorded, now: now)
         return ListeningCoverage(
             moments: moments,
             songs: songs,
@@ -297,9 +297,23 @@ extension ListeningCoverage {
     @MainActor
     private static func savedEras(
         in context: ModelContext,
+        songs: [LibrarySongSnapshot],
+        plays: [ListeningEvent],
         now: Date
     ) -> (eras: [LibraryAdditions.EraWindow], playlists: [String: LibraryAdditionsReport.PlaylistSplit]) {
         let saved = (try? context.fetch(FetchDescriptor<Era>(predicate: #Predicate { $0.eraID != nil }))) ?? []
+        // The same rule a sync runs, on what it saved.
+        let drafts = saved.compactMap(\.frozen)
+        var matches: [String: [EraSong]] = [:]
+        for moment in saved.flatMap(\.moments) {
+            if let id = moment.momentID { matches[id] = moment.matches }
+        }
+        let fates = SeededSongHomes.fates(
+            for: drafts.map(\.draft), matches: matches, plays: plays, library: songs,
+            added: Dictionary(drafts.map { ($0.draft.id, $0.addedSongIDs) }, uniquingKeysWith: { first, _ in first }),
+            now: now
+        )
+
         var eras: [LibraryAdditions.EraWindow] = []
         var playlists: [String: LibraryAdditionsReport.PlaylistSplit] = [:]
         for era in saved {
@@ -311,7 +325,7 @@ extension ListeningCoverage {
                 end: era.endDate ?? now,
                 isTrip: era.kind == .trip
             ))
-            playlists[id] = LibraryAdditionsReport.PlaylistSplit(era)
+            playlists[id] = LibraryAdditionsReport.PlaylistSplit(era, fates: fates[id] ?? [:])
         }
         return (eras, playlists)
     }

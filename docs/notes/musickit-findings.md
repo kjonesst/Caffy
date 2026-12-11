@@ -99,6 +99,7 @@ How much it matters: on 19 Nov 2026, 7 of 1,518 library songs (0.5%) had no cata
 
 - **First publish (20 Nov 2026):** the current era's playlist was published from the spike with 244 songs: 219 near plays, all seeded only, then 25 library additions.
   - First look: it seemed to look fine. `seededPlaysNeedCorroboration` stays off unless a proper listen-through says otherwise.
+  - Superseded (11 Dec 2026): the flag is gone. Seeded-only songs added long before their last play now go back to the era they were added in (`SeededSongHomes`).
 - **The same song can appear twice under different catalog IDs:** 3 songs appear twice in the published list, with the same title and artist but different catalog IDs. Each looks like the same recording released on more than one album, such as a DJ-mix album and the original release.
   - `EraPlaylist` removes repeats by song ID, so it keeps both copies.
   - Removing repeats by normalised title + artist as well is a possible follow-up, not decided.

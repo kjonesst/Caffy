@@ -5,6 +5,9 @@ nonisolated struct FrozenEra: Equatable, Sendable {
     let draft: EraDraft
     let content: EraContent
     let palette: EraPalette
+    /// The ids of its saved library additions. Once it has some, they're
+    /// fixed.
+    var addedSongIDs: Set<String> = []
 }
 
 /// One finished era: its moments, words, colours and library additions.
@@ -17,9 +20,10 @@ nonisolated struct BuiltEra: Equatable, Sendable {
     /// Songs added to the library during this era, best first. Whether a
     /// frozen era takes them is `EraStore`'s call.
     var addedSongs: [EraSong] = []
-    /// The era's near songs that are corroborated, for
-    /// `seededPlaysNeedCorroboration` (see `EraPipeline.corroboratedSongIDs`).
-    var corroboratedSongIDs: Set<String> = []
+    /// Songs played near the era's moments that its playlist leaves out,
+    /// because they belong to the era they were added in (see
+    /// `SeededSongHomes`).
+    var returnedSongIDs: Set<String> = []
 }
 
 /// Everything the pipeline works out from a library.
@@ -45,14 +49,14 @@ nonisolated struct EraPipelineResult: Equatable, Sendable {
             momentSongs: momentSongs,
             added: era.addedSongs,
             includeLoose: config.includeLoosePlaysInEraPlaylist,
-            seededNeedCorroboration: config.seededPlaysNeedCorroboration,
-            corroborated: era.corroboratedSongIDs
+            returned: era.returnedSongIDs
         )
     }
 }
 
 /// Runs every stage, from moments, plays and the music library to finished
-/// eras: match → home → segment → library additions → palette → title.
+/// eras: match → home → segment → library additions → seeded songs' homes →
+/// palette → title.
 ///
 /// Apart from the place names and photo colours it asks for (in a fixed
 /// order), this is a pure function of its input.
@@ -86,6 +90,16 @@ nonisolated struct EraPipeline: Sendable {
             .mapValues { $0.map { EraSong(song: $0.snapshot.song, evidence: .libraryAdded, score: $0.score) } }
 
         let saved = Dictionary(frozen.map { ($0.draft.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // The additions each era will have once saved: a frozen era keeps the
+        // ones it has (see `EraStore.save`).
+        var addedIDs = additions.mapValues { Set($0.map(\.song.id)) }
+        for era in frozen where !era.addedSongIDs.isEmpty {
+            addedIDs[era.draft.id] = era.addedSongIDs
+        }
+        let returned = SeededSongHomes.returned(SeededSongHomes.fates(
+            for: build.drafts, matches: matches, plays: plays, library: library,
+            added: addedIDs, now: now, config: config
+        ))
         // Eras without saved words and colours. Ones that only froze just
         // now are included: they get their final words and colours here.
         let open = build.drafts.filter { saved[$0.id] == nil }
@@ -109,16 +123,12 @@ nonisolated struct EraPipeline: Sendable {
             for: open, moments: moments, sampler: sampler, after: lastSavedPalette, config: config
         )
         let narrator = TemplateNarrator(calendar: calendar, now: now, config: config)
-        let corroborated = Self.corroboratedSongIDs(
-            for: build.drafts, matches: matches, plays: plays, library: library, now: now, config: config
-        )
-
         let eras = build.drafts.map { draft in
             if let saved = saved[draft.id] {
                 return BuiltEra(
                     draft: draft, content: saved.content, palette: saved.palette,
                     isFrozen: true, addedSongs: additions[draft.id] ?? [],
-                    corroboratedSongIDs: corroborated[draft.id] ?? []
+                    returnedSongIDs: returned[draft.id] ?? []
                 )
             }
             return BuiltEra(
@@ -127,51 +137,10 @@ nonisolated struct EraPipeline: Sendable {
                 palette: palettes[draft.id]!,
                 isFrozen: build.frozenIDs.contains(draft.id),
                 addedSongs: additions[draft.id] ?? [],
-                corroboratedSongIDs: corroborated[draft.id] ?? []
+                returnedSongIDs: returned[draft.id] ?? []
             )
         }
         return EraPipelineResult(eras: eras, matches: matches)
-    }
-
-    /// For each era, by id: its near songs that something besides a seeded
-    /// play backs up. A song is corroborated when its `dateAdded` falls in
-    /// the era's addition window (`start − additionLeadIn` to `end`, so it
-    /// was new then), or when it has an observed play within the era's dates.
-    /// Only near songs are checked, which keeps what's saved small.
-    static func corroboratedSongIDs(
-        for drafts: [EraDraft],
-        matches: [String: [EraSong]],
-        plays: [ListeningEvent],
-        library: [LibrarySongSnapshot],
-        now: Date,
-        config: EraBuildConfig
-    ) -> [String: Set<String>] {
-        var added: [String: [Date]] = [:]
-        for snapshot in library {
-            if let date = snapshot.dateAdded { added[snapshot.song.id, default: []].append(date) }
-        }
-        var observed: [String: [DateInterval]] = [:]
-        for play in plays where !play.isSeeded {
-            observed[play.song.id, default: []].append(play.interval)
-        }
-
-        var result: [String: Set<String>] = [:]
-        for draft in drafts {
-            let end = draft.end ?? now
-            let dates = DateInterval(start: draft.start, end: max(draft.start, end))
-            let additionStart = draft.start.addingTimeInterval(-config.additionLeadIn)
-            var near = Set<String>()
-            for id in draft.momentIDs {
-                for song in matches[id] ?? [] where song.evidence == .nearPlay {
-                    near.insert(song.song.id)
-                }
-            }
-            result[draft.id] = near.filter { id in
-                (added[id] ?? []).contains { $0 >= additionStart && $0 <= end }
-                    || (observed[id] ?? []).contains { $0.intersects(dates) }
-            }
-        }
-        return result
     }
 
     /// Each moment's songs with their evidence, keyed by moment id. Moments
@@ -197,6 +166,6 @@ nonisolated struct EraPipeline: Sendable {
 nonisolated extension BuiltEra {
     /// This era as it should be saved once frozen.
     var frozen: FrozenEra {
-        FrozenEra(draft: draft, content: content, palette: palette)
+        FrozenEra(draft: draft, content: content, palette: palette, addedSongIDs: Set(addedSongs.map(\.song.id)))
     }
 }

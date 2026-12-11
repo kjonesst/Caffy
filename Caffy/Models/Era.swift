@@ -60,11 +60,11 @@ final class Era {
     /// Once the era is frozen, it takes these once and then keeps them.
     var addedSongs: [EraSong]?
 
-    /// This era's near songs that something besides a seeded play backs up
-    /// (see `EraPipeline.corroboratedSongIDs`), sorted. Only read when
-    /// `seededPlaysNeedCorroboration` is on. `nil` until a sync has worked
-    /// it out, and then nothing is left out.
-    var corroboratedSongIDs: [String]?
+    /// Songs played near this era's moments that its playlist leaves out,
+    /// because they belong to the era they were added in (see
+    /// `SeededSongHomes`), sorted. `nil` until a sync has worked it out, and
+    /// then nothing is left out.
+    var returnedSongIDs: [String]?
 
     /// The photos and songs in this era. Deleting an era deletes its moments.
     @Relationship(deleteRule: .cascade, inverse: \Moment.era)
@@ -133,7 +133,7 @@ final class Era {
         EraPlaylist.build(
             momentSongs: momentsNewestFirst.map(\.matches),
             added: addedSongs ?? [],
-            corroborated: corroboratedSongIDs.map(Set.init)
+            returned: Set(returnedSongIDs ?? [])
         )
     }
 }
@@ -155,7 +155,7 @@ extension Era {
         assign(draft.start, to: \.startDate)
         assign(draft.end, to: \.endDate)
         assign(built.palette, to: \.colors)
-        assign(built.corroboratedSongIDs.sorted(), to: \.corroboratedSongIDs)
+        assign(built.returnedSongIDs.sorted(), to: \.returnedSongIDs)
     }
 
     /// This era as the pipeline needs it once frozen, or `nil` for an era the
@@ -180,7 +180,8 @@ extension Era {
         return FrozenEra(
             draft: draft,
             content: EraContent(title: title, summary: summary, whenLabel: whenLabel),
-            palette: palette
+            palette: palette,
+            addedSongIDs: Set((addedSongs ?? []).map(\.song.id))
         )
     }
 }
