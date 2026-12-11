@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import os
 import Photos
 import SwiftData
 
@@ -10,7 +12,8 @@ enum LibrarySyncOutcome: Equatable {
     case noAccess
     /// Another sync was running; it will run again once it finishes.
     case queued
-    /// Saving failed; the database is as it was before.
+    /// Reading the listening history or saving failed; the database is as it
+    /// was before.
     case failed(String)
 }
 
@@ -26,7 +29,16 @@ enum LibrarySyncOutcome: Equatable {
 /// round again when it finishes, so the database always ends up matching the
 /// latest library.
 @MainActor
+@Observable
 final class LibrarySync {
+    /// Whether the last sync failed, so the eras on screen may be out of
+    /// date. Home shows a notice until a sync works again.
+    private(set) var lastSyncFailed = false
+
+    /// Why a sync failed, in the device console (filter by "sync"). Home only
+    /// says that the eras couldn't be updated.
+    private static let logger = Logger(subsystem: "com.kjonesst.caffy", category: "sync")
+
     private let context: ModelContext
     private let reader: any PhotoLibraryReader
     private let listening: any ListeningSource
@@ -43,17 +55,17 @@ final class LibrarySync {
     /// without art. Needs a container with the listening history store.
     private let artworkLookup: (any CatalogSongLookup)?
 
-    private var isRunning = false
-    private var runAgain = false
-    private var isObservingChanges = false
-    private var changeRelay: PhotoLibraryChangeRelay?
-    private var pendingChange: Task<Void, Never>?
+    @ObservationIgnored private var isRunning = false
+    @ObservationIgnored private var runAgain = false
+    @ObservationIgnored private var isObservingChanges = false
+    @ObservationIgnored private var changeRelay: PhotoLibraryChangeRelay?
+    @ObservationIgnored private var pendingChange: Task<Void, Never>?
     /// The pass `recordListening()` just made, so the sync it usually leads
     /// to can use that library read instead of making a second one (reading
     /// a large music library is the slowest part of recording).
-    private var freshPass: (pass: RecordPass, at: Date)?
+    @ObservationIgnored private var freshPass: (pass: RecordPass, at: Date)?
     /// Cover art being looked up after the last sync (see `sync()`).
-    private var artworkTask: Task<Void, Never>?
+    @ObservationIgnored private var artworkTask: Task<Void, Never>?
     /// How old a `freshPass` may be and still stand in for a new read.
     private static let freshPassLifetime: TimeInterval = 30
 
@@ -120,6 +132,12 @@ final class LibrarySync {
             await artworkTask?.value
             outcome = await syncOnce()
         } while runAgain
+
+        if case .failed = outcome {
+            lastSyncFailed = true
+        } else if lastSyncFailed {
+            lastSyncFailed = false
+        }
         // Art is decoration, and a first sync can need dozens of catalog
         // requests, so it's looked up after the eras are saved and this
         // returns, rather than holding up the sync.
@@ -175,14 +193,17 @@ final class LibrarySync {
         // The library it reads also gives the eras' library additions.
         let library = await libraryForSync(now: now)
 
-        var plays: [ListeningEvent] = []
-        if let first = moments.first {
-            // A day before the first photo, so its moment can match songs.
-            let span = DateInterval(start: first.start.addingTimeInterval(-24 * 60 * 60), end: max(now, first.start))
-            plays = (try? await listening.plays(in: span)) ?? []
-        }
-
         do {
+            // If the history can't be read, the sync fails. Carrying on as if
+            // nothing had been played would take the songs out of the eras,
+            // and an era that froze in this sync would never get them back.
+            var plays: [ListeningEvent] = []
+            if let first = moments.first {
+                // A day before the first photo, so its moment can match songs.
+                let span = DateInterval(start: first.start.addingTimeInterval(-24 * 60 * 60), end: max(now, first.start))
+                plays = try await listening.plays(in: span)
+            }
+
             let store = EraStore(context: context)
             try store.resetEmptyFrozenMomentSongsOnce(defaults: defaults)
             let frozen = try store.frozenEras()
@@ -199,6 +220,7 @@ final class LibrarySync {
             return .synced(eras: result.eras.count, moments: moments.count)
         } catch {
             context.rollback()
+            Self.logger.error("Sync failed: \(String(describing: error), privacy: .public)")
             return .failed(error.localizedDescription)
         }
     }
@@ -212,6 +234,7 @@ final class LibrarySync {
             try await artwork.fill(now: now)
         } catch {
             context.rollback()
+            Self.logger.info("Cover art wasn't filled in: \(String(describing: error), privacy: .public)")
         }
     }
 

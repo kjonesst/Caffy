@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 
 /// What Caffy last saw of one library song: the counts the next read is
@@ -87,6 +88,14 @@ nonisolated final class ListeningCheck {
 /// So it lives in its own store, apart from the eras and moments the pipeline
 /// derives (and may one day clear with "Rebuild eras"). Only "Delete all
 /// data" should clear it, through `deleteAll(in:)`.
+///
+/// **Changing these models:** SwiftData must be able to update an existing
+/// store by itself, so only add properties that are optional or have a
+/// default. Anything more (a new required property, a different type) leaves
+/// people with a database that won't open. A `SchemaMigrationPlan` doesn't
+/// help: SwiftData runs its custom stage and then refuses the same changes,
+/// and once a plan has stages it also refuses stores older than the plan.
+/// `SavedDatabaseTests` opens databases saved by past versions to catch this.
 nonisolated enum ListeningHistoryStore {
     /// `PublishedPlaylistRecord` and `CatalogArtwork` aren't listening
     /// history, but they live here for the same reason: they must survive a
@@ -103,8 +112,19 @@ nonisolated enum ListeningHistoryStore {
     /// play twice, and their estimated windows wouldn't line up closely
     /// enough to remove the copies. Keeping it local is also what makes
     /// `@Attribute(.unique)` safe here (CloudKit doesn't allow it).
-    static func configuration(inMemory: Bool = false) -> ModelConfiguration {
-        ModelConfiguration(
+    ///
+    /// - Parameter folder: where the store goes, for tests. `nil` is the
+    ///   app's own place, Application Support.
+    static func configuration(inMemory: Bool = false, folder: URL? = nil) -> ModelConfiguration {
+        if let folder {
+            return ModelConfiguration(
+                "ListeningHistory",
+                schema: Schema(models),
+                url: folder.appending(path: "ListeningHistory.store"),
+                cloudKitDatabase: .none
+            )
+        }
+        return ModelConfiguration(
             "ListeningHistory",
             schema: Schema(models),
             isStoredInMemoryOnly: inMemory,
@@ -160,51 +180,121 @@ nonisolated enum CaffyStore {
     /// Everything the era pipeline derives. Safe to clear and rebuild.
     static let derivedModels: [any PersistentModel.Type] = [Era.self, Moment.self, Place.self, CaffyPlaylist.self]
 
-    static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
+    /// Why the database didn't open, in the device console (filter by
+    /// "database").
+    private static let logger = Logger(subsystem: "com.kjonesst.caffy", category: "database")
+
+    /// - Parameter folder: where the stores go, for tests. `nil` is the app's
+    ///   own place, Application Support.
+    static func makeContainer(inMemory: Bool = false, folder: URL? = nil) throws -> ModelContainer {
         try ModelContainer(
             for: Schema(derivedModels + ListeningHistoryStore.models),
-            configurations: derivedConfiguration(inMemory: inMemory), ListeningHistoryStore.configuration(inMemory: inMemory)
+            configurations: derivedConfiguration(inMemory: inMemory, folder: folder),
+            ListeningHistoryStore.configuration(inMemory: inMemory, folder: folder)
         )
     }
 
     /// No name, so the derived store keeps the file it had before listening
     /// history had a store of its own.
-    static func derivedConfiguration(inMemory: Bool = false) -> ModelConfiguration {
-        ModelConfiguration(schema: Schema(derivedModels), isStoredInMemoryOnly: inMemory)
+    static func derivedConfiguration(inMemory: Bool = false, folder: URL? = nil) -> ModelConfiguration {
+        if let folder {
+            return ModelConfiguration(schema: Schema(derivedModels), url: folder.appending(path: "default.store"))
+        }
+        return ModelConfiguration(schema: Schema(derivedModels), isStoredInMemoryOnly: inMemory)
     }
+
+    // MARK: - Opening, and recovering
 
     /// Opens the database for the app, recovering if it can.
     ///
     /// If the container won't open (for example after a model change that
-    /// SwiftData can't migrate on its own), the derived store is moved aside
-    /// and the container is opened again with a fresh one: eras are rebuilt
-    /// from the photo library on the next sync. The listening history store
-    /// is never moved or deleted here, because it can't be rebuilt. If the
-    /// second try fails too, this returns the error so the app can say so
-    /// instead of crashing on every launch.
-    static func openForApp(fileManager: FileManager = .default) -> Result<ModelContainer, Error> {
+    /// SwiftData can't migrate on its own), this first finds out which store
+    /// is at fault:
+    ///
+    /// - **Listening history:** it can't be rebuilt, so nothing is moved or
+    ///   deleted. This returns the error, and the app says so instead of
+    ///   crashing on every launch.
+    /// - **The derived store:** it's moved aside and the container is opened
+    ///   again with a fresh one. Eras are rebuilt from the photo library on
+    ///   the next sync. If that doesn't open either (a full disk, say), the
+    ///   old store goes back where it was and this returns the error.
+    static func openForApp(folder: URL? = nil, fileManager: FileManager = .default) -> Result<ModelContainer, Error> {
         do {
-            return .success(try makeContainer())
+            return .success(try makeContainer(folder: folder))
         } catch {
-            print("Caffy's database didn't open, so the era store is being rebuilt: \(error)")
+            logger.error("The database didn't open: \(String(describing: error), privacy: .public)")
         }
+
         do {
-            try moveAside(derivedConfiguration().url, fileManager: fileManager)
-            return .success(try makeContainer())
+            _ = try ModelContainer(
+                for: Schema(ListeningHistoryStore.models),
+                configurations: ListeningHistoryStore.configuration(folder: folder)
+            )
         } catch {
+            logger.error("The listening history store is at fault, so nothing was moved")
+            return .failure(error)
+        }
+
+        let store = derivedConfiguration(folder: folder).url
+        do {
+            let aside = try moveAside(store, fileManager: fileManager)
+            do {
+                let container = try makeContainer(folder: folder)
+                logger.notice("The era store was set aside and will be rebuilt")
+                removeCopies(of: store, except: aside, fileManager: fileManager)
+                return .success(container)
+            } catch {
+                try putBack(aside, to: store, fileManager: fileManager)
+                throw error
+            }
+        } catch {
+            logger.error("The era store couldn't be replaced: \(String(describing: error), privacy: .public)")
             return .failure(error)
         }
     }
 
-    /// Renames a SQLite store and its side files (`-wal`, `-shm`) with a
-    /// timestamp, rather than deleting them, so nothing is lost for good.
-    static func moveAside(_ storeURL: URL, fileManager: FileManager = .default, now: Date = .now) throws {
-        let stamp = Int(now.timeIntervalSince1970)
-        for suffix in ["", "-wal", "-shm"] {
-            let file = URL(fileURLWithPath: storeURL.path + suffix)
-            guard fileManager.fileExists(atPath: file.path) else { continue }
-            let aside = URL(fileURLWithPath: storeURL.path + ".unreadable-\(stamp)" + suffix)
-            try fileManager.moveItem(at: file, to: aside)
+    /// A SQLite store is up to three files: the store and its side files.
+    private static let storeFileSuffixes = ["", "-wal", "-shm"]
+    private static let asideMarker = ".unreadable-"
+
+    private static func file(_ store: URL, _ suffix: String) -> URL {
+        URL(fileURLWithPath: store.path + suffix)
+    }
+
+    /// Renames a SQLite store and its side files with a timestamp, rather
+    /// than deleting them, so nothing is lost for good. Returns the store's
+    /// new place.
+    @discardableResult
+    static func moveAside(_ storeURL: URL, fileManager: FileManager = .default, now: Date = .now) throws -> URL {
+        let aside = file(storeURL, asideMarker + String(Int(now.timeIntervalSince1970)))
+        for suffix in storeFileSuffixes where fileManager.fileExists(atPath: file(storeURL, suffix).path) {
+            try fileManager.moveItem(at: file(storeURL, suffix), to: file(aside, suffix))
+        }
+        return aside
+    }
+
+    /// Undoes `moveAside`, replacing whatever was made at `storeURL` since.
+    /// Does nothing when there was no store to move.
+    static func putBack(_ aside: URL, to storeURL: URL, fileManager: FileManager = .default) throws {
+        guard fileManager.fileExists(atPath: aside.path) else { return }
+        for suffix in storeFileSuffixes {
+            let current = file(storeURL, suffix)
+            if fileManager.fileExists(atPath: current.path) {
+                try fileManager.removeItem(at: current)
+            }
+            if fileManager.fileExists(atPath: file(aside, suffix).path) {
+                try fileManager.moveItem(at: file(aside, suffix), to: current)
+            }
+        }
+    }
+
+    /// Deletes copies that earlier recoveries set aside, so they don't pile
+    /// up (they hold photo places). Only the latest one, `kept`, stays.
+    static func removeCopies(of storeURL: URL, except kept: URL, fileManager: FileManager = .default) {
+        let folder = storeURL.deletingLastPathComponent()
+        let names = (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
+        for name in names where name.hasPrefix(storeURL.lastPathComponent + asideMarker) && !name.hasPrefix(kept.lastPathComponent) {
+            try? fileManager.removeItem(at: folder.appending(path: name))
         }
     }
 }

@@ -1,3 +1,4 @@
+import os
 import SwiftData
 import SwiftUI
 
@@ -16,6 +17,8 @@ struct ContentView: View {
     @State private var eraPublisher: EraPublisher?
     /// The era card open over everything, if any.
     @State private var eraPresenter = EraPresenter()
+
+    private static let logger = Logger(subsystem: "com.kjonesst.caffy", category: "sync")
 
     var body: some View {
         // The system tab bar is hidden in favour of `FloatingTabBar`, but
@@ -44,6 +47,7 @@ struct ContentView: View {
             EraCardOverlay()
         }
         .tint(Theme.ink)
+        .environment(librarySync)
         .environment(eraPublisher)
         .environment(eraPresenter)
         // `.task` runs async work when the view appears, and cancels it if
@@ -68,14 +72,16 @@ struct ContentView: View {
         // The user may have changed access in Settings while away, and has
         // probably listened to something. Each read of the music library
         // narrows down when those plays happened, so record on every return,
-        // and sync if anything new was played.
+        // and sync if anything new was played or the last sync failed.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await permissions.refresh() }
                 // Songs added to Caffy's playlists in Apple Music while away.
                 Task { await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music) }
                 Task {
-                    guard let librarySync, let summary = await librarySync.recordListening(), summary.newPlays > 0 else { return }
+                    guard let librarySync else { return }
+                    let newPlays = await librarySync.recordListening()?.newPlays ?? 0
+                    guard newPlays > 0 || librarySync.lastSyncFailed else { return }
                     await librarySync.sync()
                 }
             }
@@ -89,16 +95,15 @@ struct ContentView: View {
             let sync = librarySync ?? LibrarySync.live(context: modelContext)
             librarySync = sync
             switch await sync.sync() {
-            case .synced, .queued:
+            case .synced, .queued, .failed:
+                // After a failure too (Home shows a notice), so the next
+                // change to the photo library tries again.
                 await sync.observeLibraryChanges()
                 return
             case .noAccess:
                 // PhotoKit disagrees with the app's permission state (DEBUG's
                 // `-fakePermissions` can do this), so fall back to samples.
                 break
-            case .failed(let reason):
-                print("Library sync failed: \(reason)")
-                return
             }
         }
         await loadSampleDataIfNeeded()
@@ -110,7 +115,7 @@ struct ContentView: View {
         do {
             try await SampleData.insertIfNeeded(into: modelContext)
         } catch {
-            print("Failed to load sample data: \(error)")
+            Self.logger.error("Loading sample data failed: \(String(describing: error), privacy: .public)")
         }
     }
 }

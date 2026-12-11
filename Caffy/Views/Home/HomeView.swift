@@ -6,6 +6,8 @@ struct HomeView: View {
     /// `@Query` fetches from SwiftData and re-renders the view when the data
     /// changes.
     @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
+    /// `nil` until Caffy may read photos, and in previews.
+    @Environment(LibrarySync.self) private var librarySync: LibrarySync?
 
     /// Each era card's frame in the scroll content, used by the scroll engine.
     @State private var cardFrames: [Era.ID: CGRect] = [:]
@@ -52,6 +54,11 @@ struct HomeView: View {
                     Text("Your photos, with the music of the time.")
                         .font(Theme.mono(12))
                         .foregroundStyle(Theme.softInk)
+                    if let librarySync, librarySync.lastSyncFailed {
+                        SyncFailedNotice {
+                            await librarySync.sync()
+                        }
+                    }
                 }
                 .padding(.horizontal, 6)
 

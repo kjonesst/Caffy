@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 
 /// What one recording pass found.
@@ -41,6 +42,9 @@ nonisolated struct RecordPass: Sendable {
 actor ListeningRecorder: ModelActor {
     nonisolated let modelContainer: ModelContainer
     nonisolated let modelExecutor: any ModelExecutor
+
+    /// Why a pass failed, in the device console (filter by "recording").
+    private static let logger = Logger(subsystem: "com.kjonesst.caffy", category: "recording")
 
     private let reader: any MusicLibraryReader
     private let maxEstimatedWindow: TimeInterval
@@ -87,7 +91,12 @@ actor ListeningRecorder: ModelActor {
     private func recordOnce(now: Date) async -> RecordPass {
         // History recorded before seeded plays were told apart. If it fails,
         // it runs again next pass.
-        try? ListeningHistoryStore.markSeededPlaysOnce(in: modelContext, defaults: defaults)
+        do {
+            try ListeningHistoryStore.markSeededPlaysOnce(in: modelContext, defaults: defaults)
+        } catch {
+            modelContext.rollback()
+            Self.logger.error("Marking seeded plays failed: \(String(describing: error), privacy: .public)")
+        }
         guard let songs = await reader.songs() else { return RecordPass(summary: nil, library: nil) }
         return RecordPass(summary: savePlays(songs, now: now), library: songs)
     }
@@ -145,7 +154,10 @@ actor ListeningRecorder: ModelActor {
             try modelContext.save()
             return RecordSummary(songCount: songs.count, newExactPlays: exact, newEstimatedPlays: estimated, newSeededPlays: seeded)
         } catch {
+            // Nothing is lost: the next pass compares with the same saved
+            // state, so it finds these plays again.
             modelContext.rollback()
+            Self.logger.error("Saving new plays failed: \(String(describing: error), privacy: .public)")
             return nil
         }
     }

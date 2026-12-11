@@ -211,6 +211,29 @@ struct HomeInferenceTests {
         #expect(timeline.days.map(\.index) == [0, 1])
     }
 
+    /// Days that start at 01:00, because the clocks skip midnight.
+    private static let skippedMidnights: [(zone: String, year: Int, month: Int, day: Int)] = [
+        ("Africa/Cairo", 2024, 4, 26), ("Asia/Beirut", 2024, 3, 31), ("America/Havana", 2025, 3, 9),
+        ("America/Santiago", 2024, 9, 8), ("America/Asuncion", 2023, 10, 1), ("America/Sao_Paulo", 2017, 10, 15)
+    ]
+
+    /// This used to crash when the library's first located photo was taken on
+    /// such a day and the next one a day later.
+    @Test(arguments: skippedMidnights)
+    func aFirstDayWithoutAMidnightCountsAsADay(zone: String, year: Int, month: Int, day: Int) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: zone))
+        let noon = try #require(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)))
+        try #require(calendar.component(.hour, from: calendar.startOfDay(for: noon)) == 1)
+
+        let moments = try (0..<40).map { offset in
+            Self.moment("\(offset)", at: try #require(calendar.date(byAdding: .day, value: offset, to: noon)), in: .sydney)
+        }
+        let timeline = HomeInference.infer(moments, calendar: calendar)
+        #expect(timeline.days.map(\.index) == Array(0..<40))
+        #expect(timeline.residences.count == 1)
+    }
+
     // MARK: - Determinism and speed
 
     @Test func inputOrderDoesntMatter() {

@@ -43,7 +43,7 @@ struct LibrarySyncTests {
     }
 
     /// Sydney, a weekend in Melbourne, Sydney again.
-    private static let library = Scenario()
+    fileprivate nonisolated static let library = Scenario()
         .live(at: .sydney, days: 40)
         .trip(to: .melbourne, nights: 2)
         .live(at: .sydney, days: 30)
@@ -232,6 +232,53 @@ struct LibrarySyncTests {
         #expect(saved.songs?.map(\.id) == ["42"])
         // The same library read gives the era its library additions.
         #expect(saved.era?.addedSongs?.map(\.song.id) == ["42"])
+    }
+
+    /// Listening history that can't be read until a test says so.
+    private actor UnreliableListening: ListeningSource {
+        struct Unreadable: Error {}
+        private var isReadable: Bool
+        init(isReadable: Bool) { self.isReadable = isReadable }
+
+        func setReadable(_ readable: Bool) { isReadable = readable }
+
+        func plays(in interval: DateInterval) async throws -> [ListeningEvent] {
+            guard isReadable else { throw Unreadable() }
+            return LibrarySyncTests.library.moments.map {
+                ListeningEvent(song: Song(id: "42", title: "Borderline", artist: "Tame Impala"), interval: DateInterval(start: $0.start, duration: 0))
+            }
+        }
+    }
+
+    /// A history that can't be read used to count as nothing played, which
+    /// emptied the eras of their songs without a word.
+    @Test func unreadableHistoryFailsTheSyncAndKeepsTheSongs() async throws {
+        let listening = UnreliableListening(isReadable: true)
+        let now = Self.library.now
+        let sync = LibrarySync(
+            context: context,
+            reader: FixedLibrary(items: Self.photos(Self.library)),
+            listening: listening,
+            pipeline: EraPipeline(namer: SamplePlaceNamer(), sampler: SampleColorSampler(colors: [:])),
+            calendar: Self.library.calendar,
+            now: { now }
+        )
+        func songs() throws -> [[String]] { try eras().map { $0.songs.map(\.id) } }
+
+        guard case .synced = await sync.sync() else { Issue.record("The first sync should work"); return }
+        #expect(!sync.lastSyncFailed)
+        let before = try songs()
+        try #require(before.contains(["42"]))
+
+        await listening.setReadable(false)
+        guard case .failed = await sync.sync() else { Issue.record("The sync should fail"); return }
+        #expect(sync.lastSyncFailed)
+        #expect(try songs() == before)
+
+        await listening.setReadable(true)
+        _ = await sync.sync()
+        #expect(!sync.lastSyncFailed)
+        #expect(try songs() == before)
     }
 
     /// A time a test can move forward.
