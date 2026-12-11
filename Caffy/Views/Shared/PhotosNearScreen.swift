@@ -37,10 +37,10 @@ struct PhotosNearScreen: ViewModifier {
             }
     }
 
-    /// Whether a view of `size` is within `margin` of `visible`, the part of
-    /// the scroll view on screen in the view's own coordinates. Outside a
-    /// scroll view (`nil`) it always is.
-    nonisolated static func isNear(size: CGSize, visible: CGRect?) -> Bool {
+    /// Whether a view of `size` is within `margin` screen heights of `visible`,
+    /// the part of the scroll view on screen in the view's own coordinates.
+    /// Outside a scroll view (`nil`) it always is.
+    nonisolated static func isNear(size: CGSize, visible: CGRect?, margin: Double = margin) -> Bool {
         guard let visible else { return true }
         let reach = visible.height * margin
         return visible.minY - reach < size.height && visible.maxY + reach > 0

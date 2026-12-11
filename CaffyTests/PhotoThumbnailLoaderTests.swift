@@ -65,6 +65,10 @@ struct PhotoThumbnailLoaderTests {
         #expect(!Self.isNear(cardTopAt: 1_601))
         #expect(Self.isNear(cardTopAt: -1_799))
         #expect(!Self.isNear(cardTopAt: -1_801))
+        // With a smaller margin, as the listen button's outline has.
+        let card = CGSize(width: 350, height: 1_000)
+        #expect(PhotosNearScreen.isNear(size: card, visible: CGRect(x: 0, y: -879, width: 350, height: 800), margin: 0.1))
+        #expect(!PhotosNearScreen.isNear(size: card, visible: CGRect(x: 0, y: -881, width: 350, height: 800), margin: 0.1))
         // Not in a scroll view.
         #expect(PhotosNearScreen.isNear(size: CGSize(width: 350, height: 1_000), visible: nil))
     }

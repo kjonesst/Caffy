@@ -3,7 +3,7 @@ import Foundation
 
 /// A music library whose songs a test can change between reads, or that
 /// Caffy may not read at all (`nil`).
-actor FakeMusicLibrary: MusicLibraryReader {
+actor FakeMusicLibrary {
     private var current: [LibrarySongSnapshot]?
     /// How many times the library has been read.
     private(set) var reads = 0
@@ -21,6 +21,11 @@ actor FakeMusicLibrary: MusicLibraryReader {
         return current
     }
 }
+
+/// Not on the actor itself: it would then take on the protocol's
+/// `nonisolated`, which an actor can't have. Whether the compiler minds depends
+/// on the order it reads the files in.
+extension FakeMusicLibrary: MusicLibraryReader {}
 
 /// Times for listening tests: hours and days from a fixed start.
 enum ListeningTime {
