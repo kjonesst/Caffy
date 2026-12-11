@@ -50,6 +50,33 @@ struct ListeningRecorderTests {
         #expect(plays.map(\.isSeeded) == [true, false, false, false])
     }
 
+    // MARK: - Old checks
+
+    @Test func oldChecksAreRemovedButStillCounted() async throws {
+        let library = FakeMusicLibrary([.fixture(1, lastPlayed: T.hours(0), count: 5)])
+        let recorder = ListeningRecorder(modelContainer: container, reader: library)
+        func checks() throws -> [Date] {
+            try ModelContext(container).fetch(FetchDescriptor<ListeningCheck>(sortBy: [SortDescriptor(\.at)])).map(\.at)
+        }
+        for day in [1.0, 2, 3, 80] { await recorder.record(now: T.days(day)) }
+        #expect(try checks() == [1, 2, 3, 80].map(T.days))
+
+        // Days 1 and 2 are over 90 days ago, then day 3 too.
+        await recorder.record(now: T.days(92.5))
+        #expect(try checks() == [3, 80, 92.5].map(T.days))
+        await recorder.record(now: T.days(94))
+        #expect(try checks() == [80, 92.5, 94].map(T.days))
+        #expect(try ListeningCheck.totalReads(in: ModelContext(container)) == 6)
+
+        // After a long break every earlier check goes, but the last one still
+        // bounds when a new play happened.
+        await library.set([.fixture(1, lastPlayed: T.days(299), count: 7)])
+        await recorder.record(now: T.days(300))
+        #expect(try checks() == [T.days(300)])
+        #expect(try ListeningCheck.totalReads(in: ModelContext(container)) == 7)
+        #expect(try await sourcePlays().contains { $0.isEstimated && $0.interval.start == T.days(94) })
+    }
+
     // MARK: - Seeded plays
 
     @Test func firstPassOnlySeedsAndASecondPassObserves() async throws {

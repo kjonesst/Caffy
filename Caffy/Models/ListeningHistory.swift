@@ -61,9 +61,13 @@ nonisolated final class RecordedPlay {
 /// One read of the music library by `ListeningRecorder`.
 ///
 /// The latest one says when the library was last looked at, which bounds the
-/// window that new plays found by the next read can fall in.
+/// window that new plays found by the next read can fall in. The rest only say
+/// how recording went, so after `keptFor` they're removed and just counted.
 @Model
 nonisolated final class ListeningCheck {
+    /// How long a check is kept.
+    static let keptFor: TimeInterval = 90 * 24 * 60 * 60
+
     var at: Date
     var songCount: Int
     /// Observed exact plays. Checks saved before seeded plays were told
@@ -72,6 +76,9 @@ nonisolated final class ListeningCheck {
     var newEstimatedPlays: Int
     /// Last-played dates from before recording (see `ListeningEvent.isSeeded`).
     var newSeededPlays: Int = 0
+    /// How many older checks this one counts, because they were removed when
+    /// it was saved.
+    var removedChecks: Int = 0
 
     init(at: Date, songCount: Int, newExactPlays: Int, newEstimatedPlays: Int, newSeededPlays: Int = 0) {
         self.at = at
@@ -79,6 +86,21 @@ nonisolated final class ListeningCheck {
         self.newExactPlays = newExactPlays
         self.newEstimatedPlays = newEstimatedPlays
         self.newSeededPlays = newSeededPlays
+    }
+
+    /// Removes the checks from before `keptFor` ago, and counts them in
+    /// `latest`, which must be in `context` already. Doesn't save.
+    static func removeOld(in context: ModelContext, countingIn latest: ListeningCheck) throws {
+        let cutoff = latest.at.addingTimeInterval(-keptFor)
+        for check in try context.fetch(FetchDescriptor<ListeningCheck>(predicate: #Predicate { $0.at < cutoff })) {
+            latest.removedChecks += 1 + check.removedChecks
+            context.delete(check)
+        }
+    }
+
+    /// How many times the library has been read, removed checks included.
+    static func totalReads(in context: ModelContext) throws -> Int {
+        try context.fetch(FetchDescriptor<ListeningCheck>()).reduce(0) { $0 + 1 + $1.removedChecks }
     }
 }
 

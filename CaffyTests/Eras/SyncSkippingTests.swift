@@ -15,8 +15,12 @@ struct SyncSkippingTests {
     private actor Photos: PhotoLibraryReader {
         var items: [PhotoItem]
         init(_ items: [PhotoItem]) { self.items = items }
+        private(set) var reads = 0
         func removeLast() { items.removeLast() }
-        func photos() async -> [PhotoItem]? { items }
+        func photos() async -> [PhotoItem]? {
+            reads += 1
+            return items
+        }
     }
 
     private final class World {
@@ -53,7 +57,8 @@ struct SyncSkippingTests {
             now: { [world] in world.now },
             defaults: defaults,
             skipsUnchanged: true,
-            build: build
+            build: build,
+            changeDelay: .milliseconds(100)
         )
     }
 
@@ -93,6 +98,55 @@ struct SyncSkippingTests {
         // A clock set back says nothing about what's been saved.
         world.now -= 12 * 60 * 60
         #expect(await !skips(launch(build: "2")))
+    }
+
+    // MARK: - Photo changes
+
+    /// Coming back after taking photos can start a sync for new plays just as
+    /// the photo change asks for one too. The first has the photos already.
+    @Test func aSyncThatReadsTheNewPhotosIsEnough() async throws {
+        let sync = launch()
+        await sync.sync()
+        await photos.removeLast()
+        sync.photosChanged(pictureChanged: false)
+        await sync.sync()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await photos.reads == 2)
+        #expect(sync.skippedSyncs == 0)
+    }
+
+    @Test func aPhotoChangeSyncsByItself() async throws {
+        let sync = launch()
+        await sync.sync()
+        await photos.removeLast()
+        // Several in a row, as an import makes, are one sync.
+        for _ in 0..<5 { sync.photosChanged(pictureChanged: false) }
+        await sync.changesSynced()
+        #expect(await photos.reads == 2)
+        #expect(sync.skippedSyncs == 0)
+
+        // The change was told after a sync had read it: stops early.
+        sync.photosChanged(pictureChanged: false)
+        await sync.changesSynced()
+        #expect(await photos.reads == 3)
+        #expect(sync.skippedSyncs == 1)
+    }
+
+    /// An edit isn't in what a sync compares, so it has to be told.
+    @Test func anEditedPictureAlwaysSyncsInFull() async throws {
+        let sync = launch()
+        await sync.sync()
+        sync.photosChanged(pictureChanged: true)
+        await sync.changesSynced()
+        #expect(sync.skippedSyncs == 0)
+        // Once.
+        await sync.sync()
+        #expect(sync.skippedSyncs == 1)
+
+        // Also when another sync gets there first.
+        sync.photosChanged(pictureChanged: true)
+        await sync.sync()
+        #expect(sync.skippedSyncs == 1)
     }
 
     @Test func aReplacedDatabaseIsFilledAgain() async throws {

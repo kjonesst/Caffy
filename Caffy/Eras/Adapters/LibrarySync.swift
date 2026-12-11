@@ -15,6 +15,10 @@ enum LibrarySyncOutcome: Equatable {
     /// Reading the listening history or saving failed; the database is as it
     /// was before.
     case failed(String)
+
+    var isSynced: Bool {
+        if case .synced = self { true } else { false }
+    }
 }
 
 /// Keeps the saved eras in step with the user's photo library.
@@ -64,6 +68,8 @@ final class LibrarySync {
     /// Whether a sync may stop early when nothing has changed since the last
     /// one, even in an earlier launch. Only the app's own sync does.
     private let skipsUnchanged: Bool
+    /// How long after the last photo change a sync starts.
+    private let changeDelay: Duration
     /// Identifies this build of the app, for `SyncRecord`.
     private let build: String
 
@@ -110,8 +116,10 @@ final class LibrarySync {
         relinksPlaylists: Bool = false,
         artworkLookup: (any CatalogSongLookup)? = nil,
         skipsUnchanged: Bool = false,
-        build: String = SyncRecord.currentBuild
+        build: String = SyncRecord.currentBuild,
+        changeDelay: Duration = .seconds(2)
     ) {
+        self.changeDelay = changeDelay
         self.skipsUnchanged = skipsUnchanged
         self.build = build
         self.relinksPlaylists = relinksPlaylists
@@ -306,6 +314,20 @@ final class LibrarySync {
         // So no title changes between reading the saved eras and saving them.
         namingTask?.cancel()
         namingTask = nil
+        // This reads the photos as they are now, so it covers any change still
+        // waiting for a sync of its own. One that comes later asks again.
+        pendingChange?.cancel()
+        pendingChange = nil
+        let isInFull = mustSyncInFull
+        mustSyncInFull = false
+        let outcome = await syncOnce(inFull: isInFull)
+        if isInFull, !outcome.isSynced { mustSyncInFull = true }
+        return outcome
+    }
+
+    /// - Parameter isInFull: don't stop early, even if nothing seems to have
+    ///   changed.
+    private func syncOnce(inFull isInFull: Bool) async -> LibrarySyncOutcome {
         guard let photos = await reader.photos() else { return .noAccess }
         let moments = await Self.group(photos)
         let now = now()
@@ -330,7 +352,7 @@ final class LibrarySync {
             let inputs = skipsUnchanged
                 ? await SyncRecord.hash(moments: moments, plays: plays, library: library, calendar: calendar, build: build)
                 : nil
-            if let inputs, let saved = try await unchangedSince(inputs, now: now) {
+            if !isInFull, let inputs, let saved = try await unchangedSince(inputs, now: now) {
                 skippedSyncs += 1
                 await recorder?.markSynced(newPlays)
                 return .synced(eras: saved.eras, moments: moments.count)
@@ -368,7 +390,6 @@ final class LibrarySync {
                 SyncRecord(
                     inputs: inputs, savedAt: now, validUntil: validUntil, saved: try await SyncRecord.savedCounts(in: container)
                 ).save(to: defaults)
-                mustSyncInFull = false
             }
             await recorder?.markSynced(newPlays)
             return .synced(eras: result.eras.count, moments: moments.count)
@@ -382,7 +403,7 @@ final class LibrarySync {
     /// What's saved, if the last full sync had these same `inputs` and the
     /// database still holds what it saved. `nil` means a full sync is needed.
     private func unchangedSince(_ inputs: UInt64, now: Date) async throws -> SyncRecord.SavedCounts? {
-        guard !mustSyncInFull, let record = SyncRecord.load(from: defaults), record.covers(inputs: inputs, now: now),
+        guard let record = SyncRecord.load(from: defaults), record.covers(inputs: inputs, now: now),
               try await SyncRecord.savedCounts(in: container) == record.saved,
               try await !SyncRecord.hasUnnamedEras(in: container)
         else { return nil }
@@ -441,38 +462,52 @@ final class LibrarySync {
     func observeLibraryChanges() async {
         guard !isObservingChanges else { return }
         isObservingChanges = true
-        changeRelay = await PhotoLibraryChangeRelay.register { [weak self] in
+        changeRelay = await PhotoLibraryChangeRelay.register { [weak self] pictureChanged in
             // Unwrapped once here, so the task below captures a constant.
             guard let self else { return }
-            Task { @MainActor in self.libraryChanged() }
+            Task { @MainActor in self.photosChanged(pictureChanged: pictureChanged) }
         }
     }
 
-    private func libraryChanged() {
+    /// Syncs in a moment, unless a sync that starts before then reads the
+    /// photos first: coming back to Caffy after taking some often starts one.
+    ///
+    /// - Parameter pictureChanged: a photo may look different, rather than
+    ///   photos only coming, going or moving.
+    func photosChanged(pictureChanged: Bool) {
+        if pictureChanged { mustSyncInFull = true }
         pendingChange?.cancel()
         pendingChange = Task {
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: changeDelay)
             guard !Task.isCancelled else { return }
-            mustSyncInFull = true
+            // Cleared first, or the sync would cancel the task it runs in.
+            pendingChange = nil
             await sync()
         }
+    }
+
+    /// Waits for the sync the last photo change asked for, if it's still to
+    /// come. For tests.
+    func changesSynced() async {
+        await pendingChange?.value
     }
 }
 
 /// Passes on PhotoKit's change notifications (which arrive on a background
 /// queue) to a closure, but only those that could change what
-/// `PhotoKitLibraryReader` reads, or a photo's colours.
+/// `PhotoKitLibraryReader` reads, or a photo's colours. The closure is told
+/// whether a photo's picture may have changed.
 ///
 /// PhotoKit reports every change to the library: favourites, albums,
 /// videos. Each one would otherwise mean a full sync.
 private nonisolated final class PhotoLibraryChangeRelay: NSObject, PHPhotoLibraryChangeObserver, @unchecked Sendable {
-    private let onChange: @Sendable () -> Void
+    private let onChange: @Sendable (_ pictureChanged: Bool) -> Void
     private let lock = NSLock()
     /// Every image as of the last change, for PhotoKit to compare against.
     /// Guarded by `lock`.
     private var images: PHFetchResult<PHAsset>
 
-    private init(images: PHFetchResult<PHAsset>, onChange: @escaping @Sendable () -> Void) {
+    private init(images: PHFetchResult<PHAsset>, onChange: @escaping @Sendable (_ pictureChanged: Bool) -> Void) {
         self.images = images
         self.onChange = onChange
     }
@@ -480,38 +515,48 @@ private nonisolated final class PhotoLibraryChangeRelay: NSObject, PHPhotoLibrar
     /// Makes a relay and registers it with PhotoKit. Off the main actor,
     /// because fetching a large library takes a moment.
     @concurrent
-    static func register(onChange: @escaping @Sendable () -> Void) async -> PhotoLibraryChangeRelay {
+    static func register(onChange: @escaping @Sendable (_ pictureChanged: Bool) -> Void) async -> PhotoLibraryChangeRelay {
         let relay = PhotoLibraryChangeRelay(images: PhotoKitLibraryReader.fetchImages(), onChange: onChange)
         PHPhotoLibrary.shared().register(relay)
         return relay
     }
 
     func photoLibraryDidChange(_ change: PHChange) {
-        let matters = lock.withLock {
-            guard let details = change.changeDetails(for: images) else { return false }
+        let effect = lock.withLock { () -> Effect in
+            guard let details = change.changeDetails(for: images) else { return .none }
             images = details.fetchResultAfterChanges
-            return Self.matters(details, in: change)
+            return Self.effect(of: details, in: change)
         }
-        if matters {
-            onChange()
+        switch effect {
+        case .none: break
+        case .facts: onChange(false)
+        case .picture: onChange(true)
         }
     }
 
-    /// Whether photos came or went, or one changed in a way Caffy notices:
-    /// its date, place, shape or screenshot-ness (`PhotoItem`), or its
-    /// picture (an edit can change the era's colours).
-    private static func matters(_ details: PHFetchResultChangeDetails<PHAsset>, in change: PHChange) -> Bool {
+    private enum Effect {
+        /// Nothing Caffy notices.
+        case none
+        /// Photos came or went, or one's date, place, shape or
+        /// screenshot-ness changed (`PhotoItem`).
+        case facts
+        /// A photo's picture changed (an edit can change the era's colours).
+        case picture
+    }
+
+    private static func effect(of details: PHFetchResultChangeDetails<PHAsset>, in change: PHChange) -> Effect {
         // Too many changes to list (a big import): assume the worst.
-        guard details.hasIncrementalChanges else { return true }
-        if !details.insertedObjects.isEmpty || !details.removedObjects.isEmpty {
-            return true
-        }
-        return details.changedObjects.contains { asset in
+        guard details.hasIncrementalChanges else { return .picture }
+        var effect = details.insertedObjects.isEmpty && details.removedObjects.isEmpty ? Effect.none : .facts
+        for asset in details.changedObjects {
             guard let assetDetails = change.changeDetails(for: asset),
-                  let after = assetDetails.objectAfterChanges
-            else { return true }
-            return assetDetails.assetContentChanged
-                || PhotoItem(asset: assetDetails.objectBeforeChanges) != PhotoItem(asset: after)
+                  let after = assetDetails.objectAfterChanges,
+                  !assetDetails.assetContentChanged
+            else { return .picture }
+            if PhotoItem(asset: assetDetails.objectBeforeChanges) != PhotoItem(asset: after) {
+                effect = .facts
+            }
         }
+        return effect
     }
 }

@@ -158,9 +158,11 @@ actor ListeningRecorder: ModelActor {
                 }
             }
 
-            modelContext.insert(ListeningCheck(
+            let check = ListeningCheck(
                 at: now, songCount: songs.count, newExactPlays: exact, newEstimatedPlays: estimated, newSeededPlays: seeded
-            ))
+            )
+            modelContext.insert(check)
+            try ListeningCheck.removeOld(in: modelContext, countingIn: check)
             try modelContext.save()
             return RecordSummary(songCount: songs.count, newExactPlays: exact, newEstimatedPlays: estimated, newSeededPlays: seeded)
         } catch {

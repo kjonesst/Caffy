@@ -340,7 +340,7 @@ extension ListeningCoverage {
         var first = FetchDescriptor<LibrarySongState>(sortBy: [SortDescriptor(\.firstSeenAt)])
         first.fetchLimit = 1
         let since = (try? context.fetch(first))?.first?.firstSeenAt
-        let reads = (try? context.fetchCount(FetchDescriptor<ListeningCheck>())) ?? 0
+        let reads = (try? ListeningCheck.totalReads(in: context)) ?? 0
         return (since, reads)
     }
 }
