@@ -65,6 +65,11 @@ enum OnboardingCopy {
             )
         ]
         static let footnote: LocalizedStringResource = "There's no player in Caffy. Listen where you already do, in Apple Music."
+
+        // The decorative photo + song → playlist visual. VoiceOver skips it.
+        static let photoTime: LocalizedStringResource = "2:40 PM"
+        static let songTime: LocalizedStringResource = "2:38 PM"
+        static let playlistName: LocalizedStringResource = "Summer in Lisbon"
     }
 
     enum Privacy {
