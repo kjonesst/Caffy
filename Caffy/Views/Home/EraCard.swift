@@ -81,5 +81,10 @@ struct EraCard: View {
         // Tinted Liquid Glass in the era's colour, for the edge highlights and depth.
         .glassEffect(.regular.tint(era.palette.paper.opacity(0.8)), in: .rect)
         .foregroundStyle(era.palette.ink)
+        // A tap anywhere on the card opens its sheet. The listen pill and
+        // "See all" are buttons, so they take their own taps first.
+        .contentShape(.rect)
+        .onTapGesture { presenter?.present(era) }
+        .accessibilityAction(named: "Open era") { presenter?.present(era) }
     }
 }

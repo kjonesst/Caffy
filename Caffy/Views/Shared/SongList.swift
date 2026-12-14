@@ -18,18 +18,37 @@ struct SongList: View {
     /// Shows only this many songs, followed by a "See all" row. `nil` shows
     /// every song.
     var limit: Int? = nil
+    /// Whether a tap on a song opens it in Apple Music. Only the era sheet
+    /// does this; on Home's cards a tap opens the sheet instead.
+    var opensSongs = false
     /// Called by the "See all" row.
     var showAll: () -> Void = {}
 
-    init(songs: [Song], listenButton: AnyView? = nil, limit: Int? = nil, showAll: @escaping () -> Void = {}) {
-        self.init(sections: [SongSection(title: nil, songs: songs)], listenButton: listenButton, limit: limit, showAll: showAll)
+    init(
+        songs: [Song],
+        listenButton: AnyView? = nil,
+        limit: Int? = nil,
+        opensSongs: Bool = false,
+        showAll: @escaping () -> Void = {}
+    ) {
+        self.init(
+            sections: [SongSection(title: nil, songs: songs)],
+            listenButton: listenButton, limit: limit, opensSongs: opensSongs, showAll: showAll
+        )
     }
 
     /// Empty sections are left out.
-    init(sections: [SongSection], listenButton: AnyView? = nil, limit: Int? = nil, showAll: @escaping () -> Void = {}) {
+    init(
+        sections: [SongSection],
+        listenButton: AnyView? = nil,
+        limit: Int? = nil,
+        opensSongs: Bool = false,
+        showAll: @escaping () -> Void = {}
+    ) {
         self.sections = sections.filter { !$0.songs.isEmpty }
         self.listenButton = listenButton
         self.limit = limit
+        self.opensSongs = opensSongs
         self.showAll = showAll
     }
 
@@ -71,7 +90,7 @@ struct SongList: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 ForEach(section.songs) { song in
-                    SongRow(song: song)
+                    SongRow(song: song, opensInAppleMusic: opensSongs)
                 }
             }
 
@@ -141,11 +160,39 @@ struct CompactListenPill: View {
     }
 }
 
-/// One song: cover art, title on top, artist underneath.
+/// One song: cover art, title on top, artist underneath. With
+/// `opensInAppleMusic`, a tap opens the song in Apple Music, when it's in
+/// the catalog.
 struct SongRow: View {
     let song: Song
+    var opensInAppleMusic = false
+
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
+        if opensInAppleMusic, SongLink.catalogID(of: song) != nil {
+            Button(action: open) {
+                row
+                    .contentShape(.rect)
+            }
+            .buttonStyle(SongRowButtonStyle())
+            .accessibilityHint("Opens in Apple Music")
+        } else {
+            row
+        }
+    }
+
+    /// Asks for the storefront (once per launch), then opens the song.
+    private func open() {
+        Task {
+            let storefront = await AppleMusicStorefront.current()
+            if let url = SongLink.url(for: song, storefront: storefront) {
+                openURL(url)
+            }
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 10) {
             SongArtwork(url: song.artworkURL, seed: song.title, side: 42)
                 .frame(width: 42, height: 42)
@@ -168,6 +215,15 @@ struct SongRow: View {
         }
         // Read title and artist together in VoiceOver.
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A song row that dims while pressed, and otherwise looks like any other.
+private struct SongRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.55 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

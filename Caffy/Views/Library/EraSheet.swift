@@ -157,7 +157,8 @@ struct EraSheet: View {
                     + [SongSection(title: "You added in Apple Music", songs: era.appleMusicAdditions(besides: songs.map(\.song)))],
                 listenButton: hasPublisher && EraPublisher.canListen(to: era, songs: songs)
                     ? AnyView(listenBar)
-                    : nil
+                    : nil,
+                opensSongs: true
             )
         }
         .padding(.horizontal, 16)

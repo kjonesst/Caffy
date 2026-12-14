@@ -51,7 +51,7 @@ struct HomeView: View {
                         // The launch splash's title flies here, then hands over.
                         .caffyTitleTarget()
                         .accessibilityAddTraits(.isHeader)
-                    Text("Your photos, with the music of the time.")
+                    Text("Every chapter of your life, with the songs that played through it.")
                         .font(Theme.mono(12))
                         .foregroundStyle(Theme.softInk)
                     if let librarySync, librarySync.lastSyncFailed {
