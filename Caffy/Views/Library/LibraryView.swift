@@ -51,12 +51,19 @@ struct LibraryView: View {
 
     private var river: some View {
         let layout = RiverLayout(eraDates: eras.map(\.startDate), now: .now)
+        // Reading each era's songs here means the river redraws, and eases
+        // into its new shape, whenever a sync changes an era's playlist.
+        let genreRiver = GenreRiver(
+            eras: eras.map { GenreRiver.EraMix(songs: $0.isLive ? $0.songs : []) },
+            notches: layout.notches,
+            height: layout.height
+        )
 
         return GeometryReader { geometry in
             let scale = geometry.size.width / 390
 
             ZStack(alignment: .topLeading) {
-                GenreRiverView(river: .sample, layout: layout, stamps: eras.map(stamp))
+                GenreRiverView(river: genreRiver, layout: layout, stamps: eras.map(stamp))
 
                 ForEach(Array(eras.enumerated()), id: \.element.id) { index, era in
                     let resting = Self.resting[index % Self.resting.count]
