@@ -108,6 +108,9 @@ struct EraListenButton: View {
                 music: permissions?.music ?? .notDetermined,
                 library: permissions?.library ?? .unknown
             ) else { return }
+            // The first listen sets up asking for notifications, once the
+            // user is back from Apple Music.
+            EraNotifications.listened()
             // Made or changed: "Playlist ready" for a moment first.
             if result.didWrite {
                 showsFinished = true

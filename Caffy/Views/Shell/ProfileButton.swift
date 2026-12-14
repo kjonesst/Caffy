@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// The round glass button in the top corner of every screen.
@@ -6,6 +7,7 @@ struct ProfileButton: View {
     @AppStorage("hasOnboarded") private var hasOnboarded = true
     @State private var showsCoverage = false
     @State private var showsSpike = false
+    @Environment(\.modelContext) private var modelContext
     #endif
 
     var body: some View {
@@ -22,6 +24,9 @@ struct ProfileButton: View {
             }
             Button("MusicKit spike", systemImage: "music.note.list") {
                 showsSpike = true
+            }
+            Button("Preview notifications", systemImage: "bell.badge") {
+                Task { await EraNotifications.preview(context: modelContext) }
             }
         } label: {
             avatar

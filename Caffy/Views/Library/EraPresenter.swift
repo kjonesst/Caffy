@@ -10,6 +10,8 @@ final class EraPresenter {
 
     func present(_ era: Era) {
         self.era = era
+        // So a notification never announces an era the user has seen.
+        EraNotifications.noteOpened(era)
     }
 
     func dismiss() {

@@ -21,6 +21,8 @@ struct ContentView: View {
     @State private var eraPresenter = EraPresenter()
     /// Tells coming back to Caffy from closing Control Center and the like.
     @State private var timeAway = TimeAway()
+    /// Says which era a tapped notification is about.
+    @State private var notificationRouter = NotificationRouter.shared
 
     private static let logger = Logger(subsystem: "com.kjonesst.caffy", category: "sync")
 
@@ -65,7 +67,12 @@ struct ContentView: View {
             // after the eras do. (`showEras` returns once the first sync is
             // saved; the photo library is then watched in the background.)
             await showEras()
+            await EraNotifications.replan(context: modelContext)
             await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music)
+        }
+        // A tapped notification opens its era's card.
+        .onChange(of: notificationRouter.pendingEraID, initial: true) { _, eraID in
+            openEra(fromNotification: eraID)
         }
         // Photo access granted later, say from Settings: switch to the real library.
         .onChange(of: permissions.photos) { _, access in
@@ -76,11 +83,30 @@ struct ContentView: View {
         // The user may have changed access in Settings while away, and has
         // probably listened to something.
         .onChange(of: scenePhase) { old, phase in
+            // Leaving: plan notifications around the eras just opened.
+            if phase == .background {
+                Task { await EraNotifications.replan(context: modelContext) }
+            }
             guard timeAway.phaseChanged(from: old, to: phase) else { return }
             Task { await permissions.refresh() }
             // Songs added to Caffy's playlists in Apple Music while away.
             Task { await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music) }
-            Task { await librarySync?.catchUp() }
+            Task {
+                // Back from the first listen: ask for notifications now.
+                _ = await EraNotifications.askIfDue()
+                await librarySync?.catchUp()
+                await EraNotifications.replan(context: modelContext)
+            }
+        }
+    }
+
+    /// Opens the era a tapped notification is about, if it's still there.
+    private func openEra(fromNotification eraID: String?) {
+        guard let eraID else { return }
+        notificationRouter.pendingEraID = nil
+        let descriptor = FetchDescriptor<Era>(predicate: #Predicate { $0.eraID == eraID })
+        if let era = try? modelContext.fetch(descriptor).first {
+            eraPresenter.present(era)
         }
     }
 

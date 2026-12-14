@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import UserNotifications
 
 @main struct CaffyApp: App {
     /// Set by "Open Caffy" on the last onboarding step, so onboarding shows once.
@@ -14,6 +15,9 @@ import SwiftUI
 
     init() {
         Theme.registerFonts()
+        // Before launch finishes, so a tap on a notification that opens
+        // Caffy reaches the router.
+        UNUserNotificationCenter.current().delegate = NotificationRouter.shared
     }
 
     var body: some Scene {
