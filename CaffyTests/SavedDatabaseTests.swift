@@ -76,7 +76,7 @@ struct SavedDatabaseTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let context = ModelContext(try ModelContainer(
             for: Schema(CaffyStore.derivedModels + ListeningHistoryStore.models),
-            configurations: ModelConfiguration(schema: Schema(CaffyStore.derivedModels), url: folder.appending(path: "default.store")),
+            configurations: ModelConfiguration(schema: Schema(CaffyStore.derivedModels), url: folder.appending(path: "default.store"), cloudKitDatabase: .none),
             ModelConfiguration(
                 "ListeningHistory", schema: Schema(ListeningHistoryStore.models),
                 url: folder.appending(path: "ListeningHistory.store"), cloudKitDatabase: .none

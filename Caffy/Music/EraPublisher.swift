@@ -214,7 +214,7 @@ final class EraPublisher {
             step = (link == nil ? "creating the playlist" : "updating the playlist") + " with \(match.catalogIDs.count) songs"
             let sync = PlaylistSync(publisher: publisher)
             let name = era.playlist?.name ?? era.title
-            let description = Self.description(for: era)
+            let description = Self.description(for: era, places: await PlaceNames.load())
             // Shown as an update only when `PlaylistSync` will write: a new
             // name or new songs, in a playlist the user hasn't edited (see
             // `PlaylistSync.publish`).
@@ -370,10 +370,10 @@ final class EraPublisher {
 
     /// The playlist's description in Apple Music: when, and where if the
     /// era's photos say.
-    static func description(for era: Era) -> String {
+    static func description(for era: Era, places: PlaceNames = .empty) -> String {
         let format = Date.FormatStyle.dateTime.day().month(.abbreviated).year()
         let dates = "\(era.startDate.formatted(format)) – \(era.endDate?.formatted(format) ?? "now")"
-        if let place = era.mainPlaceName {
+        if let place = era.mainPlaceName(in: places) {
             return "Made by Caffy from the music you lived with in \(place), \(dates)."
         }
         return "Made by Caffy from the music you lived with, \(dates)."
@@ -399,8 +399,14 @@ extension Era {
             .max { $0.date < $1.date }
     }
 
-    /// The place most of the era's moments were at, if they have places.
-    var mainPlaceName: String? {
+    /// The era's place: home, or a trip's main destination, as `places`
+    /// names its centre. Sample eras, which have no centre, use the place
+    /// most of their moments were at.
+    func mainPlaceName(in places: PlaceNames) -> String? {
+        if let latitude = centreLatitude, let longitude = centreLongitude,
+           let name = places.name(at: Coordinate(latitude: latitude, longitude: longitude)) {
+            return name.locality
+        }
         let names = moments.filter(\.isLive).compactMap { $0.place?.name }
         let counts = Dictionary(names.map { ($0, 1) }, uniquingKeysWith: +)
         return counts.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key

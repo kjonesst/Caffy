@@ -44,7 +44,7 @@ enum EraNotifications {
         let planner = NotificationPlanner(calendar: .current, now: now)
         var planned: [NotificationPlanner.Planned] = []
         if await isAllowed(center) {
-            let inputs = Inputs(context: context, planner: planner)
+            let inputs = Inputs(context: context, planner: planner, places: await PlaceNames.load())
             planned = planner.plan(
                 eras: inputs.eras, memories: inputs.memories, usualHour: inputs.usualHour, ledger: ledger
             )
@@ -148,7 +148,7 @@ enum EraNotifications {
             _ = try? await center.requestAuthorization(options: [.alert, .sound])
         }
         let planner = NotificationPlanner(calendar: .current, now: .now)
-        let inputs = Inputs(context: context, planner: planner, everyEra: true)
+        let inputs = Inputs(context: context, planner: planner, places: await PlaceNames.load(), everyEra: true)
         var samples: [NotificationPlanner.Planned] = []
         if let trip = inputs.eras.filter({ $0.kind == .trip && $0.songCount > 0 }).max(by: { $0.lastPhoto < $1.lastPhoto }) {
             let days = Calendar.current.dateComponents([.day], from: trip.start, to: trip.lastPhoto).day.map { $0 + 1 } ?? 1
@@ -194,7 +194,8 @@ private struct Inputs {
 
     /// - Parameter everyEra: summarise every era, not only those recent
     ///   enough to announce. Counting songs is the slow part.
-    init(context: ModelContext, planner: NotificationPlanner, everyEra: Bool = false) {
+    /// - Parameter places: names for the eras' and photos' places.
+    init(context: ModelContext, planner: NotificationPlanner, places: PlaceNames, everyEra: Bool = false) {
         let all = (try? context.fetch(FetchDescriptor<Era>())) ?? []
         let memoryDays = planner.memoryDays
         let openCounts = EraVisits.counts()
@@ -209,7 +210,7 @@ private struct Inputs {
             let lastPhoto = newest.map { $0.endDate ?? $0.date } ?? era.startDate
             if everyEra || planner.mightAnnounce(kind: era.kind, end: era.endDate, lastPhoto: lastPhoto) {
                 eras.append(.init(
-                    id: id, kind: era.kind, title: era.title, placeName: era.mainPlaceName,
+                    id: id, kind: era.kind, title: era.title, placeName: era.mainPlaceName(in: places),
                     start: era.startDate, end: era.endDate, lastPhoto: lastPhoto, songCount: era.songs.count
                 ))
             }
@@ -217,11 +218,20 @@ private struct Inputs {
             for moment in moments where everyEra || memoryDays.contains(MonthDay(moment.date, calendar: planner.calendar)) {
                 guard !moment.songsAreLoose, let song = moment.songs?.first else { continue }
                 memories.append(.init(
-                    eraID: id, date: moment.date, placeName: moment.place?.name,
+                    eraID: id, date: moment.date, placeName: Self.placeName(of: moment, in: places),
                     songTitle: song.title, artist: song.artist, openCount: openCounts[id] ?? 0
                 ))
             }
         }
         usualHour = planner.usualHour(of: photoDates)
+    }
+
+    /// Where a photo was taken, by the nearest named place.
+    private static func placeName(of moment: Moment, in places: PlaceNames) -> String? {
+        if let latitude = moment.latitude, let longitude = moment.longitude,
+           let name = places.name(at: Coordinate(latitude: latitude, longitude: longitude)) {
+            return name.locality
+        }
+        return moment.place?.name
     }
 }

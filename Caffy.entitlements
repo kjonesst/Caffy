@@ -17,5 +17,23 @@
 	-->
 	<key>com.apple.developer.default-data-protection</key>
 	<string>NSFileProtectionCompleteUnlessOpen</string>
+	<!--
+		iCloud Documents: a daily copy of the listening history goes to
+		Caffy's own container in the user's iCloud Drive (not a folder they
+		see in Files), so a new install can restore it. See
+		`HistoryBackupStore`.
+	-->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.com.kjonesst.caffy</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudDocuments</string>
+	</array>
+	<key>com.apple.developer.ubiquity-container-identifiers</key>
+	<array>
+		<string>iCloud.com.kjonesst.caffy</string>
+	</array>
 </dict>
 </plist>

@@ -218,11 +218,18 @@ nonisolated enum CaffyStore {
 
     /// No name, so the derived store keeps the file it had before listening
     /// history had a store of its own.
+    ///
+    /// `cloudKitDatabase: .none` because Caffy has an iCloud container (for
+    /// the history backup, `HistoryBackupStore`): without it SwiftData would
+    /// try to sync this store through CloudKit, which its models don't allow,
+    /// and the store wouldn't open.
     static func derivedConfiguration(inMemory: Bool = false, folder: URL? = nil) -> ModelConfiguration {
         if let folder {
-            return ModelConfiguration(schema: Schema(derivedModels), url: folder.appending(path: "default.store"))
+            return ModelConfiguration(
+                schema: Schema(derivedModels), url: folder.appending(path: "default.store"), cloudKitDatabase: .none
+            )
         }
-        return ModelConfiguration(schema: Schema(derivedModels), isStoredInMemoryOnly: inMemory)
+        return ModelConfiguration(schema: Schema(derivedModels), isStoredInMemoryOnly: inMemory, cloudKitDatabase: .none)
     }
 
     // MARK: - Opening, and recovering

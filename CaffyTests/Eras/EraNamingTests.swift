@@ -31,7 +31,7 @@ struct EraNamingTests {
     private static func makeContainer() throws -> ModelContainer {
         try ModelContainer(
             for: Era.self, Moment.self, Place.self, CaffyPlaylist.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         )
     }
 

@@ -115,13 +115,13 @@ struct PlaylistLedgerTests {
 
         let before: [any PersistentModel.Type] = [LibrarySongState.self, RecordedPlay.self, ListeningCheck.self]
         do {
-            let old = try ModelContainer(for: Schema(before), configurations: ModelConfiguration(schema: Schema(before), url: url))
+            let old = try ModelContainer(for: Schema(before), configurations: ModelConfiguration(schema: Schema(before), url: url, cloudKitDatabase: .none))
             old.mainContext.insert(ListeningCheck(at: Self.start, songCount: 3, newExactPlays: 1, newEstimatedPlays: 0))
             try old.mainContext.save()
         }
 
         let now = Schema(ListeningHistoryStore.models)
-        let updated = try ModelContainer(for: now, configurations: ModelConfiguration(schema: now, url: url))
+        let updated = try ModelContainer(for: now, configurations: ModelConfiguration(schema: now, url: url, cloudKitDatabase: .none))
         let context = updated.mainContext
         #expect(try context.fetch(FetchDescriptor<ListeningCheck>()).map(\.songCount) == [3])
         context.insert(PublishedPlaylistRecord(eraID: "e1", link: Self.link))

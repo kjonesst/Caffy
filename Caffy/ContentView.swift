@@ -21,6 +21,8 @@ struct ContentView: View {
     @State private var eraPresenter = EraPresenter()
     /// Rediscover's requests to scroll Home to an era.
     @State private var rediscovery = Rediscovery()
+    /// Backs the listening history up to iCloud Drive, and restores it.
+    @State private var historyBackups: HistoryBackupStore?
     /// Tells coming back to Caffy from closing Control Center and the like.
     @State private var timeAway = TimeAway()
     /// Says which era a tapped notification is about.
@@ -59,6 +61,11 @@ struct ContentView: View {
         .environment(eraPublisher)
         .environment(eraPresenter)
         .environment(rediscovery)
+        .environment(historyBackups)
+        // Restored plays can give moments songs, so the eras are rebuilt.
+        .onChange(of: historyBackups?.restores) { _, restores in
+            if (restores ?? 0) > 0 { Task { await librarySync?.sync() } }
+        }
         // Rediscover from the Library: switch to Home, which then scrolls.
         .onChange(of: rediscovery.request) { _, request in
             if request != nil { selectedTab = .home }
@@ -75,6 +82,11 @@ struct ContentView: View {
             // saved; the photo library is then watched in the background.)
             await showEras()
             await EraNotifications.replan(context: modelContext)
+            if historyBackups == nil {
+                historyBackups = HistoryBackupStore(container: modelContext.container)
+            }
+            await historyBackups?.lookForOffer()
+            await historyBackups?.backUpIfDue()
             await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music)
         }
         // A tapped notification opens its era's card.
@@ -93,6 +105,8 @@ struct ContentView: View {
             // Leaving: plan notifications around the eras just opened.
             if phase == .background {
                 Task { await EraNotifications.replan(context: modelContext) }
+                // About once a day, as the user leaves.
+                Task { await historyBackups?.backUpIfDue() }
             }
             guard timeAway.phaseChanged(from: old, to: phase) else { return }
             Task { await permissions.refresh() }

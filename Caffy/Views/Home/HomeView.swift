@@ -10,6 +10,8 @@ struct HomeView: View {
     @Environment(LibrarySync.self) private var librarySync: LibrarySync?
     /// Asks this feed to scroll to a rediscovered era. `nil` in previews.
     @Environment(Rediscovery.self) private var rediscovery: Rediscovery?
+    /// Offers to restore listening history on a new install. `nil` in previews.
+    @Environment(HistoryBackupStore.self) private var backups: HistoryBackupStore?
 
     /// Each era card's frame in the scroll content, used by the scroll engine.
     @State private var cardFrames: [Era.ID: CGRect] = [:]
@@ -67,6 +69,9 @@ struct HomeView: View {
                         SyncFailedNotice {
                             await librarySync.sync()
                         }
+                    }
+                    if let backups, let offer = backups.offer, !backups.offerDismissed {
+                        RestoreHistoryNotice(backups: backups, offer: offer)
                     }
                 }
                 .padding(.horizontal, 6)

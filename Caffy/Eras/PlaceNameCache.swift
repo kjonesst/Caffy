@@ -51,6 +51,18 @@ actor PlaceNameCache {
         loadedEntries()[Self.key(for: coordinate)]
     }
 
+    /// Every remembered lookup, by key (see `PlaceNames`).
+    func allEntries() -> [String: Entry] {
+        loadedEntries()
+    }
+
+    /// The coordinate a cache key stands for: the inverse of `key(for:)`.
+    nonisolated static func coordinate(fromKey key: String) -> Coordinate? {
+        let parts = key.split(separator: ",")
+        guard parts.count == 2, let latitude = Double(parts[0]), let longitude = Double(parts[1]) else { return nil }
+        return Coordinate(latitude: latitude, longitude: longitude)
+    }
+
     func store(_ name: PlaceName?, for coordinate: Coordinate) {
         var all = loadedEntries()
         all[Self.key(for: coordinate)] = Entry(name: name)
