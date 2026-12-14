@@ -24,6 +24,8 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
     let message: LocalizedStringResource?
     let prominence: Prominence
     let visualMinHeight: Double
+    /// False hides the title and message, so a step can fade them in itself.
+    let copyRevealed: Bool
     let primary: OnboardingAction
     let secondary: OnboardingAction?
     let visual: Visual
@@ -37,6 +39,7 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
         message: LocalizedStringResource? = nil,
         prominence: Prominence = .regular,
         visualMinHeight: Double = OnboardingStyle.visualMinHeight,
+        copyRevealed: Bool = true,
         primary: OnboardingAction,
         secondary: OnboardingAction? = nil,
         @ViewBuilder visual: () -> Visual,
@@ -46,6 +49,7 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
         self.message = message
         self.prominence = prominence
         self.visualMinHeight = visualMinHeight
+        self.copyRevealed = copyRevealed
         self.primary = primary
         self.secondary = secondary
         self.visual = visual()
@@ -86,9 +90,11 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
     private var copy: some View {
         VStack(alignment: .leading, spacing: OnboardingStyle.copySpacing) {
             titleText
+                .revealed(copyRevealed)
 
             if let message {
                 messageText(message)
+                    .revealed(copyRevealed, delay: 0.08)
             }
 
             content
@@ -169,6 +175,7 @@ extension OnboardingLayout where Content == EmptyView {
         message: LocalizedStringResource? = nil,
         prominence: Prominence = .regular,
         visualMinHeight: Double = OnboardingStyle.visualMinHeight,
+        copyRevealed: Bool = true,
         primary: OnboardingAction,
         secondary: OnboardingAction? = nil,
         @ViewBuilder visual: () -> Visual
@@ -178,11 +185,34 @@ extension OnboardingLayout where Content == EmptyView {
             message: message,
             prominence: prominence,
             visualMinHeight: visualMinHeight,
+            copyRevealed: copyRevealed,
             primary: primary,
             secondary: secondary,
             visual: visual,
             content: { EmptyView() }
         )
+    }
+}
+
+private extension View {
+    /// Fades and lifts the view into place when `shown` turns true.
+    func revealed(_ shown: Bool, delay: Double = 0) -> some View {
+        modifier(RevealModifier(shown: shown, delay: delay))
+    }
+}
+
+private struct RevealModifier: ViewModifier {
+    let shown: Bool
+    let delay: Double
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            // With Reduce Motion it only fades.
+            .offset(y: shown || reduceMotion ? 0 : 8)
+            .animation(.easeOut(duration: reduceMotion ? 0.3 : 0.4).delay(reduceMotion ? 0 : delay), value: shown)
     }
 }
 
