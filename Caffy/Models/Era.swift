@@ -77,6 +77,11 @@ nonisolated final class Era {
     /// then nothing is left out.
     var returnedSongIDs: [String]?
 
+    /// How many of the playlist's songs belong to each genre, for the genre
+    /// river. Counted when a sync saves the era's songs, so the Library never
+    /// has to build every playlist to draw the river. `nil` until counted.
+    var genreCounts: [GenreCount]?
+
     /// The photos and songs in this era. Deleting an era deletes its moments.
     @Relationship(deleteRule: .cascade, inverse: \Moment.era)
     var moments: [Moment] = []
@@ -218,6 +223,7 @@ nonisolated extension Era {
         private let colors: EraPalette?
         private let addedSongs: [EraSong]?
         private let returnedSongIDs: [String]?
+        private let genreCounts: [GenreCount]?
 
         init(_ era: Era) {
             eraID = era.eraID
@@ -235,6 +241,7 @@ nonisolated extension Era {
             colors = era.colors
             addedSongs = era.addedSongs
             returnedSongIDs = era.returnedSongIDs
+            genreCounts = era.genreCounts
         }
 
         /// A new era with these values, not yet in any context.
@@ -261,6 +268,7 @@ nonisolated extension Era {
             era.assign(colors, to: \.colors)
             era.assign(addedSongs, to: \.addedSongs)
             era.assign(returnedSongIDs, to: \.returnedSongIDs)
+            era.assign(genreCounts, to: \.genreCounts)
         }
     }
 }

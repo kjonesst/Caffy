@@ -107,10 +107,22 @@ nonisolated struct EraStore {
                 }
             }
 
+            // The songs now, built only where they could have changed, or
+            // where the genres were never counted (eras saved before
+            // `genreCounts` was kept). Counting them here, off the main
+            // actor, means the Library never builds playlists to draw the river.
+            let before = songIDsBefore[era.persistentModelID]
+            var songsNow: [EraSong]?
+            if reusedEra == nil || before != nil || era.genreCounts == nil {
+                let songs = era.songs
+                songsNow = songs
+                era.assign(GenreRiver.EraMix(songs: songs).saved, to: \.genreCounts)
+            }
+
             if let playlist = era.playlist {
                 playlist.assign(built.content.playlistName, to: \.name)
                 // No "before" means its songs couldn't have changed.
-                if let before = songIDsBefore[era.persistentModelID], Set(era.songs.map(\.id)) != before {
+                if let before, let songsNow, Set(songsNow.map(\.id)) != before {
                     playlist.lastUpdated = now
                 }
             } else {

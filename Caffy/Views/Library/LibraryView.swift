@@ -5,6 +5,7 @@ import SwiftUI
 /// with each era's print sitting on top.
 struct LibraryView: View {
     @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
+    @Environment(\.modelContext) private var modelContext
 
     /// Where each print rests, in turn: its position across the river on a
     /// 390-point width, and its tilt in degrees.
@@ -51,13 +52,15 @@ struct LibraryView: View {
 
     private var river: some View {
         let layout = RiverLayout(eraDates: eras.map(\.startDate), now: .now)
-        // Reading each era's songs here means the river redraws, and eases
-        // into its new shape, whenever a sync changes an era's playlist.
+        // Each era's genres were counted when a sync saved its songs, so this
+        // reads one small value per era and builds no playlists. The river
+        // eases into its new shape whenever a sync changes the counts.
         let genreRiver = GenreRiver(
-            eras: eras.map { GenreRiver.EraMix(songs: $0.isLive ? $0.songs : []) },
+            eras: eras.map { GenreRiver.EraMix(saved: ($0.isLive ? $0.genreCounts : nil) ?? []) },
             notches: layout.notches,
             height: layout.height
         )
+        let uncounted = eras.filter { $0.isLive && $0.genreCounts == nil }.map(\.persistentModelID)
 
         return GeometryReader { geometry in
             let scale = geometry.size.width / 390
@@ -77,6 +80,38 @@ struct LibraryView: View {
             }
         }
         .frame(height: layout.height)
+        .task(id: uncounted) {
+            await countGenres(of: uncounted)
+        }
+    }
+
+    /// Counts the genres of eras saved before `genreCounts` was kept, once,
+    /// off the main actor, and saves them. A sync counts them too, but only
+    /// once something in the library changes.
+    private func countGenres(of ids: [PersistentIdentifier]) async {
+        guard !ids.isEmpty else { return }
+        let counts = await Self.genreCounts(of: ids, in: modelContext.container)
+        guard !Task.isCancelled else { return }
+        for era in eras where era.isLive && era.genreCounts == nil {
+            if let found = counts[era.persistentModelID] {
+                era.genreCounts = found
+            }
+        }
+    }
+
+    /// Each era's genre counts, read in a context of its own.
+    @concurrent
+    private nonisolated static func genreCounts(
+        of ids: [PersistentIdentifier],
+        in container: ModelContainer
+    ) async -> [PersistentIdentifier: [GenreCount]] {
+        let context = ModelContext(container)
+        let descriptor = FetchDescriptor<Era>(predicate: #Predicate { ids.contains($0.persistentModelID) })
+        let eras = (try? context.fetch(descriptor)) ?? []
+        return Dictionary(
+            eras.map { ($0.persistentModelID, GenreRiver.EraMix(songs: $0.songs).saved) },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     /// How a print sways on scroll, mirroring the design's Library motion.

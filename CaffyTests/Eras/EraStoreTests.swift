@@ -92,6 +92,29 @@ struct EraStoreTests {
         }
     }
 
+    @Test func savingCountsEachErasGenresForTheRiver() async throws {
+        try await sync(Self.musicShift)
+        let saved = try eras()
+
+        #expect(!saved.isEmpty)
+        for era in saved {
+            #expect(era.genreCounts == GenreRiver.EraMix(songs: era.songs).saved)
+        }
+        #expect(saved.contains { $0.genreCounts?.contains { $0.genre == "Psychedelic" && $0.songs > 0 } == true })
+    }
+
+    @Test func erasSavedWithoutGenreCountsGetThemOnTheNextSync() async throws {
+        try await sync(Self.weekendAway)
+        for era in try eras() { era.genreCounts = nil }
+        try context.save()
+
+        try await sync(Self.weekendAway)
+        for era in try eras() {
+            #expect(era.genreCounts != nil)
+            #expect(era.genreCounts == GenreRiver.EraMix(songs: era.songs).saved)
+        }
+    }
+
     @Test func momentsCopyTheirPhotos() async throws {
         try await sync(Self.weekendAway)
         let source = try #require(Self.weekendAway.moments.first)

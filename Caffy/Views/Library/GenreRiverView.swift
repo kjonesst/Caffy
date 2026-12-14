@@ -48,6 +48,8 @@ private struct FlowingRiver: View {
     /// The river is sampled every this many points down the screen.
     private static let sampleSpacing = 4.0
     private static let changeDuration = 0.8
+    /// The idle flow's frame rate: 30 a second.
+    private static let idleFrameInterval = 1.0 / 30
     /// How much band edges breathe while flowing.
     private static let breathing = 0.035
     /// How far the river can lean while scrolling, in points.
@@ -74,9 +76,26 @@ private struct FlowingRiver: View {
         let window = visibleWindow
         let isChanging = changeStart != nil
 
-        TimelineView(.animation(paused: !isFlowing && !isChanging)) { timeline in
+        // The idle flow is slow enough to look the same at 30 frames a second,
+        // so it runs at that rate. A change easing in runs at the full rate.
+        // Scrolling redraws on every frame anyway, as `place` changes.
+        let schedule = AnimationTimelineSchedule(
+            minimumInterval: isChanging ? nil : Self.idleFrameInterval,
+            paused: !isFlowing && !isChanging
+        )
+
+        TimelineView(schedule) { timeline in
             Canvas { context, size in
                 draw(in: &context, size: size, window: window, date: timeline.date)
+            } symbols: {
+                // Laid out once and reused every frame, rather than set again
+                // as text on each one.
+                ForEach(labelBands, id: \.name) { band in
+                    Text(band.name)
+                        .font(Theme.mono(11, medium: true))
+                        .foregroundStyle(band.ink)
+                        .tag(band.name)
+                }
             }
         }
         .frame(height: max(0, window.upperBound - window.lowerBound))
@@ -112,6 +131,14 @@ private struct FlowingRiver: View {
                 isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             }
         }
+    }
+
+    /// Every band that can have a name on screen: the river's, and any
+    /// leaving it while a change eases in.
+    private var labelBands: [GenreRiver.Band] {
+        let names = Set(river.bands.map(\.name))
+        let leaving = (previous?.bands ?? []).filter { !names.contains($0.name) }
+        return (river.bands + leaving).filter { $0.labelPosition != nil }
     }
 
     /// The stretch of the river to draw, in its own points.
@@ -196,7 +223,8 @@ private struct FlowingRiver: View {
             guard window.contains(y) else { continue }
 
             // Leaving bands fade their names with them.
-            let presence = min(1, shape.widths(at: position)[index] / GenreRiver.minimumLabelWidth)
+            let widths = shape.widths(at: position)
+            let presence = min(1, widths[index] / GenreRiver.minimumLabelWidth)
             guard presence > 0.05 else { continue }
 
             var alive = 1.0
@@ -205,11 +233,9 @@ private struct FlowingRiver: View {
                 alive = min(1, max(0, (1.15 - distance) / 0.5))
             }
 
-            let edge = GenreRiver.edges(widths: shape.widths(at: position), at: position, flow: flow)[index]
+            guard let label = context.resolveSymbol(id: band.name) else { continue }
+            let edge = GenreRiver.edges(widths: widths, at: position, flow: flow)[index]
             let x = (edge.left + edge.right) / 2 * horizontalScale
-            let label = Text(band.name)
-                .font(Theme.mono(11, medium: true))
-                .foregroundStyle(band.ink)
 
             var labelContext = context
             labelContext.opacity = presence * (0.3 + 0.7 * alive)

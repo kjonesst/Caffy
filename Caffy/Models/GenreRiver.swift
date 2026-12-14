@@ -20,6 +20,11 @@ nonisolated struct GenreRiver: Equatable {
             self.genreCounts = genreCounts.filter { $0.value > 0 }
         }
 
+        /// From counts saved on an era (see `Era.genreCounts`).
+        init(saved: [GenreCount]) {
+            self.init(genreCounts: Dictionary(saved.map { ($0.genre, $0.songs) }, uniquingKeysWith: +))
+        }
+
         init(songs: [EraSong]) {
             var counts: [String: Int] = [:]
             for entry in songs {
@@ -28,6 +33,12 @@ nonisolated struct GenreRiver: Equatable {
                 counts[genre, default: 0] += 1
             }
             self.init(genreCounts: counts)
+        }
+
+        /// The counts as an era saves them: sorted by genre, so the same
+        /// counts are always saved the same way.
+        var saved: [GenreCount] {
+            genreCounts.map { GenreCount(genre: $0.key, songs: $0.value) }.sorted { $0.genre < $1.genre }
         }
 
         /// Songs that have a genre.
@@ -310,6 +321,12 @@ nonisolated struct GenreRiver: Equatable {
         }
         return best?.t
     }
+}
+
+/// How many of an era's playlist songs belong to one genre.
+nonisolated struct GenreCount: Codable, Hashable, Sendable {
+    var genre: String
+    var songs: Int
 }
 
 extension GenreRiver {

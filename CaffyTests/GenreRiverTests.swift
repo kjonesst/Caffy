@@ -27,6 +27,12 @@ struct GenreRiverTests {
         #expect(mix.songCount == 3)
     }
 
+    @Test func savedCountsAreSortedAndComeBackTheSame() {
+        let mix = Mix(genreCounts: ["Trance": 2, "Folk": 1, "Chillout": 4])
+        #expect(mix.saved.map(\.genre) == ["Chillout", "Folk", "Trance"])
+        #expect(Mix(saved: mix.saved) == mix)
+    }
+
     @Test func keepsTopFiveAndFoldsTheRestIntoOther() {
         let mix = Mix(genreCounts: ["A": 9, "B": 8, "C": 7, "D": 6, "E": 5, "F": 2, "G": 1])
         let river = Self.river(mix, mix)
