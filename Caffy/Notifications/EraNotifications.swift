@@ -197,6 +197,7 @@ private struct Inputs {
     init(context: ModelContext, planner: NotificationPlanner, everyEra: Bool = false) {
         let all = (try? context.fetch(FetchDescriptor<Era>())) ?? []
         let memoryDays = planner.memoryDays
+        let openCounts = EraVisits.counts()
         var photoDates: [Date] = []
 
         for era in all where era.isLive && !era.isSample {
@@ -217,7 +218,7 @@ private struct Inputs {
                 guard !moment.songsAreLoose, let song = moment.songs?.first else { continue }
                 memories.append(.init(
                     eraID: id, date: moment.date, placeName: moment.place?.name,
-                    songTitle: song.title, artist: song.artist
+                    songTitle: song.title, artist: song.artist, openCount: openCounts[id] ?? 0
                 ))
             }
         }

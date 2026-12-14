@@ -10,8 +10,10 @@ final class EraPresenter {
 
     func present(_ era: Era) {
         self.era = era
-        // So a notification never announces an era the user has seen.
+        // So a notification never announces an era the user has seen, and
+        // Rediscover and "on this day" lean toward the eras opened most.
         EraNotifications.noteOpened(era)
+        EraVisits.noteOpened(era.eraID)
     }
 
     func dismiss() {

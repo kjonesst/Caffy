@@ -19,6 +19,8 @@ struct ContentView: View {
     @State private var eraPublisher: EraPublisher?
     /// The era card open over everything, if any.
     @State private var eraPresenter = EraPresenter()
+    /// Rediscover's requests to scroll Home to an era.
+    @State private var rediscovery = Rediscovery()
     /// Tells coming back to Caffy from closing Control Center and the like.
     @State private var timeAway = TimeAway()
     /// Says which era a tapped notification is about.
@@ -56,6 +58,11 @@ struct ContentView: View {
         .environment(librarySync)
         .environment(eraPublisher)
         .environment(eraPresenter)
+        .environment(rediscovery)
+        // Rediscover from the Library: switch to Home, which then scrolls.
+        .onChange(of: rediscovery.request) { _, request in
+            if request != nil { selectedTab = .home }
+        }
         // `.task` runs async work when the view appears, and cancels it if
         // the view goes away first.
         .task {

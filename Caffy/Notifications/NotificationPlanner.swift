@@ -40,6 +40,8 @@ nonisolated struct NotificationPlanner {
         let placeName: String?
         let songTitle: String
         let artist: String
+        /// How often the user has opened this memory's era (see `EraVisits`).
+        var openCount = 0
     }
 
     enum Kind: String, Codable, Sendable, Comparable {
@@ -244,14 +246,15 @@ nonisolated struct NotificationPlanner {
     // MARK: - On this day
 
     /// The memory for `day`: a photo from the same month and day in an
-    /// earlier year. The most recent year wins, then the earliest photo
-    /// that day.
+    /// earlier year. The era the user opens most wins, then the most recent
+    /// year, then the earliest photo that day.
     private func memory(for day: Date, in memories: [Memory]) -> Memory? {
         let target = MonthDay(day, calendar: calendar)
         let year = calendar.component(.year, from: day)
         return memories
             .filter { MonthDay($0.date, calendar: calendar) == target && calendar.component(.year, from: $0.date) < year }
             .min { a, b in
+                if a.openCount != b.openCount { return a.openCount > b.openCount }
                 let (yearA, yearB) = (calendar.component(.year, from: a.date), calendar.component(.year, from: b.date))
                 return yearA != yearB ? yearA > yearB : a.date < b.date
             }

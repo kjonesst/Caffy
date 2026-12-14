@@ -8,9 +8,15 @@ struct HomeView: View {
     @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
     /// `nil` until Caffy may read photos, and in previews.
     @Environment(LibrarySync.self) private var librarySync: LibrarySync?
+    /// Asks this feed to scroll to a rediscovered era. `nil` in previews.
+    @Environment(Rediscovery.self) private var rediscovery: Rediscovery?
 
     /// Each era card's frame in the scroll content, used by the scroll engine.
     @State private var cardFrames: [Era.ID: CGRect] = [:]
+    /// The end card's frame, so the scroll engine stops on it like a card.
+    @State private var endCardFrame: CGRect?
+    /// Counts Rediscover's arrivals, for the tap as it lands.
+    @State private var rediscoveries = 0
 
     /// Where the feed is scrolled to. Bound to the scroll view so jumps and
     /// spring-backs can be animated from here.
@@ -28,11 +34,14 @@ struct HomeView: View {
     /// How a card springs back to its edge after a pull that didn't beat the
     /// tension: smooth, no bounce.
     private static let settleAnimation = Animation.smooth(duration: 0.35)
+    /// How Rediscover glides to its era: longer, since it can cross many cards.
+    private static let rediscoverAnimation = Animation.smooth(duration: 0.8)
 
     /// The scroll engine, built from the latest card frames.
     private var scrollEngine: EraScrollBehavior {
         EraScrollBehavior(
-            cardFrames: eras.compactMap { cardFrames[$0.id] }.sorted { $0.minY < $1.minY },
+            cardFrames: (eras.compactMap { cardFrames[$0.id] } + (endCardFrame.map { [$0] } ?? []))
+                .sorted { $0.minY < $1.minY },
             handoff: snapHandoff
         )
     }
@@ -70,6 +79,17 @@ struct HomeView: View {
                         } action: { frame in
                             cardFrames[era.id] = frame
                         }
+                }
+
+                if !eras.isEmpty {
+                    EraEndCard(canRediscover: Rediscovery.canRediscover(among: eras)) {
+                        rediscovery?.rediscover(among: eras)
+                    }
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        proxy.frame(in: .named(Self.contentSpace))
+                    } action: { frame in
+                        endCardFrame = frame
+                    }
                 }
             }
             .foregroundStyle(Theme.ink)
@@ -115,6 +135,10 @@ struct HomeView: View {
                 }
             }
         }
+        .onChange(of: rediscovery?.request) { _, request in
+            if let request { scroll(to: request) }
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: rediscoveries)
         .scrollIndicators(.hidden)
         .background(Theme.cream)
         .overlay {
@@ -125,6 +149,20 @@ struct HomeView: View {
                     description: Text("Caffy will add eras from your photos and listening.")
                 )
             }
+        }
+    }
+
+    /// Glides to the era Rediscover picked, its top at the top of the screen.
+    private func scroll(to request: Rediscovery.Request) {
+        defer { rediscovery?.finished(request) }
+        guard let era = eras.first(where: { $0.eraID == request.eraID }),
+              let frame = cardFrames[era.id]
+        else { return }
+        withAnimation(Self.rediscoverAnimation) {
+            position.scrollTo(y: frame.minY)
+            tension.endDrag()
+        } completion: {
+            rediscoveries += 1
         }
     }
 

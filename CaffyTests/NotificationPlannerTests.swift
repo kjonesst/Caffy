@@ -210,6 +210,15 @@ struct NotificationPlannerTests {
         #expect(planned.title == "A year ago today")
     }
 
+    @Test func onThisDayPrefersTheEraOpenedMost() throws {
+        var favourite = Self.memory(Self.date(2024, 6, 12), era: "favourite")
+        favourite.openCount = 3
+
+        let planned = try #require(plan(memories: [Self.memory(Self.date(2026, 6, 12), era: "recent"), favourite]).first)
+
+        #expect(planned.eraID == "favourite")
+    }
+
     @Test func onThisDayCountsTheYears() throws {
         let planned = try #require(plan(memories: [Self.memory(Self.date(2024, 6, 12), place: nil)]).first)
 

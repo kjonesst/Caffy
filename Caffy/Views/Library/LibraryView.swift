@@ -6,6 +6,8 @@ import SwiftUI
 struct LibraryView: View {
     @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
     @Environment(\.modelContext) private var modelContext
+    /// Rediscover from the river's end switches to Home. `nil` in previews.
+    @Environment(Rediscovery.self) private var rediscovery: Rediscovery?
 
     /// Where each print rests, in turn: its position across the river on a
     /// 390-point width, and its tilt in degrees.
@@ -31,6 +33,11 @@ struct LibraryView: View {
 
                 if !eras.isEmpty {
                     river
+
+                    EraEndCard(canRediscover: Rediscovery.canRediscover(among: eras)) {
+                        rediscovery?.rediscover(among: eras)
+                    }
+                    .padding(.horizontal, 18)
                 }
             }
             .padding(.bottom, 120)
