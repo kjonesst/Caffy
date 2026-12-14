@@ -11,6 +11,9 @@ struct EraCardOverlay: View {
     @Environment(EraPresenter.self) private var presenter
     /// The overlay's height, from below the status bar to the screen's bottom.
     @State private var available: CGFloat = 800
+    /// The card has been thrown off the screen, so it leaves without
+    /// sliding down, and the dim fades as it flies.
+    @State private var isThrowing = false
 
     /// The gap between the card and the screen's sides and bottom, so it
     /// floats like an iOS 26 sheet.
@@ -28,6 +31,8 @@ struct EraCardOverlay: View {
         ZStack(alignment: .bottom) {
             if presenter.era != nil {
                 Color.black.opacity(0.3)
+                    .opacity(isThrowing ? 0 : 1)
+                    .animation(.easeOut(duration: 0.3), value: isThrowing)
                     .ignoresSafeArea()
                     .onTapGesture { presenter.dismiss() }
                     .accessibilityHidden(true)
@@ -35,14 +40,17 @@ struct EraCardOverlay: View {
             }
 
             if let era = presenter.era {
-                EraSheet(era: era, maxHeight: maxCardHeight, onClose: presenter.dismiss)
+                EraSheet(era: era, maxHeight: maxCardHeight, onClose: presenter.dismiss, onThrow: { isThrowing = true })
                     // A new era gets a fresh card, with its own scroll and pin state.
                     .id(era.persistentModelID)
                     .padding(.horizontal, Self.edgeGap)
                     .padding(.bottom, Self.edgeGap)
                     .accessibilityAddTraits(.isModal)
                     .accessibilityAction(.escape) { presenter.dismiss() }
-                    .transition(.move(edge: .bottom))
+                    // Set as the throw starts, so the card has redrawn with
+                    // it before it's removed: a slide down would sweep the
+                    // thrown card back across the screen.
+                    .transition(isThrowing ? AnyTransition.opacity : .move(edge: .bottom))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -51,5 +59,9 @@ struct EraCardOverlay: View {
             available = height
         }
         .animation(.spring(duration: 0.4, bounce: 0.15), value: presenter.era?.persistentModelID)
+        .onChange(of: presenter.era == nil) { _, closed in
+            // The thrown card is on its way out; the next one slides up as usual.
+            if closed { isThrowing = false }
+        }
     }
 }

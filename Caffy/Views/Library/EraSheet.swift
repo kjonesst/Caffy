@@ -11,6 +11,9 @@ struct EraSheet: View {
     /// The tallest the card may be. Short eras get a shorter card.
     var maxHeight: CGFloat = 620
     var onClose: () -> Void = {}
+    /// Called as the card is thrown away, before `onClose`, so the presenter
+    /// can drop its slide-down exit: the card is already off the screen.
+    var onThrow: () -> Void = {}
 
     /// `nil` in previews, which then show no listen button.
     @Environment(EraPublisher.self) private var publisher: EraPublisher?
@@ -24,6 +27,10 @@ struct EraSheet: View {
     /// `body` (only `SheetDragOffset` reads it), so a drag moves the card
     /// without rebuilding its songs on every frame.
     @State private var cardDrag = SheetDrag()
+    /// The list is pulled far enough past its bottom that letting go throws
+    /// the card away. Only flips at the threshold, for the haptic.
+    @State private var throwArmed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let cornerRadius: CGFloat = 40
     /// Half the compact pill's height: how far it rises above the card.
@@ -33,6 +40,18 @@ struct EraSheet: View {
     /// A drag on the top strip past this (or flung past `flingToClose`) closes it.
     private static let dragToClose: CGFloat = 120
     private static let flingToClose: CGFloat = 250
+    /// A pull past this many points at the bottom of the list throws the
+    /// card away. Less than `pullToClose`: the list's rubber band is stiff.
+    private static let pullToThrow: CGFloat = 70
+    /// How far a thrown card is tossed up, and how far it turns and shrinks,
+    /// before it lands on the page.
+    private static let tossHeight: CGFloat = 140
+    private static let throwTilt: Double = 12
+    private static let throwScale: CGFloat = 0.8
+    /// How long a landed card sits before it fades, and how long the fade
+    /// takes: it's gone as the dust clears (`DustPuff.duration`).
+    private static let landedPause = 0.3
+    private static var landedFade: Double { DustPuff.duration - landedPause }
 
     private var hasPublisher: Bool { publisher != nil }
     /// Only a list that scrolls can bring its bar up to the top.
@@ -60,9 +79,23 @@ struct EraSheet: View {
         } action: { _, pulled in
             overscroll = pulled
         }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            Self.bottomOverscroll(
+                offsetY: geometry.contentOffset.y,
+                contentHeight: geometry.contentSize.height,
+                containerHeight: geometry.containerSize.height,
+                insetTop: geometry.contentInsets.top,
+                insetBottom: geometry.contentInsets.bottom
+            )
+        } action: { _, pulled in
+            pullPastBottom(pulled)
+        }
         .onScrollPhaseChange { old, new in
-            if old == .interacting, new != .interacting, overscroll > Self.pullToClose {
+            guard old == .interacting, new != .interacting else { return }
+            if overscroll > Self.pullToClose {
                 onClose()
+            } else if cardDrag.bottomPull > Self.pullToThrow {
+                throwAway()
             }
         }
         .background(era.palette.paper)
@@ -84,6 +117,7 @@ struct EraSheet: View {
         }
         .modifier(SheetDragOffset(drag: cardDrag))
         .sensoryFeedback(.impact(weight: .light), trigger: isPinned)
+        .sensoryFeedback(.impact(weight: .medium), trigger: throwArmed) { _, armed in armed }
         .onChange(of: canPin) { _, canPin in
             if !canPin { isPinned = false }
         }
@@ -132,6 +166,65 @@ struct EraSheet: View {
         .foregroundStyle(era.palette.ink)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
             contentHeight = height
+        }
+    }
+
+    /// How far the list is pushed up past its bottom, in points: 0 while
+    /// it's anywhere within its content. A list shorter than the card
+    /// counts from its top, since its top is also its bottom.
+    static func bottomOverscroll(
+        offsetY: CGFloat,
+        contentHeight: CGFloat,
+        containerHeight: CGFloat,
+        insetTop: CGFloat,
+        insetBottom: CGFloat
+    ) -> CGFloat {
+        let bottomOffset = max(-insetTop, contentHeight + insetBottom - containerHeight)
+        return max(0, offsetY - bottomOffset)
+    }
+
+    /// Tracks the pull past the list's bottom, and arms the throw once it's
+    /// far enough.
+    ///
+    /// The card stays put while pulled: moving, turning or scaling it shifts
+    /// how much of it overlaps the home indicator, which changes the list's
+    /// bottom inset mid-drag and makes the scroll view fight the finger.
+    private func pullPastBottom(_ pulled: CGFloat) {
+        guard !cardDrag.isThrown else { return }
+        cardDrag.bottomPull = pulled
+        let armed = pulled > Self.pullToThrow
+        if armed != throwArmed { throwArmed = armed }
+    }
+
+    /// Tosses the card up the way the finger was going and lands it on the
+    /// page in a puff of dust. It sits while the dust clears, fades, and
+    /// closes. With Reduce Motion it just fades away in place.
+    private func throwAway() {
+        guard !cardDrag.isThrown else { return }
+        cardDrag.isThrown = true
+        onThrow()
+        if reduceMotion {
+            withAnimation(.easeOut(duration: 0.25)) {
+                cardDrag.opacity = 0
+                cardDrag.scale = 0.95
+            } completion: {
+                onClose()
+            }
+            return
+        }
+        // Bouncy, so it overshoots and settles like it has landed.
+        withAnimation(.spring(duration: 0.5, bounce: 0.3)) {
+            cardDrag.offset = -Self.tossHeight
+            // Either way, so it doesn't feel canned.
+            cardDrag.tilt = Self.throwTilt * (Bool.random() ? 1 : -1)
+            cardDrag.scale = Self.throwScale
+        } completion: {
+            cardDrag.dustStart = .now
+            withAnimation(.easeOut(duration: Self.landedFade).delay(Self.landedPause)) {
+                cardDrag.opacity = 0
+            } completion: {
+                onClose()
+            }
         }
     }
 
@@ -195,19 +288,42 @@ struct EraSheet: View {
     }
 }
 
-/// How far an `EraSheet` is dragged down by its top strip.
+/// Where an `EraSheet` has been moved to: dragged down by its top strip, or
+/// thrown away and landed.
 @Observable
 private final class SheetDrag {
     var offset: CGFloat = 0
+    /// Degrees, clockwise.
+    var tilt: Double = 0
+    var scale: CGFloat = 1
+    var opacity: Double = 1
+    /// The card has been thrown away, and is landing or fading.
+    var isThrown = false
+    /// When the thrown card landed, which starts its puff of dust.
+    var dustStart: Date?
+
+    /// How far the list is pulled past its bottom. Only read in callbacks.
+    @ObservationIgnored var bottomPull: CGFloat = 0
 }
 
-/// Moves the card by the drag. Only this reads `SheetDrag.offset`, so each
-/// frame of a drag updates this modifier, not the card's contents.
+/// Moves the card by the drag. Only this reads `SheetDrag`, so each frame of
+/// a drag or pull updates this modifier, not the card's contents.
 private struct SheetDragOffset: ViewModifier {
     let drag: SheetDrag
 
     func body(content: Content) -> some View {
-        content.offset(y: drag.offset)
+        content
+            // Before the dust, so the card can fade while its dust lingers.
+            .opacity(drag.opacity)
+            // Behind the card, so the puffs spill out from under its edges.
+            // Turns and scales with it.
+            .background {
+                DustPuff(start: drag.dustStart)
+            }
+            .scaleEffect(drag.scale)
+            .rotationEffect(.degrees(drag.tilt))
+            .offset(y: drag.offset)
+            .allowsHitTesting(!drag.isThrown)
     }
 }
 
