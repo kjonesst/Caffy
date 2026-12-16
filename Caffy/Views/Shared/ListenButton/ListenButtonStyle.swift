@@ -68,5 +68,5 @@ struct ListenButtonLook {
 extension EraPalette {
     /// The tape colour without its see-through tape opacity, for strokes and
     /// fills that need to read on a solid button.
-    var solidTape: Color { Color(hex: EraPalette.current(tapeHex)) }
+    var solidTape: Color { Color(hex: tapeHex) }
 }

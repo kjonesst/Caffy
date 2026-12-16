@@ -99,7 +99,9 @@ struct ListenStateButton: View {
                 }
                 .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        // Not `.plain`: it dims a disabled button, and the working states
+        // (loading, "Playlist ready") must stay readable on their fill.
+        .buttonStyle(UndimmedButtonStyle())
         .disabled(display.isWorking)
         .overlay {
             SplashLines(color: look.accent, trigger: effects.press)
@@ -194,7 +196,7 @@ struct ListenStateButton: View {
             SlideText(title: display.title)
                 .font(look.font(isProblem: display.isProblem))
                 .tracking(look.kind == .pill ? -0.2 : 0)
-                .lineLimit(look.kind == .plain ? 2 : 1)
+                .lineLimit(look.kind == .compact ? 1 : 2)
                 .minimumScaleFactor(0.75)
                 .multilineTextAlignment(look.kind == .plain ? .center : .leading)
         }
@@ -246,5 +248,50 @@ struct ListenStateButton: View {
         case .checking, .loading: true
         default: false
         }
+    }
+}
+
+/// Every listen button look in its resting states, on a light era and a dark
+/// one. For previews: sample eras never show a listen button.
+struct ListenButtonGallery: View {
+    var palettes: [EraPalette] = [.marigold, .oxblood]
+
+    private static let displays: [ListenDisplay] = [
+        .ready, .visit, .update(count: 3), .finished,
+        .problem(String(localized: "Turn on Sync Library to listen")),
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(palettes, id: \.self) { palette in
+                VStack(spacing: 16) {
+                    ForEach(Array(Self.displays.enumerated()), id: \.offset) { _, display in
+                        ListenPill(palette: palette, display: display) {}
+                    }
+                    PlainListenButton(palette: palette) {}
+                    CompactListenPill(palette: palette) {}
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity)
+                .background(palette.paper)
+            }
+        }
+    }
+}
+
+#Preview("Listen buttons") {
+    ScrollView { ListenButtonGallery() }
+}
+
+#Preview("Listen buttons, xxxLarge") {
+    ScrollView { ListenButtonGallery() }
+        .dynamicTypeSize(.xxxLarge)
+}
+
+/// Draws the label as it is: no dimming when disabled or pressed. The listen
+/// button shows its own press (splash, arrow) and its own busy states.
+private struct UndimmedButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }

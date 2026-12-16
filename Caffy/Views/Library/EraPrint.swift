@@ -48,6 +48,7 @@ struct EraPrint: View {
                         .font(Theme.text(17, weight: .bold))
                         .tracking(-0.34)
                         .lineLimit(2)
+                        .minimumScaleFactor(0.8)
                         .multilineTextAlignment(.leading)
                         .foregroundStyle(Theme.ink)
                     Text(era.whenLabel)

@@ -45,6 +45,22 @@ struct DesignContrastTests {
         }
     }
 
+    /// A mid blue like a dusk sky: darker shades take white text, and the
+    /// paper deepens just enough for it to pass AA.
+    @Test func darkerShadesTakeWhiteText() {
+        let blue = RGBColor(hex: 0x458AD3)
+        let palette = PaletteBuilder.finish(paper: blue.oklab)
+        #expect(palette.inkHex == EraPalette.lightInkHex)
+        #expect(palette.tapeHex == EraPalette.amberTape.hex)
+        #expect(RGBColor(hex: palette.paperHex).contrastRatio(with: RGBColor(hex: palette.inkHex)) >= 4.5)
+
+        // An era saved before this rule, with black text, shows the same.
+        let saved = EraPalette(paperHex: 0x458AD3, inkHex: EraPalette.darkInkHex, tapeHex: EraPalette.creamTape.hex, tapeOpacity: 0.78)
+        #expect(saved.current == palette)
+        // Light paper keeps its dark ink.
+        #expect(EraPalette.marigold.current == .marigold)
+    }
+
     @Test func oldErasShowTheNewInks() {
         let old = EraPalette(paperHex: 0xE9B44C, inkHex: 0x2E1C12, tapeHex: 0xFFF7EA, tapeOpacity: 0.78)
         #expect(EraPalette.current(old.inkHex) == EraPalette.darkInkHex)

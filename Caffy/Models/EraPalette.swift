@@ -43,10 +43,16 @@ nonisolated struct EraPalette: Codable, Hashable, Sendable {
     /// `hex`, or its current colour if it is a pre-redesign ink or tape.
     static func current(_ hex: UInt32) -> UInt32 { legacyHexes[hex] ?? hex }
 
-    /// This palette as it shows today, with any pre-redesign ink or tape
-    /// swapped for the current one.
+    /// This palette as it shows today: any pre-redesign ink or tape swapped
+    /// for the current one, and darker paper saved with dark ink (before
+    /// darker shades took white text) finished again by today's rule.
     var current: EraPalette {
-        EraPalette(paperHex: paperHex, inkHex: Self.current(inkHex), tapeHex: Self.current(tapeHex), tapeOpacity: tapeOpacity)
+        let mapped = EraPalette(paperHex: paperHex, inkHex: Self.current(inkHex), tapeHex: Self.current(tapeHex), tapeOpacity: tapeOpacity)
+        let paper = RGBColor(hex: paperHex).oklab
+        guard mapped.inkHex == Self.darkInkHex,
+              paper.lightness < EraBuildConfig.standard.lightInkBelowLightness
+        else { return mapped }
+        return PaletteBuilder.finish(paper: paper)
     }
 
     static let rust = EraPalette(paperHex: 0xA8492A, inkHex: lightInkHex, tapeHex: amberTape.hex, tapeOpacity: amberTape.opacity)

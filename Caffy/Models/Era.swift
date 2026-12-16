@@ -60,9 +60,10 @@ nonisolated final class Era {
     /// they may be empty; otherwise it fails to open. Use `palette`.
     private var colors: EraPalette?
 
-    /// The card's colours. Eras saved before palettes became colours show rust.
+    /// The card's colours, as they show today (see `EraPalette.current`).
+    /// Eras saved before palettes became colours show rust.
     var palette: EraPalette {
-        get { colors ?? .rust }
+        get { colors?.current ?? .rust }
         set { colors = newValue }
     }
 

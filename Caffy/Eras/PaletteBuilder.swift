@@ -11,8 +11,9 @@ import Foundation
 ///    wins over the beige of a wall.
 /// 3. The winner is pulled into the "printed paper" range
 ///    (`paperLightness`, `paperChroma`), keeping its hue.
-/// 4. Ink is cream or dark brown, whichever reads better. If neither reaches
-///    `minInkContrast`, the paper is darkened or lightened until one does.
+/// 4. Ink is card white on darker paper (below `lightInkBelowLightness`),
+///    otherwise card white or vinyl black, whichever reads better. The paper
+///    is then darkened or lightened until the ink reaches `minInkContrast`.
 /// 5. A palette too close to the previous era's (`minNeighbourDeltaE`) is
 ///    skipped for the next candidate. With no usable colour at all (black
 ///    and white photos), one of the designed presets is picked by era id.
@@ -118,10 +119,11 @@ nonisolated enum PaletteBuilder {
         func rounded(_ color: OKLab) -> RGBColor { RGBColor(hex: color.displayable.hex) }
         var current = paper
         var shown = rounded(current)
-        let useLightInk = shown.contrastRatio(with: lightInk) >= shown.contrastRatio(with: darkInk)
+        let useLightInk = shown.oklab.lightness < config.lightInkBelowLightness
+            || shown.contrastRatio(with: lightInk) >= shown.contrastRatio(with: darkInk)
         let ink = useLightInk ? lightInk : darkInk
 
-        // Step towards darker paper for cream ink, lighter for brown, in
+        // Step towards darker paper for light ink, lighter for dark, in
         // small fixed steps so the result is always the same.
         var steps = 0
         while shown.contrastRatio(with: ink) < config.minInkContrast, steps < 100 {
