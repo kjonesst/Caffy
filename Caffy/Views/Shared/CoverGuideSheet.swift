@@ -36,9 +36,10 @@ struct CoverGuideSheet: View {
         )
         .frame(width: Self.photoSize.width, height: Self.photoSize.height)
         .padding(6)
-        .background(.white)
+        .background(Theme.card)
+        .overlay { Rectangle().strokeBorder(Theme.line, lineWidth: Theme.Stroke.thin) }
+        .stickerShadow()
         .rotationEffect(.degrees(-2))
-        .shadow(color: .black.opacity(0.18), radius: 10, y: 6)
         .contentShape(.rect)
     }
 
@@ -49,12 +50,11 @@ struct CoverGuideSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Your playlist is in Apple Music")
-                    .font(Theme.display(28, weight: .heavy, relativeTo: .title))
-                    .tracking(-0.6)
+                    .font(Theme.text(24, weight: .bold, relativeTo: .title))
                     .accessibilityAddTraits(.isHeader)
 
                 Text("Give it this era's photo as its cover.")
-                    .font(Theme.display(17))
+                    .font(Theme.text(17))
 
                 // The photo, with the steps acted out on a small phone beside it.
                 HStack(alignment: .top, spacing: 12) {
@@ -68,7 +68,7 @@ struct CoverGuideSheet: View {
                 if isInAlbum {
                     Label {
                         Text("Caffy keeps every era's cover photo in the \(PhotoKitCoverAlbum.title) album in Photos.")
-                            .font(Theme.mono(12))
+                            .font(Theme.caption)
                             .fixedSize(horizontal: false, vertical: true)
                     } icon: {
                         Image(systemName: "photo.stack")
@@ -80,15 +80,14 @@ struct CoverGuideSheet: View {
                     openURL(playlistURL)
                 } label: {
                     Text("Open in Apple Music")
-                        .font(Theme.display(18, weight: .heavy))
-                        .foregroundStyle(palette.paper)
+                        .font(Theme.text(18, weight: .bold))
+                        .foregroundStyle(Theme.onRecordRed)
                         .frame(maxWidth: .infinity, minHeight: 56)
-                        .background(palette.ink, in: .capsule)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.sticker(.primary))
 
                 Button("Not now") { dismiss() }
-                    .font(Theme.mono(13, medium: true))
+                    .font(Theme.label)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .buttonStyle(.plain)
 
@@ -96,7 +95,7 @@ struct CoverGuideSheet: View {
                     get: { !showsCoverGuide },
                     set: { showsCoverGuide = !$0 }
                 ))
-                .font(Theme.mono(12))
+                .font(Theme.caption)
                 .tint(palette.ink)
             }
             .padding(.horizontal, 22)
@@ -131,13 +130,13 @@ struct CoverGuideSheet: View {
 
             if let highlight {
                 Text(caption(for: highlight))
-                    .font(Theme.handwritten(22))
+                    .font(Theme.eraDate(22))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if isInAlbum {
                 Text("Tap the photo to see the \(PhotoKitCoverAlbum.title) album")
-                    .font(Theme.mono(11))
+                    .font(Theme.caption)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .opacity(0.8)

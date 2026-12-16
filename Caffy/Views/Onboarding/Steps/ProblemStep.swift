@@ -27,8 +27,8 @@ private enum SeparateAppsStyle {
     static let gapWidth = 40.0
     static let thumbCorner = 6.0
     static let coverSize = 26.0
-    static let labelFont = Font.custom("Bricolage Grotesque", fixedSize: 14).weight(.semibold)
-    static let captionFont = Font.custom("DMMono-Medium", fixedSize: 10)
+    static let labelFont = Font.custom(Theme.Weight.semibold.rawValue, fixedSize: 14)
+    static let captionFont = Font.custom(Theme.Weight.medium.rawValue, fixedSize: 11)
     /// Seeds chosen so the four placeholder tones differ.
     static let photoSeeds = ["Alfama", "Sintra", "Harbour", "Sunset"]
     static let songSeeds = ["Song A", "Song B", "Song C"]
@@ -98,7 +98,7 @@ private struct SeparateAppsVisual: View {
             Image(systemName: symbol)
         }
         .font(SeparateAppsStyle.captionFont)
-        .foregroundStyle(Theme.softInk)
+        .foregroundStyle(Theme.inkSoft)
         .lineLimit(1)
     }
 }
@@ -122,13 +122,7 @@ private struct AppCard<Content: View>: View {
         }
         .padding(SeparateAppsStyle.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.cream, in: .rect(cornerRadius: SeparateAppsStyle.cardCorner))
-        .overlay {
-            RoundedRectangle(cornerRadius: SeparateAppsStyle.cardCorner)
-                .strokeBorder(Theme.hairline, lineWidth: 1)
-        }
-        .compositingGroup()
-        .shadow(color: Theme.shadow.opacity(0.22), radius: 10, y: 8)
+        .sticker(Theme.card, radius: SeparateAppsStyle.cardCorner)
     }
 }
 

@@ -56,7 +56,8 @@ struct SavedDatabaseTests {
         let era = try #require(try context.fetch(FetchDescriptor<Era>()).first)
         #expect(era.title == "Three days in Melbourne")
         #expect(era.isFrozen)
-        #expect(era.palette == .olive)
+        // Older saves keep the pre-redesign inks; they show as today's olive.
+        #expect(era.palette.current == .olive)
         #expect(era.addedSongs?.map(\.song.id) == ["2"])
         #expect(era.playlist?.name == "Three days in Melbourne")
         #expect(era.moments.first?.songs?.map(\.id) == ["1"])

@@ -146,27 +146,10 @@ struct ListenStateButton: View {
             ListenProgressFill(phase: display.phase, color: look.progressFill)
         }
         .clipShape(shape)
-        .overlay {
-            // The pill keeps its printed look: a thin highlight on top.
-            if look.kind == .pill {
-                shape.stroke(.white.opacity(0.35), lineWidth: 1).mask(alignment: .top) {
-                    Rectangle().frame(height: 2)
-                }
-            }
-        }
-        .shadow(color: Color(hex: 0x281206).opacity(shadowOpacity), radius: shadowRadius, y: shadowRadius * 0.8)
-    }
-
-    private var shadowOpacity: Double {
-        switch look.kind {
-        case .pill: 0.34
-        case .compact: 0.28
-        case .plain: 0
-        }
-    }
-
-    private var shadowRadius: CGFloat {
-        look.kind == .pill ? 11 : 8
+        // A sticker, like the icon: a marker outline and a hard shadow.
+        .overlay { shape.stroke(Theme.line, lineWidth: look.stroke) }
+        .compositingGroup()
+        .stickerShadow(offset: look.kind == .compact ? 2 : Theme.stickerOffset)
     }
 
     @ViewBuilder

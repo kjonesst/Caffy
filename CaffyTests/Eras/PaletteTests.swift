@@ -71,8 +71,8 @@ struct PaletteTests {
 
     @Test func presetsKeepTheirDesignedColours() {
         #expect(EraPalette.presets.map(\.paperHex) == [0xA8492A, 0x5A5B2E, 0xE9B44C, 0x5B2E2A])
-        #expect(EraPalette.marigold.inkHex == 0x2E1C12)
-        #expect(EraPalette.marigold.tapeHex == 0xFFF7EA)
+        #expect(EraPalette.marigold.inkHex == 0x1C1C1C)
+        #expect(EraPalette.marigold.tapeHex == 0xFBF7EE)
     }
 
     @Test func presetsAreReadable() {

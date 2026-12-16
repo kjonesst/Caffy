@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The round glass button in the top corner of every screen. Opens the
+/// The round sticker button in the top corner of every screen. Opens the
 /// profile (`ProfileSheet`), which in DEBUG builds also holds the
 /// developer tools.
 struct ProfileButton: View {
@@ -12,8 +12,8 @@ struct ProfileButton: View {
         } label: {
             avatar
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular, in: .circle)
+        .buttonStyle(.sticker(fill: Theme.sleeveTeal))
+        .padding(6)
         .accessibilityLabel("Profile")
         .sheet(isPresented: $showsProfile) {
             ProfileSheet()
@@ -21,15 +21,10 @@ struct ProfileButton: View {
     }
 
     private var avatar: some View {
-        PhotoPlaceholder(seed: "Profile", showsIcon: false)
-            .overlay {
-                Image(systemName: "person.fill")
-                    .font(.title3)
-                    .foregroundStyle(Theme.cream)
-            }
-            .clipShape(.circle)
+        Image(systemName: "person.fill")
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(Theme.ink)
             .frame(width: 44, height: 44)
-            .padding(6)
             .contentShape(.circle)
     }
 }

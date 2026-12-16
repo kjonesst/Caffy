@@ -117,12 +117,17 @@ struct EraCollage: View {
         )
             .frame(width: size.width, height: size.height)
             .clipShape(.rect(cornerRadius: 10))
+            // A polaroid frame inside the marker outline.
             .overlay {
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(Theme.cream, lineWidth: 6)
+                    .strokeBorder(Theme.card, lineWidth: 6)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Theme.line, lineWidth: Theme.Stroke.thin)
             }
             .compositingGroup()
-            .shadow(color: Theme.shadow.opacity(0.3), radius: 8, y: 6)
+            .stickerShadow()
             .overlay(alignment: .topLeading) {
                 if let tape = slot.tape {
                     tapeColor

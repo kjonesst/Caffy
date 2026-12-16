@@ -107,7 +107,7 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
     @ViewBuilder private var titleText: some View {
         let text = Text(title)
             .font(titleFont)
-            .tracking(prominence == .hero ? -2 : -0.8)
+            .tracking(prominence == .hero ? CaffySteamRenderer.titleTracking : -0.3)
             .foregroundStyle(palette.title)
         if prominence == .hero {
             text
@@ -137,14 +137,16 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
 
     private var titleFont: Font {
         prominence == .hero
-            ? Theme.display(OnboardingStyle.heroTitleSize, weight: .heavy, relativeTo: .largeTitle)
-            : Theme.display(OnboardingStyle.titleSize, weight: .heavy, relativeTo: .largeTitle)
+            // The hero is the wordmark, in Fascinate like the launch title. Other
+            // titles are sentences, so they use Shantell Sans Bold.
+            ? Theme.display(OnboardingStyle.heroTitleSize, relativeTo: .largeTitle)
+            : Theme.text(OnboardingStyle.titleSize, weight: .bold, relativeTo: .largeTitle)
     }
 
     private var messageFont: Font {
         prominence == .hero
-            ? Theme.display(OnboardingStyle.heroMessageSize, weight: .medium, relativeTo: .title2)
-            : Theme.display(OnboardingStyle.messageSize, relativeTo: .body)
+            ? Theme.text(OnboardingStyle.heroMessageSize, weight: .medium, relativeTo: .title2)
+            : Theme.text(OnboardingStyle.messageSize, relativeTo: .body)
     }
 
     /// On the Welcome hero, the buttons glow in as the message finishes rolling in.
@@ -218,8 +220,8 @@ private struct RevealModifier: ViewModifier {
 
 // MARK: - Buttons
 
-/// The main call to action: ink on paper by day, paper on espresso by night,
-/// in the shape of the Listen pill on Home.
+/// The main call to action: a record-red sticker pill with ink text, like the
+/// Listen pill on Home.
 struct OnboardingPrimaryButton: View {
     let action: OnboardingAction
 
@@ -231,7 +233,7 @@ struct OnboardingPrimaryButton: View {
         Button(action: action.action) {
             HStack {
                 Text(action.title)
-                    .font(Theme.display(OnboardingStyle.buttonTextSize, weight: .heavy, relativeTo: .title3))
+                    .font(Theme.text(OnboardingStyle.buttonTextSize, weight: .bold, relativeTo: .title3))
                     .tracking(-0.2)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
@@ -245,14 +247,9 @@ struct OnboardingPrimaryButton: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 12)
             .frame(minHeight: OnboardingStyle.buttonMinHeight)
-            .background {
-                Capsule()
-                    .fill(palette.buttonFill.shadow(.inner(color: .white.opacity(0.3), radius: 0, y: 1)))
-                    .shadow(color: palette.buttonShadow, radius: 11, y: 10)
-            }
             .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.sticker(fill: palette.buttonFill, line: palette.line, shadow: palette.buttonShadow))
         .accessibilityHint(action.hint.map { Text($0) } ?? Text(verbatim: ""))
     }
 }
@@ -272,7 +269,7 @@ struct OnboardingSecondaryButton: View {
                     Image(systemName: systemImage)
                 }
             }
-            .font(Theme.display(17, weight: .semibold, relativeTo: .body))
+            .font(Theme.text(17, weight: .semibold, relativeTo: .body))
             .foregroundStyle(OnboardingStyle.palette(for: colorScheme).title)
             .frame(maxWidth: .infinity, minHeight: OnboardingStyle.secondaryButtonMinHeight)
             .contentShape(.rect)
@@ -304,10 +301,10 @@ struct OnboardingPoint: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(content.title)
-                    .font(Theme.display(OnboardingStyle.pointTitleSize, weight: .semibold, relativeTo: .headline))
+                    .font(Theme.text(OnboardingStyle.pointTitleSize, weight: .semibold, relativeTo: .headline))
                     .foregroundStyle(palette.title)
                 Text(content.detail)
-                    .font(Theme.display(OnboardingStyle.pointDetailSize, relativeTo: .subheadline))
+                    .font(Theme.text(OnboardingStyle.pointDetailSize, relativeTo: .subheadline))
                     .foregroundStyle(palette.body)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -369,17 +366,17 @@ struct OnboardingStatusCard: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(status.title)
-                    .font(Theme.display(OnboardingStyle.pointTitleSize, weight: .semibold, relativeTo: .headline))
+                    .font(Theme.text(OnboardingStyle.pointTitleSize, weight: .semibold, relativeTo: .headline))
                     .foregroundStyle(palette.title)
                 Text(status.detail)
-                    .font(Theme.display(OnboardingStyle.pointDetailSize, relativeTo: .subheadline))
+                    .font(Theme.text(OnboardingStyle.pointDetailSize, relativeTo: .subheadline))
                     .foregroundStyle(palette.body)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(OnboardingStyle.statusCardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.card, in: .rect(cornerRadius: OnboardingStyle.statusCardCorner))
+        .sticker(palette.card, radius: OnboardingStyle.statusCardCorner, line: palette.line, shadow: palette.buttonShadow)
         .accessibilityElement(children: .combine)
     }
 }
@@ -417,13 +414,13 @@ struct OnboardingSymbolVisual: View {
     }
 }
 
-/// Paper by day, espresso by night, with the same fine grain.
+/// Paper by day, vinyl black by night, with the same fine grain.
 struct OnboardingBackground: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if colorScheme == .dark {
-            Theme.espresso
+            Theme.Night.paper
                 .overlay {
                     Image("PaperGrain")
                         .resizable(resizingMode: .tile)

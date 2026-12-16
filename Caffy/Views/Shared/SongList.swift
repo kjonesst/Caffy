@@ -81,9 +81,9 @@ struct SongList: View {
             ForEach(visible) { section in
                 if let title = section.title {
                     Text(title)
-                        .font(Theme.mono(11, medium: true))
-                        .tracking(0.6)
-                        .foregroundStyle(Theme.softInk)
+                        .font(Theme.label)
+                        .tracking(Theme.labelTracking)
+                        .foregroundStyle(Theme.inkSoft)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 10)
                         .padding(.bottom, 2)
@@ -98,7 +98,7 @@ struct SongList: View {
                 Button(action: showAll) {
                     HStack {
                         Text("See all \(songCount) songs")
-                            .font(Theme.mono(12, medium: true))
+                            .font(Theme.label)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 13, weight: .bold))
@@ -115,11 +115,11 @@ struct SongList: View {
         .padding(.bottom, showsListenButton ? 4 : 6)
         // A background shape rather than a clip, so the listen button's
         // splash can still reach past the panel.
-        .background(Theme.cream, in: .rect(cornerRadius: Self.cornerRadius, style: .continuous))
+        .sticker(Theme.card, radius: Self.cornerRadius)
     }
 
     /// The panel's small rounded corners.
-    static let cornerRadius: CGFloat = 8
+    static let cornerRadius: CGFloat = Theme.Radius.md
 }
 
 /// The big listen button on an era's card, printed in the era's colours.
@@ -200,11 +200,11 @@ struct SongRow: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(song.title)
-                    .font(Theme.display(16))
+                    .font(Theme.text(16, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                 Text(song.artist)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.softInk)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.inkSoft)
             }
             Spacer(minLength: 0)
         }
@@ -280,7 +280,7 @@ struct SongArtwork: View {
         .padding(.horizontal, 70)
         .padding(.vertical, 40)
     }
-    .background(Theme.cream)
+    .background(Theme.paper)
 }
 
 #Preview {

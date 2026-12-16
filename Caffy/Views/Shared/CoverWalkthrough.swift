@@ -83,7 +83,7 @@ struct CoverWalkthrough: View {
             phone
             // Room for two lines, so the dots don't jump as captions change.
             Text(step.caption)
-                .font(Theme.display(phoneWidth < 150 ? 14 : 16))
+                .font(Theme.text(phoneWidth < 150 ? 14 : 16, weight: .medium))
                 .multilineTextAlignment(.center)
                 .lineLimit(2, reservesSpace: true)
                 .minimumScaleFactor(0.85)
@@ -227,16 +227,14 @@ private final class WalkthroughText: AnimationKeypathTextProvider, Equatable {
 }
 
 /// The animation's two fonts, "CaffyDisplay" and "CaffyDisplayBold", as
-/// Bricolage Grotesque (registered by `Theme.registerFonts()`).
+/// Shantell Sans (registered by `Theme.registerFonts()`).
 private struct WalkthroughFonts: AnimationFontProvider, Equatable {
     func fontFor(family: String, size: CGFloat) -> CTFont? {
-        let weight: UIFont.Weight = family.hasSuffix("Bold") ? .bold : .medium
-        let descriptor = UIFontDescriptor(fontAttributes: [.family: "Bricolage Grotesque"])
-            .addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]])
-        let font = UIFont(descriptor: descriptor, size: size)
-        // Falls back to the system font if Bricolage isn't registered.
-        let resolved = font.familyName == "Bricolage Grotesque" ? font : UIFont.systemFont(ofSize: size, weight: weight)
-        return resolved as CTFont
+        let bold = family.hasSuffix("Bold")
+        let name = (bold ? Theme.Weight.bold : Theme.Weight.medium).rawValue
+        // Falls back to the system font if Shantell Sans isn't registered.
+        let font = UIFont(name: name, size: size) ?? UIFont.systemFont(ofSize: size, weight: bold ? .bold : .medium)
+        return font as CTFont
     }
 }
 

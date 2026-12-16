@@ -128,7 +128,7 @@ private struct BuildingCollageVisual: View {
 
             VStack(spacing: 6) {
                 Text(Copy.building)
-                    .font(Theme.mono(12, medium: true))
+                    .font(Theme.caption)
                     .textCase(.uppercase)
                     .tracking(0.8)
                     .foregroundStyle(palette.title)
@@ -142,7 +142,7 @@ private struct BuildingCollageVisual: View {
                         .id(stage)
                         .transition(.opacity)
                 }
-                .font(Theme.mono(12))
+                .font(Theme.caption)
                 .foregroundStyle(palette.body)
                 .animation(.easeInOut(duration: 0.4), value: stage)
             }
@@ -189,14 +189,14 @@ private struct ReadyChecklist: View {
                         .foregroundStyle(item.tone == nil ? palette.body : palette.title)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(Theme.display(OnboardingStyle.pointDetailSize + 1, weight: .medium, relativeTo: .body))
+                .font(Theme.text(OnboardingStyle.pointDetailSize + 1, weight: .medium, relativeTo: .body))
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(Text(value(for: item.tone)))
             }
         }
         .padding(OnboardingStyle.statusCardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.card, in: .rect(cornerRadius: OnboardingStyle.statusCardCorner))
+        .sticker(palette.card, radius: OnboardingStyle.statusCardCorner, line: palette.line, shadow: palette.buttonShadow)
     }
 
     private func symbol(for tone: OnboardingTone?) -> String {

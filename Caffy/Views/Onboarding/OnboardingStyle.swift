@@ -3,7 +3,7 @@ import SwiftUI
 /// Every colour, size and timing the onboarding flow uses.
 enum OnboardingStyle {
     /// The colours for one appearance. Light mode is Caffy's paper; dark mode
-    /// is the espresso night look the Welcome hero introduced.
+    /// is the night look on the icon's vinyl black.
     struct Palette {
         let title: Color
         let body: Color
@@ -13,6 +13,8 @@ enum OnboardingStyle {
         let buttonLabel: Color
         let buttonShadow: Color
         let base: Color
+        /// The sticker outline on buttons and cards.
+        let line: Color
         /// Status cards on the permission steps.
         let card: Color
         let positive: Color
@@ -25,30 +27,32 @@ enum OnboardingStyle {
 
     private static let day = Palette(
         title: Theme.ink,
-        body: Theme.softInk,
-        accent: Theme.rulerLine,
+        body: Theme.inkSoft,
+        accent: Theme.redText,
         faint: Theme.ink.opacity(0.12),
-        buttonFill: Theme.ink,
-        buttonLabel: Theme.cream,
-        buttonShadow: Color(hex: 0x281206).opacity(0.3),
-        base: Theme.cream,
-        card: Theme.ink.opacity(0.05),
-        positive: Color(hex: 0x5E7A45),
-        caution: Color(hex: 0xA8532F)
+        buttonFill: Theme.recordRed,
+        buttonLabel: Theme.onRecordRed,
+        buttonShadow: Theme.stickerShadow,
+        base: Theme.paper,
+        line: Theme.line,
+        card: Theme.card,
+        positive: Theme.tealText,
+        caution: Theme.redText
     )
 
     private static let night = Palette(
-        title: Theme.cream,
-        body: Theme.softBone,
-        accent: Color(hex: 0xD9B77A),
-        faint: Theme.cream.opacity(0.16),
-        buttonFill: Theme.cream,
-        buttonLabel: Theme.espresso,
-        buttonShadow: .clear,
-        base: Theme.espresso,
-        card: Theme.cream.opacity(0.07),
-        positive: Color(hex: 0xA9C48C),
-        caution: Color(hex: 0xE79A78)
+        title: Theme.Night.ink,
+        body: Theme.Night.inkSoft,
+        accent: Theme.sunsetMustard,
+        faint: Theme.Night.ink.opacity(0.16),
+        buttonFill: Theme.Night.recordRed,
+        buttonLabel: Theme.onRecordRed,
+        buttonShadow: Theme.Night.shadow,
+        base: Theme.Night.paper,
+        line: Theme.Night.line,
+        card: Theme.Night.card,
+        positive: Theme.Night.tealText,
+        caution: Theme.Night.redText
     )
 
     static let darkGrainOpacity = 0.25
@@ -77,13 +81,13 @@ enum OnboardingStyle {
 
     // Type sizes. Each scales with Dynamic Type through `Theme`.
     static let heroTitleSize = 56.0
-    static let heroMessageSize = 24.0
-    static let titleSize = 34.0
+    static let heroMessageSize = 22.0
+    static let titleSize = 30.0
     static let messageSize = 18.0
     static let pointTitleSize = 17.0
     static let pointDetailSize = 15.0
     static let footnoteSize = 13.0
-    static let buttonTextSize = 20.0
+    static let buttonTextSize = 18.0
 
     // Motion. Screens slide a little and fade; with Reduce Motion they only fade.
     static let stepAnimation = Animation.easeInOut(duration: 0.35)

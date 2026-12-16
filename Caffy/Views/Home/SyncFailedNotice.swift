@@ -18,6 +18,7 @@ struct SyncFailedNotice: View {
                 }
             } label: {
                 Text(isRetrying ? "Trying again…" : "Try again")
+                    .foregroundStyle(Theme.redText)
                     .underline(!isRetrying)
                     .frame(minHeight: 44)
                     .contentShape(.rect)
@@ -25,13 +26,17 @@ struct SyncFailedNotice: View {
             .buttonStyle(.plain)
             .disabled(isRetrying)
         }
-        .font(Theme.mono(12, medium: true))
+        .font(Theme.label)
         .foregroundStyle(Theme.ink)
+        .padding(.horizontal, Theme.Space.s3)
+        .padding(.top, Theme.Space.s2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sticker(Theme.card, radius: Theme.Radius.md, stroke: Theme.Stroke.thin)
     }
 }
 
 #Preview {
     SyncFailedNotice { try? await Task.sleep(for: .seconds(1)) }
         .padding()
-        .background(Theme.cream)
+        .background(Theme.paper)
 }

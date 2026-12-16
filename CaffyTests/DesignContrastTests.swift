@@ -1,0 +1,54 @@
+import SwiftUI
+import Testing
+import UIKit
+@testable import Caffy
+
+/// The redesign's colour pairings stay readable: WCAG AA, 4.5:1, for text.
+@MainActor
+struct DesignContrastTests {
+    private static func rgb(_ color: Color) -> RGBColor {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return RGBColor(red: red, green: green, blue: blue)
+    }
+
+    private static func contrast(_ a: Color, _ b: Color) -> Double {
+        rgb(a).contrastRatio(with: rgb(b))
+    }
+
+    @Test func genreNamesReadOnTheirBands() {
+        for (index, tone) in (GenreRiver.palette + [GenreRiver.otherTone]).enumerated() {
+            #expect(Self.contrast(tone.fill, tone.ink) >= 4.5, "genre tone \(index)")
+        }
+    }
+
+    @Test func textPairingsPassAA() {
+        let pairs: [(String, Color, Color)] = [
+            ("ink on paper", Theme.ink, Theme.paper),
+            ("ink on card", Theme.ink, Theme.card),
+            ("inkSoft on paper", Theme.inkSoft, Theme.paper),
+            ("inkSoft on card", Theme.inkSoft, Theme.card),
+            ("redText on paper", Theme.redText, Theme.paper),
+            ("redText on card", Theme.redText, Theme.card),
+            ("tealText on paper", Theme.tealText, Theme.paper),
+            ("ink on record red", Theme.onRecordRed, Theme.recordRed),
+            ("ink on sleeve teal", Theme.onRecordRed, Theme.sleeveTeal),
+            ("ink on mustard", Theme.onRecordRed, Theme.sunsetMustard),
+            ("night ink on night paper", Theme.Night.ink, Theme.Night.paper),
+            ("night inkSoft on night paper", Theme.Night.inkSoft, Theme.Night.paper),
+            ("night ink on night card", Theme.Night.ink, Theme.Night.card),
+            ("ink on night record red", Theme.onRecordRed, Theme.Night.recordRed),
+            ("night teal text", Theme.Night.tealText, Theme.Night.paper),
+        ]
+        for (name, text, ground) in pairs {
+            #expect(Self.contrast(text, ground) >= 4.5, "\(name)")
+        }
+    }
+
+    @Test func oldErasShowTheNewInks() {
+        let old = EraPalette(paperHex: 0xE9B44C, inkHex: 0x2E1C12, tapeHex: 0xFFF7EA, tapeOpacity: 0.78)
+        #expect(EraPalette.current(old.inkHex) == EraPalette.darkInkHex)
+        #expect(EraPalette.current(old.tapeHex) == EraPalette.creamTape.hex)
+        #expect(EraPalette.current(0xA8492A) == 0xA8492A)
+    }
+}

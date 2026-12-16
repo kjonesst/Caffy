@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Cream paper with a fine grain, tiled so it scrolls with the content.
+/// Warm paper with a fine grain, tiled so it scrolls with the content.
 struct PaperBackground: View {
     var body: some View {
-        Theme.cream
+        Theme.paper
             .overlay {
                 Image("PaperGrain")
                     .resizable(resizingMode: .tile)

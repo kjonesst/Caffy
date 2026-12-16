@@ -30,8 +30,7 @@
 //  top right, centred, anywhere. It stays hidden during the splash so the title
 //  never appears twice. If no screen marks a target, the title simply fades out.
 //
-//  Font setup: Bricolage Grotesque ships in `Resources/Fonts` as a variable font
-//  and is registered by `Theme.registerFonts()` (called from `CaffyApp.init`),
+//  Font setup: Fascinate ships in `Resources/Fonts` and is registered by `Theme.registerFonts()` (called from `CaffyApp.init`),
 //  which must run before `letters` is first used.
 //
 
@@ -349,7 +348,7 @@ enum CaffySteamRenderer {
     static let shadow      = Color(red: 0.74, green: 0.60, blue: 0.47)
     static let steamOuter  = Color(red: 0.47, green: 0.28, blue: 0.17)
     static let steamInner  = Color(red: 0.63, green: 0.40, blue: 0.25)
-    static let titleInk    = Color(red: 46 / 255, green: 28 / 255, blue: 18 / 255)   // #2E1C12
+    static let titleInk    = Theme.ink   // #1C1C1C, the icon's vinyl black
 
     // Layout. Artwork is designed for a 320pt-wide screen and scaled to the real width.
     static let designWidth: CGFloat = 320
@@ -378,40 +377,20 @@ enum CaffySteamRenderer {
     static func settleWindow(_ i: Int) -> (Double, Double) { (0.54 + stagger * Double(i), 0.66 + stagger * Double(i)) }
     static let cupExitWindow = (0.62, 0.95)   // cup drops down off the bottom of the screen
 
-    // Title spec (matches "Heading 1" in the Caffy design):
-    // Bricolage Grotesque, Extra Bold, 56pt, letter spacing -0.04em, #2E1C12.
+    // Title spec (the Caffy wordmark): Fascinate, 56pt, no extra spacing, ink #1C1C1C.
     // The title is drawn at its real point size so it matches the in-app heading.
     static let titleFontSize: CGFloat = 56
-    static let titleTracking: CGFloat = -0.04 * titleFontSize
+    static let titleTracking: CGFloat = 0
     static let titleFont: CTFont = loadTitleFont(size: titleFontSize)
 
-    /// Finds Bricolage Grotesque Extra Bold in the app bundle. Works with either the
-    /// static ExtraBold .ttf or the variable font (weight axis set to 800). Falls back
-    /// to the heavy system font if Bricolage hasn't been added to the project yet.
+    /// Finds Fascinate in the app bundle (registered by `Theme.registerFonts()`).
+    /// Falls back to the heavy system font if it is missing.
     static func loadTitleFont(size: CGFloat) -> CTFont {
-        // 1. Static Extra Bold file (Google Fonts ships several optical-size cuts)
-        let staticNames = ["BricolageGrotesque-ExtraBold",
-                           "BricolageGrotesque48pt-ExtraBold",
-                           "BricolageGrotesque96pt-ExtraBold",
-                           "BricolageGrotesque36pt-ExtraBold",
-                           "BricolageGrotesque24pt-ExtraBold"]
-        for name in staticNames {
-            let font = CTFontCreateWithName(name as CFString, size, nil)
-            if (CTFontCopyPostScriptName(font) as String) == name { return font }
-        }
-
-        // 2. Variable font: pick the family and set the weight axis ('wght') to 800
-        let wghtAxis = NSNumber(value: 0x77676874)
-        let descriptor = CTFontDescriptorCreateWithAttributes([
-            kCTFontFamilyNameAttribute as String: "Bricolage Grotesque",
-            kCTFontVariationAttribute as String: [wghtAxis: 800],
-        ] as CFDictionary)
-        let variable = CTFontCreateWithFontDescriptor(descriptor, size, nil)
-        if (CTFontCopyFamilyName(variable) as String).contains("Bricolage") { return variable }
-
-        // 3. Fallback
+        let name = "Fascinate-Regular"
+        let font = CTFontCreateWithName(name as CFString, size, nil)
+        if (CTFontCopyPostScriptName(font) as String) == name { return font }
         #if DEBUG
-        print("⚠️ Bricolage Grotesque not found in the app bundle — using the system font.")
+        print("⚠️ Fascinate not found in the app bundle — using the system font.")
         #endif
         return UIFont.systemFont(ofSize: size, weight: .heavy) as CTFont
     }

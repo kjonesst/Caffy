@@ -18,12 +18,11 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("library")
-                        .font(Theme.display(44, relativeTo: .largeTitle))
-                        .tracking(-1.76)
+                        .font(Theme.displayXL)
                         .accessibilityAddTraits(.isHeader)
                     Text("How your listening has moved. Tap an era to open its music.")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.softInk)
+                        .font(Theme.callout)
+                        .foregroundStyle(Theme.inkSoft)
                 }
                 .foregroundStyle(Theme.ink)
                 .padding(.leading, 18)
@@ -45,7 +44,7 @@ struct LibraryView: View {
             .background(PaperBackground())
         }
         .scrollIndicators(.hidden)
-        .background(Theme.cream)
+        .background(Theme.paper)
         .overlay {
             if eras.isEmpty {
                 ContentUnavailableView(

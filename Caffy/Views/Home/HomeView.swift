@@ -56,15 +56,12 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("caffy")
-                        .font(Theme.display(56, weight: .heavy, relativeTo: .largeTitle))
-                        .tracking(-2.2)
-                        // The launch splash's title flies here, then hands over.
-                        .caffyTitleTarget()
+                    // The launch splash's title flies here, then hands over.
+                    CaffyTitle()
                         .accessibilityAddTraits(.isHeader)
                     Text("Every chapter of your life, with the songs that played through it.")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.softInk)
+                        .font(Theme.callout)
+                        .foregroundStyle(Theme.inkSoft)
                     if let librarySync, librarySync.lastSyncFailed {
                         SyncFailedNotice {
                             await librarySync.sync()
@@ -145,7 +142,7 @@ struct HomeView: View {
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: rediscoveries)
         .scrollIndicators(.hidden)
-        .background(Theme.cream)
+        .background(Theme.paper)
         .overlay {
             if eras.isEmpty {
                 ContentUnavailableView(

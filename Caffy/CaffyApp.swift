@@ -46,7 +46,7 @@ import UserNotifications
             case .locked:
                 // Launched in the background with the iPhone locked. Nobody
                 // sees this: it opens as Caffy comes on screen, below.
-                Theme.cream.ignoresSafeArea()
+                Theme.paper.ignoresSafeArea()
             case .failed(let error):
                 DatabaseErrorView(error: error)
             }
@@ -77,10 +77,10 @@ struct DatabaseErrorView: View {
             Text("Your photos and Apple Music library aren't affected. Try restarting your iPhone, or updating Caffy.")
         } actions: {
             Text(error.localizedDescription)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.inkSoft)
                 .textSelection(.enabled)
         }
-        .background(Theme.cream)
+        .background(Theme.paper)
     }
 }

@@ -32,7 +32,7 @@ struct CoverAlbumSheet: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
                             Text("In Apple Music, Choose Photo → Albums → \(PhotoKitCoverAlbum.title) shows these same photos.")
-                                .font(Theme.mono(12))
+                                .font(Theme.caption)
                                 .fixedSize(horizontal: false, vertical: true)
 
                             LazyVGrid(columns: Self.columns, spacing: 6) {
@@ -79,7 +79,7 @@ struct CoverAlbumSheet: View {
             .overlay(alignment: .bottomLeading) {
                 if isHighlight {
                     Text("This era")
-                        .font(Theme.mono(10, medium: true))
+                        .font(Theme.caption)
                         .foregroundStyle(palette.paper)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)

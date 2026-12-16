@@ -45,7 +45,7 @@ enum AppTab: CaseIterable, Identifiable {
     }
 }
 
-/// The floating pill that switches between Home and Library.
+/// The floating sticker pill that switches between Home and Library.
 struct FloatingTabBar: View {
     @Binding var selection: AppTab
 
@@ -58,12 +58,19 @@ struct FloatingTabBar: View {
                     HStack(spacing: 7) {
                         tab.icon
                         Text(tab.title)
-                            .font(Theme.display(15))
+                            .font(Theme.text(15, weight: .semibold))
                     }
-                    .foregroundStyle(tab == selection ? Theme.cream : Theme.ink)
+                    .foregroundStyle(Theme.ink)
                     .padding(.horizontal, 20)
                     .frame(minHeight: 48)
-                    .background(tab == selection ? Theme.ink : .clear, in: .capsule)
+                    // The selected tab is sleeve teal, outlined like the icon.
+                    .background {
+                        if tab == selection {
+                            Capsule()
+                                .fill(Theme.sleeveTeal)
+                                .overlay { Capsule().strokeBorder(Theme.line, lineWidth: Theme.Stroke.thin) }
+                        }
+                    }
                     .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
@@ -71,7 +78,6 @@ struct FloatingTabBar: View {
             }
         }
         .padding(5)
-        .glassEffect(.regular.tint(Theme.cream.opacity(0.6)), in: .capsule)
-        .shadow(color: Theme.shadow.opacity(0.26), radius: 12, y: 8)
+        .sticker(Theme.card, radius: 29)
     }
 }

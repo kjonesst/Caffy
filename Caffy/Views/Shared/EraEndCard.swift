@@ -28,8 +28,8 @@ struct EraEndCard: View {
 
             VStack(spacing: 10) {
                 Text("That's where your photos begin.")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.softInk)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.inkSoft)
                     .multilineTextAlignment(.center)
 
                 if permissions?.photos == .limited {
@@ -37,8 +37,8 @@ struct EraEndCard: View {
                         openURL(PermissionsManager.settingsURL)
                     } label: {
                         Text("Add more photos →")
-                            .font(Theme.mono(12, medium: true))
-                            .foregroundStyle(Theme.ink)
+                            .font(Theme.label)
+                            .foregroundStyle(Theme.redText)
                             .frame(minHeight: 44)
                             .contentShape(.rect)
                     }
@@ -52,32 +52,32 @@ struct EraEndCard: View {
         .padding(.bottom, 8)
     }
 
-    /// The back of a print: plain paper, taped down, with the shuffle mark.
+    /// The back of a print: sleeve teal, taped down, with the shuffle mark.
     private var print: some View {
         VStack(spacing: 12) {
             Image(systemName: "shuffle")
                 .font(.system(size: 30, weight: .semibold))
             Text("Rediscover an era")
-                .font(Theme.display(20, weight: .heavy))
+                .font(Theme.text(20, weight: .bold))
                 .tracking(-0.4)
         }
         .foregroundStyle(Theme.ink)
         .frame(width: 232, height: 176)
         .background {
             ZStack {
-                Theme.hairline
+                Theme.sleeveTeal
                 Image("PaperGrain")
                     .resizable(resizingMode: .tile)
             }
             .accessibilityHidden(true)
         }
-        .clipShape(.rect(cornerRadius: 10))
+        .clipShape(.rect(cornerRadius: Theme.Radius.md))
         .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Theme.cream, lineWidth: 6)
+            RoundedRectangle(cornerRadius: Theme.Radius.md)
+                .strokeBorder(Theme.line, lineWidth: Theme.Stroke.bold)
         }
         .compositingGroup()
-        .shadow(color: Theme.shadow.opacity(0.3), radius: 8, y: 6)
+        .stickerShadow()
         .overlay(alignment: .top) {
             EraPalette.rust.tape
                 .frame(width: 72, height: 22)
@@ -105,5 +105,5 @@ private struct PrintPressStyle: ButtonStyle {
     ScrollView {
         EraEndCard(canRediscover: true) {}
     }
-    .background(Theme.cream)
+    .background(Theme.paper)
 }

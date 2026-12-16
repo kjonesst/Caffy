@@ -7,9 +7,9 @@ import SwiftUI
 /// Plays once from `start`; `nil` draws nothing. Reduce Motion turns it off.
 struct DustPuff: View {
     let start: Date?
-    /// Pale warm taupe: dust, light against both the cream pages and the
-    /// river's colours.
-    var color = Color(hex: 0xC9B8A3)
+    /// Pale warm taupe: dust, light against both the paper and the river's
+    /// colours.
+    var color = Theme.hairline
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
