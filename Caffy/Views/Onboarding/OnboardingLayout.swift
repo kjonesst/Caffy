@@ -107,11 +107,11 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
     @ViewBuilder private var titleText: some View {
         let text = Text(title)
             .font(titleFont)
-            .tracking(prominence == .hero ? CaffySteamRenderer.titleTracking : -0.3)
+            .tracking(prominence == .hero ? CaffyWordmark.tracking : -0.3)
             .foregroundStyle(palette.title)
         if prominence == .hero {
             text
-                .caffyTitleTarget(.glide)
+                .caffyTitleTarget()
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         } else {

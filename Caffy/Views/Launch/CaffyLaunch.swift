@@ -1,28 +1,28 @@
 //
-//  CaffySteamAnimation.swift
+//  CaffyLaunch.swift
 //  Caffy
 //
-//  A 2.4 second full-screen launch animation in a flat, warm illustration style.
+//  The launch animation: the app icon comes to life, then the "caffy" wordmark
+//  flies into the screen's heading. About 2.4 seconds, on paper. The times below
+//  follow a 0.3s rest on the sleeve, which covers the system's fade-in.
 //
-//  0–2s  A small cup of coffee on a saucer sits at the bottom centre of the screen.
-//        Steam strands rise out of it one per letter, swelling as they climb, and each
-//        pours into its own letter of the bold "caffy" wordmark in the middle of the
-//        screen. The cup then drops off the bottom of the screen.
-//  2–2.4s The background fades away to reveal the screen underneath. Each letter melts
-//        back into a steam strand, the strands flow to wherever that screen's Caffy
-//        heading sits, and the letters re-form there at the heading's size, then hand
-//        over to the real heading.
+//  0–0.45s     The black record slides out of the teal sleeve.
+//  0.45–1.05s  It spins one full turn as the sleeve's dashed circle draws itself on.
+//  1.05–1.4s   The record settles, and the Fascinate "caffy" wordmark pops in below.
+//  1.4–1.8s    The paper and the art fade away to reveal the screen underneath,
+//              while the wordmark glides and resizes into that screen's heading.
+//  1.8–2.1s    The real heading fades in under it, then the splash fades off.
 //
-//  Everything is drawn in code (no image assets).
+//  The sleeve and record are a Lottie animation, `RecordSleeveLaunch.json`, made by
+//  `tools/record-sleeve/generate.py`. The wordmark is SwiftUI, so it can fly to
+//  wherever the heading is. With Reduce Motion, the finished icon is shown still,
+//  then the splash cross-fades away.
 //
-//  Usage: `CaffyApp` wraps its root view in `CaffyLaunchContainer`. Home marks its
-//  "caffy" heading with `.caffyTitleTarget()` (the melt hand-over).
+//  Usage: `CaffyApp` wraps its root view in `CaffyLaunchContainer`. Home's heading
+//  is `CaffyTitle()`; onboarding's Welcome marks its heading with
+//  `.caffyTitleTarget()` and uses the entrance helpers below:
 //
-//  Onboarding's Welcome screen uses a simpler hand-over — the title just glides into
-//  place, then the message rolls in word by word and the button glows in. See
-//  `OnboardingLayout`, which uses:
-//
-//      Text(...).caffyTitleTarget(.glide)
+//      Text(...).caffyTitleTarget()
 //      CaffyWordRollText("…")
 //      buttons.caffyGlowIn(delay: 0.75)
 //
@@ -30,12 +30,14 @@
 //  top right, centred, anywhere. It stays hidden during the splash so the title
 //  never appears twice. If no screen marks a target, the title simply fades out.
 //
-//  Font setup: Fascinate ships in `Resources/Fonts` and is registered by `Theme.registerFonts()` (called from `CaffyApp.init`),
-//  which must run before `letters` is first used.
+//  Font setup: Fascinate ships in `Resources/Fonts` and is registered by
+//  `Theme.registerFonts()` (called from `CaffyApp.init`), which must run before
+//  `CaffyWordmark.font` is first used.
 //
 
-import SwiftUI
 import CoreText
+import Lottie
+import SwiftUI
 import UIKit
 
 // MARK: - Launch container
@@ -44,9 +46,13 @@ import UIKit
 /// view marked with `.caffyTitleTarget()` before handing over.
 struct CaffyLaunchContainer<Content: View>: View {
     private let content: Content
+    /// Hides the real heading while the splash's wordmark stands in for it.
+    @State private var splashActive = true
     @State private var showSplash = true
     @State private var titleTarget: CGRect?
-    @State private var transition: CaffyTitleTransition = .melt
+
+    /// How long the real heading takes to fade in under the splash's wordmark.
+    private static var headingFadeIn: Double { 0.15 }
 
     init(@ViewBuilder content: () -> Content) {
         self.content = content()
@@ -55,16 +61,20 @@ struct CaffyLaunchContainer<Content: View>: View {
     var body: some View {
         ZStack {
             content
-                .environment(\.caffySplashActive, showSplash)
-                .environment(\.caffyReportTitleFrame, { frame, style in
-                    titleTarget = frame
-                    transition = style
-                })
+                .environment(\.caffySplashActive, splashActive)
+                .environment(\.caffyReportTitleFrame, { frame in titleTarget = frame })
 
             if showSplash {
-                CaffySteamAnimation(target: titleTarget, transition: transition) {
-                    // Short cross-fade so the hand-over to the real heading is seamless.
-                    withAnimation(.easeOut(duration: 0.15)) { showSplash = false }
+                CaffyRecordLaunch(target: titleTarget) {
+                    // The real heading fades in under the wordmark that has just
+                    // landed on it, then the splash's wordmark fades off it (which
+                    // also blends the ink into onboarding's cream night title).
+                    // Fading both at once would leave the title half see-through.
+                    withAnimation(.easeOut(duration: Self.headingFadeIn)) { splashActive = false }
+                    Task {
+                        try? await Task.sleep(for: .seconds(Self.headingFadeIn))
+                        withAnimation(.easeOut(duration: Self.headingFadeIn)) { showSplash = false }
+                    }
                 }
                 .transition(.opacity)
             }
@@ -74,20 +84,12 @@ struct CaffyLaunchContainer<Content: View>: View {
 
 // MARK: - Title target
 
-/// How the splash title travels to the screen's heading.
-enum CaffyTitleTransition {
-    /// Letters melt into faint steam strands that flow to the heading and re-form (Home).
-    case melt
-    /// The whole title simply glides and resizes into place (Onboarding).
-    case glide
-}
-
 private struct CaffySplashActiveKey: EnvironmentKey {
     static let defaultValue = false
 }
 
 private struct CaffyReportTitleFrameKey: EnvironmentKey {
-    static let defaultValue: (CGRect, CaffyTitleTransition) -> Void = { _, _ in }
+    static let defaultValue: (CGRect) -> Void = { _ in }
 }
 
 extension EnvironmentValues {
@@ -95,7 +97,7 @@ extension EnvironmentValues {
         get { self[CaffySplashActiveKey.self] }
         set { self[CaffySplashActiveKey.self] = newValue }
     }
-    var caffyReportTitleFrame: (CGRect, CaffyTitleTransition) -> Void {
+    var caffyReportTitleFrame: (CGRect) -> Void {
         get { self[CaffyReportTitleFrameKey.self] }
         set { self[CaffyReportTitleFrameKey.self] = newValue }
     }
@@ -104,14 +106,12 @@ extension EnvironmentValues {
 extension View {
     /// Marks this view as the place the splash title flies to. Put it directly on
     /// the heading Text (before any .frame or .padding) so its frame is the text itself.
-    /// `transition` picks how it gets there: `.melt` (Home) or `.glide` (Onboarding).
-    func caffyTitleTarget(_ transition: CaffyTitleTransition = .melt) -> some View {
-        modifier(CaffyTitleTargetModifier(transition: transition))
+    func caffyTitleTarget() -> some View {
+        modifier(CaffyTitleTargetModifier())
     }
 }
 
 private struct CaffyTitleTargetModifier: ViewModifier {
-    let transition: CaffyTitleTransition
     @Environment(\.caffySplashActive) private var splashActive
     @Environment(\.caffyReportTitleFrame) private var report
 
@@ -125,25 +125,45 @@ private struct CaffyTitleTargetModifier: ViewModifier {
                 if splashActive {
                     GeometryReader { geometry in
                         let frame = geometry.frame(in: .global)
-                        Color.clear.task(id: frame) { report(frame, transition) }
+                        Color.clear.task(id: frame) { report(frame) }
                     }
                 }
             }
     }
 }
 
+// MARK: - Wordmark
+
+/// The Caffy wordmark: Fascinate, 56pt, no extra spacing, in ink.
+enum CaffyWordmark {
+    static let text = "caffy"
+    static let fontSize: CGFloat = 56
+    static let tracking: CGFloat = 0
+    static let ink = Theme.ink   // #1C1C1C, the icon's vinyl black
+    static let font: CTFont = loadFont(size: fontSize)
+
+    /// Finds Fascinate in the app bundle (registered by `Theme.registerFonts()`).
+    /// Falls back to the heavy system font if it is missing.
+    static func loadFont(size: CGFloat) -> CTFont {
+        let name = "Fascinate-Regular"
+        let font = CTFontCreateWithName(name as CFString, size, nil)
+        if (CTFontCopyPostScriptName(font) as String) == name { return font }
+        #if DEBUG
+        print("⚠️ Fascinate not found in the app bundle — using the system font.")
+        #endif
+        return UIFont.systemFont(ofSize: size, weight: .heavy) as CTFont
+    }
+}
+
 /// The Caffy wordmark as a regular SwiftUI view, built from the exact same font,
 /// size, spacing and colour as the splash, already marked as the title target.
 struct CaffyTitle: View {
-    /// `.melt` for Home, `.glide` for Onboarding.
-    var transition: CaffyTitleTransition = .melt
-
     var body: some View {
-        Text(CaffySteamRenderer.titleText)
-            .font(Font(CaffySteamRenderer.titleFont))
-            .kerning(CaffySteamRenderer.titleTracking)
-            .foregroundStyle(CaffySteamRenderer.titleInk)
-            .caffyTitleTarget(transition)
+        Text(CaffyWordmark.text)
+            .font(Font(CaffyWordmark.font))
+            .kerning(CaffyWordmark.tracking)
+            .foregroundStyle(CaffyWordmark.ink)
+            .caffyTitleTarget()
     }
 }
 
@@ -297,458 +317,152 @@ private struct CaffyGlowInModifier: ViewModifier {
 
 // MARK: - Splash view
 
-struct CaffySteamAnimation: View {
+/// The record slides out of its sleeve and spins, the wordmark pops in, then
+/// the wordmark glides to `target` as the paper and art fade away.
+struct CaffyRecordLaunch: View {
     /// Where the title should end up, in global (screen) coordinates. nil = fade out.
     var target: CGRect? = nil
-    var transition: CaffyTitleTransition = .melt
-    var introDuration: Double = 2.0   // cup, steam and title fill
-    var moveDuration: Double = 0.4    // title glides to its place on the screen
     var onFinished: (() -> Void)? = nil
 
-    @State private var start = Date.now
+    // Timing, in seconds. The Lottie file is 1.4 s long (84 frames at 60 fps).
+    /// The sleeve rests this long first, so the slide isn't lost in the system's
+    /// fade from the launch screen.
+    static let leadIn = 0.3
+    static let wordmarkAt = 1.05          // as the record settles
+    static let handOffAt = 1.4            // the Lottie file's last frame
+    static let handOffDuration = 0.4      // fade away, title glides into place
+    static let reducedMotionHold = 1.0    // how long the still shows with Reduce Motion
+
+    /// The markers in `RecordSleeveLaunch.json`.
+    static let playMarker = "play"
+    static let stillMarker = "still"
+
+    private static let animation = LottieAnimation.named("RecordSleeveLaunch")
+
+    /// The markers the animation file has, so tests can check them. Empty if the
+    /// file is missing or won't load.
+    static var markerNames: [String] { animation?.markerNames ?? [] }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var playing = false
+    @State private var wordmarkShown = false
+    @State private var handingOff = false
+    /// The splash wordmark's own frame, in global coordinates, to fly from.
+    @State private var wordmarkFrame: CGRect = .zero
 
     var body: some View {
-        TimelineView(.animation) { context in
-            let elapsed = context.date.timeIntervalSince(start)
-            Canvas { ctx, size in
-                CaffySteamRenderer.draw(in: &ctx,
-                                        size: size,
-                                        progress: min(max(elapsed / introDuration, 0), 1),
-                                        move: min(max((elapsed - introDuration) / moveDuration, 0), 1),
-                                        target: target,
-                                        transition: transition,
-                                        seconds: elapsed)
+        GeometryReader { geometry in
+            let artSize = min(geometry.size.width * 0.8, 360)
+            ZStack {
+                Theme.paper
+                    .opacity(handingOff ? 0 : 1)
+
+                VStack(spacing: 4) {
+                    LottieView(animation: Self.animation)
+                        // Reduce Motion is handled here, with the still.
+                        .configuration(LottieConfiguration(reducedMotionOption: .standardMotion))
+                        .playbackMode(playbackMode)
+                        .resizable()
+                        .frame(width: artSize, height: artSize)
+                        .opacity(handingOff ? 0 : 1)
+                    wordmark
+                }
+                // A little above centre, like the title it hands over to.
+                .offset(y: -geometry.size.height * 0.04)
             }
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)   // fills the whole screen
         .ignoresSafeArea()
         .contentShape(Rectangle())                         // blocks taps during the splash
-        .onAppear { start = .now }
-        .task {
-            try? await Task.sleep(for: .seconds(introDuration + moveDuration))
-            onFinished?()
-        }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Caffy")
-    }
-}
-
-// MARK: - Renderer
-
-enum CaffySteamRenderer {
-
-    // Palette (flat, warm browns)
-    static let background  = Color(red: 0.85, green: 0.75, blue: 0.65)   // latte tan
-    static let cupDark     = Color(red: 0.29, green: 0.17, blue: 0.12)
-    static let cupMid      = Color(red: 0.43, green: 0.26, blue: 0.17)
-    static let rimCream    = Color(red: 0.95, green: 0.87, blue: 0.76)
-    static let coffeeTop   = Color(red: 0.47, green: 0.29, blue: 0.18)
-    static let crema       = Color(red: 0.36, green: 0.21, blue: 0.13)
-    static let saucerEdge  = Color(red: 0.80, green: 0.65, blue: 0.49)
-    static let saucerInner = Color(red: 0.84, green: 0.70, blue: 0.54)
-    static let shadow      = Color(red: 0.74, green: 0.60, blue: 0.47)
-    static let steamOuter  = Color(red: 0.47, green: 0.28, blue: 0.17)
-    static let steamInner  = Color(red: 0.63, green: 0.40, blue: 0.25)
-    static let titleInk    = Theme.ink   // #1C1C1C, the icon's vinyl black
-
-    // Layout. Artwork is designed for a 320pt-wide screen and scaled to the real width.
-    static let designWidth: CGFloat = 320
-    static let maxScale: CGFloat = 1.6                   // stops it getting huge on iPad
-    static let cupSize: CGFloat = 0.4                    // cup scale (smaller = smaller cup)
-    static let cupBottomInset: CGFloat = 80              // cup centre, measured up from the bottom edge
-
-    // One strand per letter. Each entry: root x (relative to cup centre), resting height,
-    // width at rest. Cycled if the title has more letters than entries.
-    static let strandStyles: [(x: CGFloat, height: CGFloat, width: CGFloat)] = [
-        (-12, 92, 15),
-        ( 18, 64, 11),
-        ( -2, 80, 13),
-        ( 22, 58, 10),
-        (-16, 72, 12),
-    ]
-    static let steamRootY: CGFloat = -44                 // just above the coffee surface
-    static let strandArrivalWidth: CGFloat = 11          // strand width on arrival, in points (≈ letter stem at 56pt)
-
-    // Timing, as fractions of the total duration. Letter i's strand leaves after letter i-1's.
-    static let stagger = 0.075
-    static func emergeWindow(_ i: Int) -> (Double, Double) { (-0.06 + stagger * Double(i), 0.02 + stagger * Double(i)) }
-    static func riseWindow(_ i: Int) -> (Double, Double)   { (0.02 + stagger * Double(i), 0.44 + stagger * Double(i)) }
-    static func fadeWindow(_ i: Int) -> (Double, Double)   { (0.40 + stagger * Double(i), 0.54 + stagger * Double(i)) }
-    static func pourWindow(_ i: Int) -> (Double, Double)   { (0.36 + stagger * Double(i), 0.56 + stagger * Double(i)) }
-    static func settleWindow(_ i: Int) -> (Double, Double) { (0.54 + stagger * Double(i), 0.66 + stagger * Double(i)) }
-    static let cupExitWindow = (0.62, 0.95)   // cup drops down off the bottom of the screen
-
-    // Title spec (the Caffy wordmark): Fascinate, 56pt, no extra spacing, ink #1C1C1C.
-    // The title is drawn at its real point size so it matches the in-app heading.
-    static let titleFontSize: CGFloat = 56
-    static let titleTracking: CGFloat = 0
-    static let titleFont: CTFont = loadTitleFont(size: titleFontSize)
-
-    /// Finds Fascinate in the app bundle (registered by `Theme.registerFonts()`).
-    /// Falls back to the heavy system font if it is missing.
-    static func loadTitleFont(size: CGFloat) -> CTFont {
-        let name = "Fascinate-Regular"
-        let font = CTFontCreateWithName(name as CFString, size, nil)
-        if (CTFontCopyPostScriptName(font) as String) == name { return font }
-        #if DEBUG
-        print("⚠️ Fascinate not found in the app bundle — using the system font.")
-        #endif
-        return UIFont.systemFont(ofSize: size, weight: .heavy) as CTFont
+        .task { await run() }
     }
 
-    static let titleText = "caffy"
-    static let letters: [Path] = makeGlyphPaths(titleText, font: titleFont, tracking: titleTracking)
-    static let title: Path = letters.reduce(into: Path()) { $0.addPath($1) }
+    private var playbackMode: LottiePlaybackMode {
+        if reduceMotion { return .paused(at: .marker(Self.stillMarker)) }
+        return playing
+            ? .playing(.marker(Self.playMarker, loopMode: .playOnce))
+            : .paused(at: .frame(0))
+    }
 
-    // Line metrics, used to line the title up exactly with a SwiftUI Text's frame.
-    static let titleAscent = CTFontGetAscent(titleFont)
-    static let titleLineHeight = CTFontGetAscent(titleFont) + CTFontGetDescent(titleFont) + CTFontGetLeading(titleFont)
+    // MARK: Wordmark
 
-    // MARK: Frame
-
-    static func draw(in ctx: inout GraphicsContext, size: CGSize, progress t: Double,
-                     move: Double, target: CGRect?, transition: CaffyTitleTransition = .melt,
-                     seconds: Double) {
-        // Seconds 2–2.4: the background fades away to reveal the screen underneath.
-        let m = ease(move)
-        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(background.opacity(1 - m)))
-
-        let k = min(size.width / designWidth, maxScale)   // overall artwork scale
-        let ck = k * cupSize                              // cup scale
-
-        // Cup: starts at bottom centre, then accelerates down and off screen.
-        let cupRestY = size.height - cupBottomInset * k
-        let exit = easeIn(phase(t, cupExitWindow))
-        let cup = CGPoint(x: size.width / 2,
-                          y: cupRestY + exit * (size.height - cupRestY + 100 * ck))
-
-        // Title: ends up dead centre of the screen.
-        let tb = title.boundingRect
-        let titleCenter = CGPoint(x: size.width / 2, y: size.height / 2)
-        let titleOrigin = CGPoint(x: titleCenter.x - tb.midX, y: titleCenter.y - tb.midY)
-
-        if cup.y - 80 * ck < size.height {
-            drawCup(ctx, center: cup, scale: ck)
-        }
-
-        // Seconds 2–2.4: each letter melts back into a steam strand, the strand
-        // flows up to that letter's place in the target heading, and the letter
-        // re-forms there at the heading's size. With no target, the title fades out.
-        if m > 0, let target, target.height > 0, transition == .glide {
-            // Onboarding: the finished title simply glides and resizes into place.
-            let s = target.height / titleLineHeight
-            let end = CGPoint(x: target.minX, y: target.minY + titleAscent * s)
-            let origin = CGPoint(x: titleOrigin.x + (end.x - titleOrigin.x) * m,
-                                 y: titleOrigin.y + (end.y - titleOrigin.y) * m)
-            for i in letters.indices {
-                drawLetter(ctx, index: i, origin: origin, scale: 1 + (s - 1) * m,
-                           progress: t, seconds: seconds)
+    private var wordmark: some View {
+        // A hidden copy holds the wordmark's place and measures it. The one you
+        // see is drawn over it: measuring that one would include its own pop and
+        // glide, and every step of the glide would then move its own target.
+        wordmarkText
+            .hidden()
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordmarkFrame = $0 }
+            .overlay {
+                wordmarkText
+                    // Pop in.
+                    .scaleEffect(wordmarkShown ? 1 : 0.6)
+                    .opacity(wordmarkShown ? 1 : 0)
+                    // Glide into the heading: line the top-left corners up, and match its height.
+                    .scaleEffect(glide.scale, anchor: .topLeading)
+                    .offset(glide.offset)
+                    .opacity(fadesOut ? 0 : 1)
             }
-        } else if m > 0, let target, target.height > 0 {
-            let s = target.height / titleLineHeight
-            let endOrigin = CGPoint(x: target.minX, y: target.minY + titleAscent * s)
-            for i in letters.indices {
-                drawLetterTransfer(ctx, index: i, from: titleOrigin, to: endOrigin, toScale: s,
-                                   move: move, seconds: seconds)
-            }
-        } else {
-            var titleCtx = ctx
-            titleCtx.opacity = 1 - m
-            // Letters fill first so the arriving strands sit on top of them.
-            for i in letters.indices {
-                drawLetter(titleCtx, index: i, origin: titleOrigin, scale: 1, progress: t, seconds: seconds)
-            }
-        }
-
-        // One strand per letter: grows out of the coffee, rises and swells,
-        // then its tail draws up into the letter as the letter fills.
-        let rootY = cupRestY + steamRootY * ck
-        for i in letters.indices {
-            let style = strandStyles[i % strandStyles.count]
-            let grow = ease(phase(t, emergeWindow(i)))
-            let p = ease(phase(t, riseWindow(i)))
-            let fade = 1 - phase(t, fadeWindow(i))
-            guard grow > 0, fade > 0 else { continue }
-
-            let lb = letters[i].boundingRect
-            let rootX = cup.x + style.x * ck
-            let landing = CGPoint(x: titleOrigin.x + lb.midX, y: titleOrigin.y + lb.midY)
-            let baseY = rootY + (landing.y + 12 - rootY) * p
-            let length = style.height * ck * grow + 60 * k * sin(.pi * p) + 10 * p
-            let width = style.width * ck * (1 - p) + strandArrivalWidth * p
-            let tail = min(0.92, max(0, (p - 0.62) / 0.38))
-            let amplitude = 7 * ck * (1 - 0.6 * p)
-            let wave = seconds * 2.4 + Double(i) * 2.1
-            let drift = (landing.x - rootX) * p
-
-            let shape = steamShape(rootX: rootX, baseY: baseY, length: length, width: width,
-                                   drift: drift, from: tail, wave: wave, amplitude: amplitude)
-            let highlight = steamShape(rootX: rootX - width * 0.12, baseY: baseY, length: length * 0.92,
-                                       width: width * 0.42, drift: drift, from: tail,
-                                       wave: wave, amplitude: amplitude)
-            ctx.fill(shape, with: .color(steamOuter.opacity(fade)))
-            ctx.fill(highlight, with: .color(steamInner.opacity(0.9 * fade)))
-        }
     }
 
-    // MARK: Steam
-
-    /// A tapered, flame-like steam strand rising from (rootX, baseY).
-    /// `from` trims the bottom (0…1); `drift` slides it sideways, more at the top.
-    static func steamShape(rootX: CGFloat, baseY: CGFloat, length: CGFloat, width: CGFloat,
-                           drift: CGFloat, from s0: Double, wave: Double, amplitude: CGFloat) -> Path {
-        guard length > 0.5, width > 0.1 else { return Path() }
-        let n = 40
-        var centre: [CGPoint] = []
-        var half: [CGFloat] = []
-        for j in 0...n {
-            let s = s0 + (1 - s0) * Double(j) / Double(n)
-            let y = baseY - length * s
-            let x = rootX + drift * (0.35 + 0.65 * s) + amplitude * s * sin(s * 6.5 + wave)
-            // Fat in the lower middle, pointed at the top; a trimmed tail tapers smoothly.
-            var w = width * pow(sin(.pi * s), 0.85) * (1.2 - 0.6 * s)
-            if s0 > 0 { w *= min(1, (s - s0) / 0.18) }
-            centre.append(CGPoint(x: x, y: y))
-            half.append(max(w / 2, 0))
-        }
-        return Path { p in
-            p.move(to: CGPoint(x: centre[0].x - half[0], y: centre[0].y))
-            for j in 1...n { p.addLine(to: CGPoint(x: centre[j].x - half[j], y: centre[j].y)) }
-            for j in stride(from: n, through: 0, by: -1) {
-                p.addLine(to: CGPoint(x: centre[j].x + half[j], y: centre[j].y))
-            }
-            p.closeSubpath()
-        }
+    private var wordmarkText: some View {
+        Text(CaffyWordmark.text)
+            .font(Font(CaffyWordmark.font))
+            .kerning(CaffyWordmark.tracking)
+            .foregroundStyle(CaffyWordmark.ink)
+            .fixedSize()
     }
 
-    // MARK: Cup
-
-    static func drawCup(_ ctx: GraphicsContext, center: CGPoint, scale: CGFloat) {
-        var c = ctx
-        c.translateBy(x: center.x, y: center.y)
-        c.scaleBy(x: scale, y: scale)
-
-        // Shadow, off to the right
-        c.fill(Path(ellipseIn: CGRect(x: -40, y: 50, width: 170, height: 24)), with: .color(shadow))
-
-        // Saucer: darker underside for thickness, cream top, tan well
-        c.fill(Path(ellipseIn: CGRect(x: -80, y: 42, width: 160, height: 30)), with: .color(saucerEdge))
-        c.fill(Path(ellipseIn: CGRect(x: -80, y: 36, width: 160, height: 30)), with: .color(rimCream))
-        c.fill(Path(ellipseIn: CGRect(x: -58, y: 41, width: 116, height: 19)), with: .color(saucerInner))
-
-        // Handle (drawn first so the body covers its ends)
-        let handle = Path { p in
-            p.move(to: CGPoint(x: 54, y: -18))
-            p.addCurve(to: CGPoint(x: 91, y: -5),
-                       control1: CGPoint(x: 72, y: -36), control2: CGPoint(x: 93, y: -26))
-            p.addCurve(to: CGPoint(x: 48, y: 30),
-                       control1: CGPoint(x: 89, y: 16), control2: CGPoint(x: 70, y: 28))
-        }
-        c.stroke(handle, with: .color(cupDark), style: StrokeStyle(lineWidth: 13, lineCap: .round))
-
-        // Body
-        let body = Path { p in
-            p.move(to: CGPoint(x: -62, y: -30))
-            p.addCurve(to: CGPoint(x: -26, y: 50),
-                       control1: CGPoint(x: -62, y: 24), control2: CGPoint(x: -46, y: 48))
-            p.addLine(to: CGPoint(x: 26, y: 50))
-            p.addCurve(to: CGPoint(x: 62, y: -30),
-                       control1: CGPoint(x: 46, y: 48), control2: CGPoint(x: 62, y: 24))
-            p.closeSubpath()
-        }
-        c.fill(body, with: .color(cupDark))
-
-        // Lighter brown wave across the left of the body
-        var bc = c
-        bc.clip(to: body)
-        let wave = Path { p in
-            p.move(to: CGPoint(x: -70, y: -40))
-            p.addLine(to: CGPoint(x: 10, y: -40))
-            p.addCurve(to: CGPoint(x: 0, y: 14),
-                       control1: CGPoint(x: 32, y: -12), control2: CGPoint(x: -22, y: 0))
-            p.addCurve(to: CGPoint(x: 30, y: 60),
-                       control1: CGPoint(x: 16, y: 26), control2: CGPoint(x: 32, y: 44))
-            p.addLine(to: CGPoint(x: -70, y: 60))
-            p.closeSubpath()
-        }
-        bc.fill(wave, with: .color(cupMid))
-
-        // Rim and coffee surface with a darker crema ridge
-        c.fill(Path(ellipseIn: CGRect(x: -62, y: -42, width: 124, height: 24)), with: .color(rimCream))
-        let surface = Path(ellipseIn: CGRect(x: -55, y: -39, width: 110, height: 18))
-        c.fill(surface, with: .color(coffeeTop))
-        var sc = c
-        sc.clip(to: surface)
-        let ridge = Path { p in
-            p.move(to: CGPoint(x: -56, y: -29))
-            p.addLine(to: CGPoint(x: -32, y: -32))
-            p.addLine(to: CGPoint(x: -16, y: -36))
-            p.addLine(to: CGPoint(x: -2, y: -33))
-            p.addLine(to: CGPoint(x: 14, y: -37))
-            p.addLine(to: CGPoint(x: 32, y: -32))
-            p.addLine(to: CGPoint(x: 56, y: -30))
-            p.addLine(to: CGPoint(x: 56, y: -18))
-            p.addLine(to: CGPoint(x: -56, y: -18))
-            p.closeSubpath()
-        }
-        sc.fill(ridge, with: .color(crema))
+    /// With nowhere to go (or with Reduce Motion), the wordmark fades instead of flying.
+    private var flies: Bool {
+        guard let target, target.height > 0, wordmarkFrame.height > 0 else { return false }
+        return !reduceMotion
     }
 
-    // MARK: Title
+    /// Without a flight, the wordmark fades away with the paper, and the real
+    /// heading fades in after.
+    private var fadesOut: Bool { handingOff && !flies }
 
-    // Within the move, letter i starts a little after letter i-1.
-    static let transferStagger = 0.05
-    // While travelling, strands fade to a faint light grey so they don't pull focus.
-    static let transferStrandColor = Color(white: 0.85)
-    static let transferStrandOpacity = 0.22
-
-    /// Letter i shrinks back into a steam strand at its centred position, the strand
-    /// flows to the letter's spot in the target heading, and the letter re-forms there.
-    static func drawLetterTransfer(_ ctx: GraphicsContext, index i: Int,
-                                   from startOrigin: CGPoint, to endOrigin: CGPoint, toScale s: CGFloat,
-                                   move: Double, seconds: Double) {
-        let lastStart = transferStagger * Double(letters.count - 1)
-        let u = phase(move, (transferStagger * Double(i), 1 - lastStart + transferStagger * Double(i)))
-
-        let lb = letters[i].boundingRect
-        let from = CGPoint(x: startOrigin.x + lb.midX, y: startOrigin.y + lb.midY)
-        let to = CGPoint(x: endOrigin.x + lb.midX * s, y: endOrigin.y + lb.midY * s)
-
-        // 1. Letter drains away into the strand at its old position.
-        let unfill = 1 - easeOut(phase(u, (0, 0.45)))
-        drawLetterFill(ctx, index: i, origin: startOrigin, scale: 1,
-                       fill: unfill, settle: 1 - phase(u, (0, 0.25)), seconds: seconds)
-
-        // 2. Letter pours back in at the target, settling to the title ink.
-        drawLetterFill(ctx, index: i, origin: endOrigin, scale: s,
-                       fill: easeOut(phase(u, (0.55, 1))), settle: phase(u, (0.75, 1)), seconds: seconds)
-
-        // 3. The strand between them: head leads from the old letter to the new one,
-        //    tail follows, so it stretches out mid-flight and is gone at both ends.
-        let headP = ease(phase(u, (0.05, 0.65)))
-        let tailP = ease(phase(u, (0.35, 0.95)))
-        guard headP > tailP else { return }
-        let head = CGPoint(x: from.x + (to.x - from.x) * headP, y: from.y + (to.y - from.y) * headP)
-        let tail = CGPoint(x: from.x + (to.x - from.x) * tailP, y: from.y + (to.y - from.y) * tailP)
-        let width = strandArrivalWidth * (1 + (s - 1) * u)
-        let wave = seconds * 2.4 + Double(i) * 2.1
-
-        // steamShape draws upwards; flip it vertically when the heading is below the title.
-        let up = head.y <= tail.y
-        var sc = ctx
-        if !up {
-            sc.translateBy(x: 0, y: tail.y * 2)
-            sc.scaleBy(x: 1, y: -1)
-        }
-        let length = max(abs(tail.y - head.y), 1)
-        // steamShape offsets its bottom by 35% of the drift, so solve for a drift and
-        // root that put the bottom exactly on the tail and the top on the head.
-        let drift = (head.x - tail.x) / 0.65
-        let rootX = tail.x - 0.35 * drift
-        let shape = steamShape(rootX: rootX, baseY: tail.y, length: length, width: width,
-                               drift: drift, from: 0, wave: wave, amplitude: 3)
-        let highlight = steamShape(rootX: rootX - width * 0.12, baseY: tail.y, length: length * 0.92,
-                                   width: width * 0.42, drift: drift, from: 0,
-                                   wave: wave, amplitude: 3)
-        // Brown as it leaves the letter, quickly turning faint light grey for the journey.
-        let grey = easeOut(phase(u, (0.05, 0.3)))
-        let alpha = 1 - (1 - transferStrandOpacity) * grey
-        sc.fill(shape, with: .color(steamOuter.opacity(alpha * (1 - grey))))
-        sc.fill(shape, with: .color(transferStrandColor.opacity(alpha * grey)))
-        if grey < 1 {
-            sc.fill(highlight, with: .color(steamInner.opacity(0.9 * alpha * (1 - grey))))
-        }
+    private var glide: (scale: CGFloat, offset: CGSize) {
+        guard handingOff, flies, let target else { return (1, .zero) }
+        return (target.height / wordmarkFrame.height,
+                CGSize(width: target.minX - wordmarkFrame.minX, height: target.minY - wordmarkFrame.minY))
     }
 
-    /// Letter i fills outward from where its strand lands (a wobbly, growing blob
-    /// clipped to the letter), starting steam brown and settling to the title ink.
-    static func drawLetter(_ ctx: GraphicsContext, index i: Int, origin: CGPoint, scale: CGFloat,
-                           progress t: Double, seconds: Double) {
-        drawLetterFill(ctx, index: i, origin: origin, scale: scale,
-                       fill: easeOut(phase(t, pourWindow(i))),
-                       settle: phase(t, settleWindow(i)),
-                       seconds: seconds)
-    }
+    // MARK: Timing
 
-    /// Draws letter i filled by a wobbly blob of radius `fill` (0…1 of the letter),
-    /// coloured steam brown blending to the title ink by `settle` (0…1).
-    static func drawLetterFill(_ ctx: GraphicsContext, index i: Int, origin: CGPoint, scale: CGFloat,
-                               fill f: Double, settle: Double, seconds: Double) {
-        guard f > 0 else { return }
-
-        var c = ctx
-        c.translateBy(x: origin.x, y: origin.y)
-        c.scaleBy(x: scale, y: scale)
-
-        let letter = letters[i]
-        let lb = letter.boundingRect
-        let centre = CGPoint(x: lb.midX, y: lb.midY + lb.height * 0.15)   // strands arrive from below
-        let r = hypot(lb.width, lb.height) * 0.8 * f
-        let wobble = 0.15 * (1 - f)
-        let blob = Path { p in
-            let n = 60
-            for j in 0...n {
-                let a = Double(j) / Double(n) * 2 * .pi
-                let rr = r * (1 + wobble * sin(4 * a + seconds * 6 + Double(i)))
-                let pt = CGPoint(x: centre.x + rr * cos(a), y: centre.y + rr * sin(a))
-                if j == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
-            }
-            p.closeSubpath()
+    private func run() async {
+        if reduceMotion {
+            // The finished icon and wordmark, still; then they fade away with
+            // the paper, and the real heading fades in.
+            wordmarkShown = true
+            guard await sleep(Self.reducedMotionHold) else { return }
+            withAnimation(.easeInOut(duration: Self.handOffDuration)) { handingOff = true }
+            guard await sleep(Self.handOffDuration) else { return }
+            onFinished?()
+            return
         }
 
-        var fc = c
-        fc.clip(to: blob)
-        fc.fill(letter, with: .color(steamOuter))
-        if settle > 0 {
-            fc.fill(letter, with: .color(titleInk.opacity(settle)))
-        }
+        guard await sleep(Self.leadIn) else { return }
+        playing = true
+
+        guard await sleep(Self.wordmarkAt) else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { wordmarkShown = true }
+
+        guard await sleep(Self.handOffAt - Self.wordmarkAt) else { return }
+        withAnimation(.easeInOut(duration: Self.handOffDuration)) { handingOff = true }
+
+        // A frame or two extra, so the wordmark has fully landed.
+        guard await sleep(Self.handOffDuration + 0.05) else { return }
+        onFinished?()
     }
 
-    /// Converts a string into one vector Path per glyph using Core Text (baseline at y = 0).
-    /// Ligatures are turned off so "ff" stays two separate letters, each with its own strand.
-    static func makeGlyphPaths(_ string: String, font: CTFont, tracking: CGFloat = 0) -> [Path] {
-        let attributed = NSAttributedString(
-            string: string,
-            attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font,
-                         NSAttributedString.Key(kCTKernAttributeName as String): tracking,
-                         NSAttributedString.Key(kCTLigatureAttributeName as String): 0])
-        let line = CTLineCreateWithAttributedString(attributed)
-        var result: [Path] = []
-
-        let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
-        for run in runs {
-            let count = CTRunGetGlyphCount(run)
-            var glyphs = [CGGlyph](repeating: 0, count: count)
-            var positions = [CGPoint](repeating: .zero, count: count)
-            CTRunGetGlyphs(run, CFRange(location: 0, length: count), &glyphs)
-            CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
-            for i in 0..<count {
-                guard let glyph = CTFontCreatePathForGlyph(font, glyphs[i], nil) else { continue }
-                // Core Text is y-up; SwiftUI is y-down, so flip each glyph.
-                var transform = CGAffineTransform(translationX: positions[i].x, y: positions[i].y)
-                    .scaledBy(x: 1, y: -1)
-                if let placed = glyph.copy(using: &transform) {
-                    result.append(Path(placed))
-                }
-            }
-        }
-        return result
+    /// False if the splash went away while waiting.
+    private func sleep(_ seconds: Double) async -> Bool {
+        (try? await Task.sleep(for: .seconds(seconds))) != nil
     }
-
-    // MARK: Helpers
-
-    static func phase(_ t: Double, _ window: (Double, Double)) -> Double {
-        min(max((t - window.0) / (window.1 - window.0), 0), 1)
-    }
-
-    static func ease(_ x: Double) -> Double {
-        x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2
-    }
-
-    /// Starts slow, speeds up — for the cup falling away.
-    static func easeIn(_ x: Double) -> Double { x * x * x }
-
-    /// Starts fast, settles gently — for the pour.
-    static func easeOut(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
 }
 
 // MARK: - Preview
@@ -777,31 +491,31 @@ enum CaffySteamRenderer {
     CaffyLaunchContainer {
         VStack(spacing: 20) {
             Spacer()
-            CaffyTitle(transition: .glide)
+            CaffyTitle()
             CaffyWordRollText("Your photos and places, turned into playlists that grow with you.")
                 .font(.title3)
-                .foregroundStyle(CaffySteamRenderer.cupMid)
+                .foregroundStyle(Theme.inkSoft)
                 .padding(.horizontal, 32)
             Spacer()
             Button {
             } label: {
                 Text("Get Started")
                     .font(.headline)
-                    .foregroundStyle(CaffySteamRenderer.rimCream)
+                    .foregroundStyle(Theme.ink)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
-                    .background(CaffySteamRenderer.titleInk, in: Capsule())
+                    .background(Theme.recordRed, in: Capsule())
             }
             .padding(.horizontal, 32)
             .caffyGlowIn(delay: 0.75)
             .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity)
-        .background(CaffySteamRenderer.background.opacity(0.35))
+        .background(Theme.paper)
     }
 }
 
 #Preview("Splash only") {
     let _ = Theme.registerFonts()
-    CaffySteamAnimation()
+    CaffyRecordLaunch()
 }

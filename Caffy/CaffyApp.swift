@@ -24,8 +24,8 @@ import UserNotifications
         WindowGroup {
             switch database.state {
             case .open(let container):
-                // The steaming-cup splash plays over everything on each launch, then
-                // flies the title to Home's "caffy" heading (or fades it during onboarding).
+                // The record-sleeve splash plays over everything on each launch, then
+                // flies the title to Home's or Welcome's "caffy" heading.
                 CaffyLaunchContainer {
                     Group {
                         if hasOnboarded {

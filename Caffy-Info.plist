@@ -4,7 +4,9 @@
 <dict>
 	<!--
 		Only the keys Xcode can't generate from the build settings; it merges
-		the rest in. Both are for background recording (`BackgroundRecording`).
+		the rest in. The first two are for background recording
+		(`BackgroundRecording`); the launch screen is paper, so it runs straight
+		into the launch animation (`CaffyLaunch`).
 	-->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
@@ -14,5 +16,10 @@
 	<array>
 		<string>fetch</string>
 	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 </dict>
 </plist>
