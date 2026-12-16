@@ -116,14 +116,14 @@ struct EraCollage: View {
             size: size
         )
             .frame(width: size.width, height: size.height)
-            .clipShape(.rect(cornerRadius: 10))
-            // A polaroid frame inside the marker outline.
+            .clipShape(.rect(cornerRadius: Theme.Radius.photo))
+            // A square polaroid frame inside the marker outline.
             .overlay {
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: Theme.Radius.photo)
                     .strokeBorder(Theme.card, lineWidth: 6)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: Theme.Radius.photo)
                     .strokeBorder(Theme.line, lineWidth: Theme.Stroke.thin)
             }
             .compositingGroup()

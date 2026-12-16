@@ -38,12 +38,12 @@ enum MemoryBurstStyle {
     static let photoAspect = 0.8
     static let photoOffset = CGSize(width: -0.2, height: -0.05)
     static let photoTilt = -6.0
-    static let photoCorner = 10.0
+    static let photoCorner: Double = Theme.Radius.photo
     static let photoBorder = 5.0
     static let coverScale = 0.82
     static let coverOffset = CGSize(width: 0.26, height: 0.14)
     static let coverTilt = 5.0
-    static let coverCorner = 4.0
+    static let coverCorner: Double = Theme.Radius.photo
     static let coverBorder = 4.0
     static let printIconScale = 0.16
     static let printShadowRadius = 0.0
@@ -56,7 +56,7 @@ enum MemoryBurstStyle {
 
     // Artwork chips riding on some filament tips.
     static let chipSize = 30.0
-    static let chipCorner = 7.0
+    static let chipCorner: Double = Theme.Radius.photo
     static let chipBorder = 2.0
     static let chipLengths = 0.6...0.86
     static let chipMaxTilt = 8.0

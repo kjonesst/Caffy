@@ -31,7 +31,7 @@ struct EraPrint: View {
                     size: CGSize(width: 180, height: 152)
                 )
                     .frame(height: 152)
-                    .clipShape(.rect(cornerRadius: Theme.Radius.sm))
+                    .clipShape(.rect(cornerRadius: Theme.Radius.photo))
                     .overlay(alignment: .bottomLeading) {
                         Text(era.startDate, format: .dateTime.month(.wide))
                             .font(Theme.caption)
@@ -60,8 +60,8 @@ struct EraPrint: View {
                 .padding(.bottom, 8)
             }
             .frame(width: 132, alignment: .leading)
-            // A sticker; the selected era turns sleeve teal.
-            .sticker(isSelected ? Theme.sleeveTeal : Theme.card, radius: 12)
+            // A square print sticker; the selected era turns sleeve teal.
+            .sticker(isSelected ? Theme.sleeveTeal : Theme.card, radius: Theme.Radius.photo)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open \(era.title), \(era.whenLabel)")

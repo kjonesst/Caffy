@@ -69,10 +69,10 @@ struct CoverAlbumSheet: View {
         let isHighlight = id == highlightID
         return PhotoThumbnail(assetIdentifier: id, seed: id, size: Self.tileSize, showsIcon: false)
             .aspectRatio(1, contentMode: .fill)
-            .clipShape(.rect(cornerRadius: 3))
+            .clipShape(.rect(cornerRadius: Theme.Radius.photo))
             .overlay {
                 if isHighlight {
-                    RoundedRectangle(cornerRadius: 3)
+                    RoundedRectangle(cornerRadius: Theme.Radius.photo)
                         .strokeBorder(palette.ink, lineWidth: 3)
                 }
             }

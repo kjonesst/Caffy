@@ -88,6 +88,8 @@ enum Theme {
         static let md: CGFloat = 14
         /// Cards and sheets.
         static let lg: CGFloat = 22
+        /// Era photos and the prints that hold them: square, like real prints.
+        static let photo: CGFloat = 0
     }
 
     enum Space {
