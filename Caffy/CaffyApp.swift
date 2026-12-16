@@ -30,6 +30,9 @@ import UserNotifications
                     Group {
                         if hasOnboarded {
                             ContentView()
+                                // Light, so the status bar stays dark on the paper;
+                                // song lists still follow the phone (`followsDeviceAppearance`).
+                                .paperAppearance()
                                 .transition(.opacity)
                         } else {
                             OnboardingView(startingAt: .launchStep) {

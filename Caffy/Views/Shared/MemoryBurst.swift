@@ -691,7 +691,7 @@ nonisolated struct Mulberry32 {
 #Preview("Dark") {
     MemoryBurst()
         .frame(height: 440)
-        .background(Theme.Night.paper)
+        .background(NightPaperBackground())
         .preferredColorScheme(.dark)
 }
 

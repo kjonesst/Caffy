@@ -414,19 +414,13 @@ struct OnboardingSymbolVisual: View {
     }
 }
 
-/// Paper by day, vinyl black by night, with the same fine grain.
+/// Paper by day; black card stock, with its own fibres and specks, by night.
 struct OnboardingBackground: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if colorScheme == .dark {
-            Theme.Night.paper
-                .overlay {
-                    Image("PaperGrain")
-                        .resizable(resizingMode: .tile)
-                        .opacity(OnboardingStyle.darkGrainOpacity)
-                }
-                .accessibilityHidden(true)
+            NightPaperBackground()
         } else {
             PaperBackground()
         }

@@ -49,6 +49,28 @@ enum Theme {
         static let shadow = Color(hex: 0x000000)
     }
 
+    /// The song lists on era cards are drawn as a piece of Apple Music: its
+    /// font (SF Pro) and its colours, which follow the phone's light and dark
+    /// mode. This is the one deliberate exception to Shantell Sans and to the
+    /// paper palette, so the list reads as Apple Music placed in the app.
+    enum AppleMusic {
+        static let background = Color(uiColor: .systemBackground)
+        static let title = Color(uiColor: .label)
+        static let subtitle = Color(uiColor: .secondaryLabel)
+        static let accessory = Color(uiColor: .tertiaryLabel)
+        static let separator = Color(uiColor: .separator)
+
+        static let titleFont = Font.body
+        static let subtitleFont = Font.subheadline
+        static let headerFont = Font.subheadline.weight(.semibold)
+
+        /// Cover art in a song row, and its corners.
+        static let artworkSide: CGFloat = 48
+        static let artworkCorner: CGFloat = 5
+        static let rowMinHeight: CGFloat = 64
+        static let artworkSpacing: CGFloat = 12
+    }
+
     // MARK: Shape
 
     /// Outline widths, in the `line` colour.

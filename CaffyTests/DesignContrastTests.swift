@@ -61,6 +61,19 @@ struct DesignContrastTests {
         #expect(EraPalette.marigold.current == .marigold)
     }
 
+    /// Night text still reads on the lightest mottling of the black card
+    /// stock (`PaperGrainDark` lightens vinyl black by up to 9% white).
+    @Test func nightTextReadsOnTheCardStock() {
+        let black = Self.rgb(Theme.Night.paper)
+        let lightest = RGBColor(
+            red: black.red + (1 - black.red) * 0.09,
+            green: black.green + (1 - black.green) * 0.09,
+            blue: black.blue + (1 - black.blue) * 0.09
+        )
+        #expect(Self.rgb(Theme.Night.ink).contrastRatio(with: lightest) >= 4.5)
+        #expect(Self.rgb(Theme.Night.inkSoft).contrastRatio(with: lightest) >= 4.5)
+    }
+
     @Test func oldErasShowTheNewInks() {
         let old = EraPalette(paperHex: 0xE9B44C, inkHex: 0x2E1C12, tapeHex: 0xFFF7EA, tapeOpacity: 0.78)
         #expect(EraPalette.current(old.inkHex) == EraPalette.darkInkHex)

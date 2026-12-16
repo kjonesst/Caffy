@@ -55,8 +55,6 @@ enum OnboardingStyle {
         caution: Theme.Night.redText
     )
 
-    static let darkGrainOpacity = 0.25
-
     // Spacing.
     static let horizontalPadding = 24.0
     static let copySpacing = 12.0

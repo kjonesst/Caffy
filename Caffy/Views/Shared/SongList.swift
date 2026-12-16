@@ -2,14 +2,17 @@ import SwiftUI
 
 /// A labelled group of songs in a `SongList`.
 struct SongSection: Identifiable {
-    /// Shown above the songs in the mono caption font. `nil` shows no label.
+    /// Shown above the songs, as Apple Music labels its sections. `nil` shows
+    /// no label.
     let title: String?
     let songs: [Song]
 
     var id: String { title ?? "" }
 }
 
-/// The cream panel of an era's songs, optionally in labelled groups.
+/// An era's songs, optionally in labelled groups, drawn as a piece of Apple
+/// Music (`Theme.AppleMusic`): its font and its light or dark list colours,
+/// cut out as a sticker and placed on the card.
 struct SongList: View {
     let sections: [SongSection]
     /// A listen button drawn above the songs (`EraListenButton` in its plain
@@ -81,11 +84,10 @@ struct SongList: View {
             ForEach(visible) { section in
                 if let title = section.title {
                     Text(title)
-                        .font(Theme.label)
-                        .tracking(Theme.labelTracking)
-                        .foregroundStyle(Theme.inkSoft)
+                        .font(Theme.AppleMusic.headerFont)
+                        .foregroundStyle(Theme.AppleMusic.subtitle)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 10)
+                        .padding(.top, 12)
                         .padding(.bottom, 2)
                         .accessibilityAddTraits(.isHeader)
                 }
@@ -98,24 +100,29 @@ struct SongList: View {
                 Button(action: showAll) {
                     HStack {
                         Text("See all \(songCount) songs")
-                            .font(Theme.label)
+                            .font(Theme.AppleMusic.titleFont)
+                            .foregroundStyle(Theme.AppleMusic.title)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.AppleMusic.accessory)
                     }
-                    .foregroundStyle(Theme.ink)
                     .frame(minHeight: 48)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.top, showsListenButton ? 10 : 4)
+        .padding(.horizontal, 12)
+        .padding(.top, showsListenButton ? 12 : 4)
         .padding(.bottom, showsListenButton ? 4 : 6)
         // A background shape rather than a clip, so the listen button's
-        // splash can still reach past the panel.
-        .sticker(Theme.card, radius: Self.cornerRadius)
+        // splash can still reach past the panel. Apple Music's list colour,
+        // outlined like the icon.
+        .sticker(Theme.AppleMusic.background, radius: Self.cornerRadius)
+        // Apple Music's light or dark list, as the phone is set, even on the
+        // always-light paper screens.
+        .followsDeviceAppearance()
     }
 
     /// The panel's small rounded corners.
@@ -193,25 +200,28 @@ struct SongRow: View {
     }
 
     private var row: some View {
-        HStack(spacing: 10) {
-            SongArtwork(url: song.artworkURL, seed: song.title, side: 42)
-                .frame(width: 42, height: 42)
-            .clipShape(.rect(cornerRadius: 2))
+        let side = Theme.AppleMusic.artworkSide
+        return HStack(spacing: Theme.AppleMusic.artworkSpacing) {
+            SongArtwork(url: song.artworkURL, seed: song.title, side: side)
+                .frame(width: side, height: side)
+                .clipShape(.rect(cornerRadius: Theme.AppleMusic.artworkCorner, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 1) {
+            // Set as Apple Music sets its Songs list: SF Pro, one line each.
+            VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
-                    .font(Theme.text(16, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
+                    .font(Theme.AppleMusic.titleFont)
+                    .foregroundStyle(Theme.AppleMusic.title)
                 Text(song.artist)
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.inkSoft)
+                    .font(Theme.AppleMusic.subtitleFont)
+                    .foregroundStyle(Theme.AppleMusic.subtitle)
             }
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 6)
-        .frame(minHeight: 58)
-        .overlay(alignment: .bottom) {
-            Theme.hairline.frame(height: 1)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The separator starts under the text, as in Apple Music.
+            .frame(minHeight: Theme.AppleMusic.rowMinHeight)
+            .overlay(alignment: .bottom) {
+                Theme.AppleMusic.separator.frame(height: 1 / 3)
+            }
         }
         // Read title and artist together in VoiceOver.
         .accessibilityElement(children: .combine)
