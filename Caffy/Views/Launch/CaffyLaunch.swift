@@ -501,7 +501,7 @@ struct CaffyRecordLaunch: View {
             } label: {
                 Text("Get Started")
                     .font(.headline)
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Theme.onRecordRed)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
                     .background(Theme.recordRed, in: Capsule())

@@ -26,7 +26,7 @@ struct AppleMusicRequiredPrompt: View {
             VStack(alignment: .leading, spacing: 14) {
                 Image(systemName: "music.note")
                     .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(Theme.onRecordRed)
+                    .foregroundStyle(Theme.onAccent)
                     .frame(width: 52, height: 52)
                     .sticker(Theme.sunsetMustard, radius: 26, stroke: Theme.Stroke.thin)
                     .accessibilityHidden(true)

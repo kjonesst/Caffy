@@ -91,16 +91,10 @@ struct CoverGuideSheet: View {
                         }
                     }
 
-                    Button {
+                    CoverGuideOpenButton(ink: palette.ink) {
                         dismiss()
                         openURL(playlistURL)
-                    } label: {
-                        Text("Open in Apple Music")
-                            .font(Theme.text(18, weight: .bold))
-                            .foregroundStyle(Theme.onRecordRed)
-                            .frame(maxWidth: .infinity, minHeight: 56)
                     }
-                    .buttonStyle(.sticker(.primary))
 
                     Button("Not now") { dismiss() }
                         .font(Theme.label)
@@ -123,6 +117,8 @@ struct CoverGuideSheet: View {
                 .frame(minHeight: proxy.size.height, alignment: .top)
                 .foregroundStyle(palette.ink)
             }
+            // The open button's splash reaches past the scroll view's edges.
+            .scrollClipDisabled()
         }
         .presentationDetents([.large])
         .presentationBackground(palette.paper)
@@ -188,5 +184,67 @@ struct CoverGuideSheet: View {
             return String(localized: "Taken \(date) · \(place)")
         }
         return String(localized: "Taken \(date)")
+    }
+}
+
+/// The guide's "Open in Apple Music" button. A tap presses the sticker down,
+/// throws the listen button's splash of ink lines (`SplashLines`) with a
+/// light tap, and leaves a moment later, so the burst is seen before the
+/// sheet closes. Reduce Motion skips the burst and the wait.
+struct CoverGuideOpenButton: View {
+    /// The sheet's ink, so the splash reads on every era's colour.
+    let ink: Color
+    /// Runs once, after the burst has mostly played.
+    let open: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Counts taps, for the splash and the haptic.
+    @State private var presses = 0
+    /// Set on the first tap, so a second during the burst does nothing.
+    @State private var isOpening = false
+
+    /// How long the splash plays before the sheet closes, as for the
+    /// profile button (`ProfileButton.sheetDelay`).
+    static let openDelay = Duration.milliseconds(320)
+
+    var body: some View {
+        Button {
+            guard !isOpening else { return }
+            isOpening = true
+            presses += 1
+            guard !reduceMotion else {
+                open()
+                return
+            }
+            Task {
+                try? await Task.sleep(for: Self.openDelay)
+                open()
+            }
+        } label: {
+            Text("Open in Apple Music")
+                .font(Theme.text(18, weight: .bold))
+                .foregroundStyle(Theme.onRecordRed)
+                .frame(maxWidth: .infinity, minHeight: 56)
+        }
+        .buttonStyle(.sticker(.primary))
+        .overlay {
+            SplashLines(color: ink, trigger: presses)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: presses)
+    }
+}
+
+#Preview("Open button") {
+    // Each tap replays the burst: `id` resets the button once it "opens".
+    @Previewable @State var opens = 0
+    VStack(spacing: 0) {
+        // A light era (ink splash) and a dark one (cream splash).
+        ForEach([(EraPalette.marigold.paper, EraPalette.marigold.ink), (Color(hex: 0x8A6A4A), Theme.Night.ink)], id: \.1) { paper, ink in
+            CoverGuideOpenButton(ink: ink) { opens += 1 }
+                .id(opens)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(paper)
+        }
     }
 }

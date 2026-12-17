@@ -26,12 +26,21 @@ struct ListenButtonLook {
     var isCapsule: Bool { kind != .plain }
 
     /// Listen is the main thing to do, so every listen button is a record-red
-    /// sticker with ink text, the same on every era.
+    /// sticker with white text, the same on every era.
     var fill: Color { Theme.recordRed }
 
-    var text: Color { Theme.onRecordRed }
+    /// White on the red, except while the mustard progress shows behind the
+    /// label (`overProgress`: loading, and "Playlist ready"), when white
+    /// wouldn't read: then ink, which reads on the red still showing too.
+    func text(overProgress: Bool) -> Color {
+        overProgress ? Theme.onAccent : Theme.onRecordRed
+    }
 
-    /// The progress bar, behind the label. Ink text reads on it too.
+    /// The pill's icon circle: white in every state, on the red and on the
+    /// mustard progress alike.
+    var iconCircle: Color { Theme.onRecordRed }
+
+    /// The progress bar, behind the label, under ink text.
     var progressFill: Color { Theme.sunsetMustard }
 
     /// The splash, the traced outline and the update dot: marker ink.

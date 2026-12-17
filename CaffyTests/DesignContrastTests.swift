@@ -31,17 +31,31 @@ struct DesignContrastTests {
             ("redText on paper", Theme.redText, Theme.paper),
             ("redText on card", Theme.redText, Theme.card),
             ("tealText on paper", Theme.tealText, Theme.paper),
-            ("ink on record red", Theme.onRecordRed, Theme.recordRed),
-            ("ink on sleeve teal", Theme.onRecordRed, Theme.sleeveTeal),
-            ("ink on mustard", Theme.onRecordRed, Theme.sunsetMustard),
+            // The listen button over its progress (loading, "Playlist
+            // ready"): ink on the mustard and on the red not yet reached.
+            ("ink on record red", Theme.onAccent, Theme.recordRed),
+            ("ink on sleeve teal", Theme.onAccent, Theme.sleeveTeal),
+            ("ink on mustard", Theme.onAccent, Theme.sunsetMustard),
             ("night ink on night paper", Theme.Night.ink, Theme.Night.paper),
             ("night inkSoft on night paper", Theme.Night.inkSoft, Theme.Night.paper),
             ("night ink on night card", Theme.Night.ink, Theme.Night.card),
-            ("ink on night record red", Theme.onRecordRed, Theme.Night.recordRed),
             ("night teal text", Theme.Night.tealText, Theme.Night.paper),
         ]
         for (name, text, ground) in pairs {
             #expect(Self.contrast(text, ground) >= 4.5, "\(name)")
+        }
+    }
+
+    /// White on record red is 3.7:1 (3.1:1 on the night red): kept, because
+    /// the red is the icon's own, and text on it is bold button labels, so
+    /// it's held to WCAG AA for large text, 3:1. Nothing else may use it.
+    @Test func whiteOnRecordRedPassesLargeTextAA() {
+        let pairs: [(String, Color, Color)] = [
+            ("white on record red", Theme.onRecordRed, Theme.recordRed),
+            ("white on night record red", Theme.onRecordRed, Theme.Night.recordRed),
+        ]
+        for (name, text, ground) in pairs {
+            #expect(Self.contrast(text, ground) >= 3, "\(name)")
         }
     }
 

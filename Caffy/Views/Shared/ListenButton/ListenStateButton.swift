@@ -88,10 +88,23 @@ struct ListenStateButton: View {
         if case .update = display.phase { true } else { false }
     }
 
+    /// Whether the mustard progress shows behind the label: it fills in
+    /// while loading, and stays full on "Playlist ready".
+    private var isOverProgress: Bool {
+        switch display.phase {
+        case .loading, .finished: true
+        default: false
+        }
+    }
+
+    /// The label's colour: white on the red, ink over the progress.
+    private var textColor: Color { look.text(overProgress: isOverProgress) }
+
     var body: some View {
         Button(action: action) {
             content
-                .foregroundStyle(look.text)
+                .foregroundStyle(textColor)
+                .animation(.easeOut(duration: 0.2), value: isOverProgress)
                 .frame(maxWidth: .infinity, minHeight: look.height)
                 .background { background }
                 .overlay {
@@ -162,7 +175,7 @@ struct ListenStateButton: View {
                 icon
                     .foregroundStyle(look.fill)
                     .frame(width: 48, height: 48)
-                    .background(look.text, in: .circle)
+                    .background(look.iconCircle, in: .circle)
                 labelWithDot
                     .frame(maxWidth: .infinity, alignment: .leading)
                 arrow
@@ -210,7 +223,7 @@ struct ListenStateButton: View {
             case .checking, .loading:
                 ProgressView()
                     .controlSize(look.kind == .pill ? .regular : .small)
-                    .tint(look.kind == .pill ? look.fill : look.text)
+                    .tint(look.kind == .pill ? look.fill : textColor)
             default:
                 Image(systemName: iconName)
                     .font(.system(size: look.iconSize, weight: display.isProblem || look.kind != .pill ? .bold : .regular))

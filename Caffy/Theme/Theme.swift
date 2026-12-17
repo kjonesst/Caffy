@@ -24,8 +24,12 @@ enum Theme {
 
     /// Primary: the record label and sun. The one thing to tap on a screen.
     static let recordRed = Color(hex: 0xE5533D)
-    /// Text and icons on `recordRed`, `sleeveTeal` and `sunsetMustard` fills.
-    static let onRecordRed = Color(hex: 0x1C1C1C)
+    /// Text and icons on `recordRed` and `Night.recordRed` fills: white.
+    /// 3.7:1 on record red (3.1:1 at night), which passes for the bold
+    /// labels it's used for (see `DesignContrastTests`).
+    static let onRecordRed = Color(hex: 0xFFFFFF)
+    /// Text and icons on `sleeveTeal` and `sunsetMustard` fills.
+    static let onAccent = Color(hex: 0x1C1C1C)
     /// Red used as text: links, era dates, error lines.
     static let redText = Color(hex: 0xB3381F)
     /// Secondary: the record sleeve. Secondary buttons, selection, progress.
