@@ -1,3 +1,4 @@
+import os
 import SwiftData
 import SwiftUI
 
@@ -6,6 +7,8 @@ struct ContentView: View {
     /// The SwiftData context provided by `.modelContainer` in `CaffyApp`.
     @Environment(\.modelContext) private var modelContext
     @Environment(PermissionsManager.self) private var permissions
+    /// `nil` in previews.
+    @Environment(AppDatabase.self) private var database: AppDatabase?
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTab: AppTab = .home
@@ -14,6 +17,18 @@ struct ContentView: View {
     /// Publishes era playlists when a listen button is tapped. Shared, so
     /// a card and its sheet show the same publishing state.
     @State private var eraPublisher: EraPublisher?
+    /// The era card open over everything, if any.
+    @State private var eraPresenter = EraPresenter()
+    /// Rediscover's requests to scroll Home to an era.
+    @State private var rediscovery = Rediscovery()
+    /// Backs the listening history up to iCloud Drive, and restores it.
+    @State private var historyBackups: HistoryBackupStore?
+    /// Tells coming back to Caffy from closing Control Center and the like.
+    @State private var timeAway = TimeAway()
+    /// Says which era a tapped notification is about.
+    @State private var notificationRouter = NotificationRouter.shared
+
+    private static let logger = Logger(subsystem: "com.kjonesst.caffy", category: "sync")
 
     var body: some View {
         // The system tab bar is hidden in favour of `FloatingTabBar`, but
@@ -35,15 +50,48 @@ struct ContentView: View {
                 .padding(.trailing, 14)
                 .padding(.top, 4)
         }
+        // While an era's card is open, VoiceOver reads only the card.
+        .accessibilityHidden(eraPresenter.era != nil)
+        // Above the floating controls, so the card covers them as a sheet would.
+        .overlay {
+            EraCardOverlay()
+        }
         .tint(Theme.ink)
+        .environment(librarySync)
         .environment(eraPublisher)
+        .environment(eraPresenter)
+        .environment(rediscovery)
+        .environment(historyBackups)
+        // Restored plays can give moments songs, so the eras are rebuilt.
+        .onChange(of: historyBackups?.restores) { _, restores in
+            if (restores ?? 0) > 0 { Task { await librarySync?.sync() } }
+        }
+        // Rediscover from the Library: switch to Home, which then scrolls.
+        .onChange(of: rediscovery.request) { _, request in
+            if request != nil { selectedTab = .home }
+        }
         // `.task` runs async work when the view appears, and cancels it if
         // the view goes away first.
         .task {
             if eraPublisher == nil {
                 eraPublisher = EraPublisher.live(context: modelContext)
             }
+            // Eras first: asking Apple Music about each published playlist
+            // takes a while, and the songs it finds can arrive a moment
+            // after the eras do. (`showEras` returns once the first sync is
+            // saved; the photo library is then watched in the background.)
             await showEras()
+            await EraNotifications.replan(context: modelContext)
+            if historyBackups == nil {
+                historyBackups = HistoryBackupStore(container: modelContext.container)
+            }
+            await historyBackups?.lookForOffer()
+            await historyBackups?.backUpIfDue()
+            await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music)
+        }
+        // A tapped notification opens its era's card.
+        .onChange(of: notificationRouter.pendingEraID, initial: true) { _, eraID in
+            openEra(fromNotification: eraID)
         }
         // Photo access granted later, say from Settings: switch to the real library.
         .onChange(of: permissions.photos) { _, access in
@@ -52,17 +100,34 @@ struct ContentView: View {
             }
         }
         // The user may have changed access in Settings while away, and has
-        // probably listened to something. Each read of the music library
-        // narrows down when those plays happened, so record on every return,
-        // and sync if anything new was played.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                Task { await permissions.refresh() }
-                Task {
-                    guard let librarySync, let summary = await librarySync.recordListening(), summary.newPlays > 0 else { return }
-                    await librarySync.sync()
-                }
+        // probably listened to something.
+        .onChange(of: scenePhase) { old, phase in
+            // Leaving: plan notifications around the eras just opened.
+            if phase == .background {
+                Task { await EraNotifications.replan(context: modelContext) }
+                // About once a day, as the user leaves.
+                Task { await historyBackups?.backUpIfDue() }
             }
+            guard timeAway.phaseChanged(from: old, to: phase) else { return }
+            Task { await permissions.refresh() }
+            // Songs added to Caffy's playlists in Apple Music while away.
+            Task { await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music) }
+            Task {
+                // Back from the first listen: ask for notifications now.
+                _ = await EraNotifications.askIfDue()
+                await librarySync?.catchUp()
+                await EraNotifications.replan(context: modelContext)
+            }
+        }
+    }
+
+    /// Opens the era a tapped notification is about, if it's still there.
+    private func openEra(fromNotification eraID: String?) {
+        guard let eraID else { return }
+        notificationRouter.pendingEraID = nil
+        let descriptor = FetchDescriptor<Era>(predicate: #Predicate { $0.eraID == eraID })
+        if let era = try? modelContext.fetch(descriptor).first {
+            eraPresenter.present(era)
         }
     }
 
@@ -70,19 +135,18 @@ struct ContentView: View {
     /// changes). Without it, shows the sample eras instead.
     private func showEras() async {
         if permissions.photos.isGranted {
-            let sync = librarySync ?? LibrarySync.live(context: modelContext)
+            let sync = librarySync ?? LibrarySync.live(context: modelContext, recorder: database?.recorder())
             librarySync = sync
             switch await sync.sync() {
-            case .synced, .queued:
+            case .synced, .queued, .failed:
+                // After a failure too (Home shows a notice), so the next
+                // change to the photo library tries again.
                 await sync.observeLibraryChanges()
                 return
             case .noAccess:
                 // PhotoKit disagrees with the app's permission state (DEBUG's
                 // `-fakePermissions` can do this), so fall back to samples.
                 break
-            case .failed(let reason):
-                print("Library sync failed: \(reason)")
-                return
             }
         }
         await loadSampleDataIfNeeded()
@@ -94,7 +158,7 @@ struct ContentView: View {
         do {
             try await SampleData.insertIfNeeded(into: modelContext)
         } catch {
-            print("Failed to load sample data: \(error)")
+            Self.logger.error("Loading sample data failed: \(String(describing: error), privacy: .public)")
         }
     }
 }

@@ -82,6 +82,16 @@ struct CatalogBatcherTests {
         #expect(await catalog.requests.count == 1)
     }
 
+    @Test func eachBatchNarrowsDownItsOwnBadID() async throws {
+        // Ids 37 and 237 can't be decoded; each is narrowed down in its own batch.
+        let catalog = Catalog(badIDs: ["37", "237"])
+
+        let result = try await CatalogBatcher.fetch(Self.ids(300), batchSize: 100) { try await catalog.fetch($0) }
+
+        #expect(result.undecodableIDs == ["37", "237"])
+        #expect(result.items.count == 298)
+    }
+
     @Test func nothingToFetchMakesNoRequest() async throws {
         let catalog = Catalog()
 

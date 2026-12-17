@@ -30,13 +30,17 @@ nonisolated enum CoverAlbumError: Error, Equatable {
 
 /// The real album, through PhotoKit.
 ///
-/// Found by the id saved when Caffy made it; if that's gone (the user deleted
-/// the album), by its name; otherwise made again.
+/// Found only by the id saved when Caffy made it; if that's gone (the user
+/// deleted the album), it's made again. Caffy never looks albums up by name,
+/// so it can't add photos to an album the user made that happens to be called
+/// "Caffinated".
 nonisolated struct PhotoKitCoverAlbum: CoverAlbum {
     static let title = "Caffinated"
     static let albumIDKey = "coverAlbumID"
 
-    var defaults: UserDefaults = .standard
+    /// Where the album's id is kept. `UserDefaults` is thread-safe but not
+    /// marked `Sendable`, so it's looked up when needed rather than stored.
+    private var defaults: UserDefaults { .standard }
 
     func add(photo assetIdentifier: String) async throws {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
@@ -69,15 +73,8 @@ nonisolated struct PhotoKitCoverAlbum: CoverAlbum {
     }
 
     private func existingAlbum() -> PHAssetCollection? {
-        if let id = defaults.string(forKey: Self.albumIDKey),
-           let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject {
-            return album
-        }
-        let options = PHFetchOptions()
-        options.predicate = NSPredicate(format: "title == %@", Self.title)
-        let found = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: options).firstObject
-        if let found { defaults.set(found.localIdentifier, forKey: Self.albumIDKey) }
-        return found
+        guard let id = defaults.string(forKey: Self.albumIDKey) else { return nil }
+        return PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject
     }
 
     private func createAlbum() async throws -> PHAssetCollection {
@@ -97,6 +94,7 @@ nonisolated struct PhotoKitCoverAlbum: CoverAlbum {
 
 /// Carries the new album's id out of PhotoKit's change block, which runs
 /// once, before `performChanges` returns, so there's no shared access.
-private final class PlaceholderID: @unchecked Sendable {
+/// `nonisolated` because the change block runs off the main actor.
+nonisolated private final class PlaceholderID: @unchecked Sendable {
     var value: String?
 }

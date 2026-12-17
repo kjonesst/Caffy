@@ -20,9 +20,35 @@ actor FakePlaylistPublisher: PlaylistPublishing {
         calls.filter { if case .fetch = $0 { false } else { true } }
     }
 
+    /// When on, writes report the playlist without its tracks, as Apple
+    /// Music can while Sync Library is still catching up. The tracks are
+    /// still saved, so a later fetch sees them.
+    private var reportsTracksLate = false
+
     /// Removes a playlist, as if the user deleted it in Apple Music.
     func delete(_ id: String) {
         playlists[id] = nil
+    }
+
+    /// Sets a playlist's tracks, as if the user edited it in Apple Music.
+    func userSetTracks(of id: String, to catalogIDs: [String]) {
+        playlists[id]?.tracks = Self.tracks(catalogIDs)
+    }
+
+    /// Renames a playlist, as if the user did it in Apple Music.
+    func userRename(_ id: String, to name: String) {
+        playlists[id]?.name = name
+    }
+
+    func reportTracksLate(_ late: Bool) {
+        reportsTracksLate = late
+    }
+
+    private func reported(_ playlist: PublishedPlaylist) -> PublishedPlaylist {
+        guard reportsTracksLate else { return playlist }
+        var late = playlist
+        late.tracks = []
+        return late
     }
 
     func create(name: String, description: String?, catalogIDs: [String]) async throws -> PublishedPlaylist {
@@ -33,12 +59,27 @@ actor FakePlaylistPublisher: PlaylistPublishing {
             id: id, name: name, url: URL(string: "https://music.example/\(id)"), tracks: Self.tracks(catalogIDs)
         )
         playlists[id] = playlist
-        return playlist
+        return reported(playlist)
+    }
+
+    private var isHeld = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    /// Fetches from now on wait for `releaseFetches()`, and then answer with
+    /// the playlist as it was when they were made.
+    func holdFetches() { isHeld = true }
+
+    func releaseFetches() {
+        isHeld = false
+        waiting.forEach { $0.resume() }
+        waiting = []
     }
 
     func playlist(id: String) async throws -> PublishedPlaylist? {
         calls.append(.fetch(id: id))
-        return playlists[id]
+        let playlist = playlists[id]
+        if isHeld { await withCheckedContinuation { waiting.append($0) } }
+        return playlist
     }
 
     func replaceTracks(of id: String, with catalogIDs: [String]) async throws -> PublishedPlaylist {
@@ -46,7 +87,7 @@ actor FakePlaylistPublisher: PlaylistPublishing {
         guard var playlist = playlists[id] else { throw PlaylistPublishingError.playlistNotFound(id: id) }
         playlist.tracks = Self.tracks(catalogIDs)
         playlists[id] = playlist
-        return playlist
+        return reported(playlist)
     }
 
     func rename(_ id: String, to name: String) async throws -> PublishedPlaylist {
@@ -77,6 +118,47 @@ actor FakeCatalogLookup: CatalogSongLookup {
     func songs(catalogIDs: [String]) async throws -> [String: CatalogSong] {
         lookups.append(catalogIDs)
         return known.filter { catalogIDs.contains($0.key) }
+    }
+}
+
+/// A catalog with art for every song, whose lookups a test can make fail or
+/// hold up.
+actor UnreliableCatalogLookup: CatalogSongLookup {
+    private var failingIDs: Set<String>
+    private var isHeld = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var lookups: [[String]] = []
+    private(set) var mostAtOnce = 0
+    private var underWay = 0
+
+    /// - Parameter ids: a lookup asking for any of these fails.
+    init(failingFor ids: Set<String> = []) {
+        failingIDs = ids
+    }
+
+    func recover() { failingIDs = [] }
+
+    /// Lookups from now on wait for `release()`, even if they're cancelled.
+    func hold() { isHeld = true }
+
+    func release() {
+        isHeld = false
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+
+    static func art(_ id: String) -> URL? { URL(string: "https://art.example/\(id).jpg") }
+
+    func songs(catalogIDs: [String]) async throws -> [String: CatalogSong] {
+        lookups.append(catalogIDs)
+        underWay += 1
+        mostAtOnce = max(mostAtOnce, underWay)
+        defer { underWay -= 1 }
+        if isHeld { await withCheckedContinuation { waiting.append($0) } } else { await Task.yield() }
+        if !failingIDs.isDisjoint(with: catalogIDs) { throw URLError(.timedOut) }
+        return Dictionary(uniqueKeysWithValues: catalogIDs.map {
+            ($0, CatalogSong(id: $0, title: "Title \($0)", artist: "Artist \($0)", artworkURL: Self.art($0)))
+        })
     }
 }
 

@@ -12,7 +12,8 @@ import SwiftData
 /// Fields added after the first release are optional, so an existing
 /// database gains them on its own when the app updates.
 @Model
-final class CaffyPlaylist {
+nonisolated final class CaffyPlaylist {
+    /// The era's title with its when-label (see `EraContent.playlistName`).
     var name: String
     var lastUpdated: Date
 
@@ -26,6 +27,11 @@ final class CaffyPlaylist {
     /// The catalog ids last published, in order.
     var publishedSongIDs: [String]?
     var lastPublished: Date?
+    /// Songs the user added to the published playlist in Apple Music, in
+    /// playlist order, as last read by `EraPublisher.refreshAppleMusicAdditions`.
+    /// Shown with the era's songs. `nil` until read; read again on every
+    /// launch and return to the app, so it's never kept anywhere durable.
+    var addedInAppleMusic: [Song]?
 
     init(name: String, lastUpdated: Date) {
         self.name = name

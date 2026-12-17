@@ -7,9 +7,13 @@ import SwiftData
 /// one on the genre river, and each era owns one self-updating playlist.
 ///
 /// Fields added after the first release are optional or have a default, so
-/// an existing database gains them on its own when the app updates.
+/// an existing database gains them on its own when the app updates. Add them
+/// to `Values` too, or a sync won't save them.
+///
+/// `nonisolated` so a sync can read eras off the main actor, in a context of
+/// its own. Objects never leave the context they were read in.
 @Model
-final class Era {
+nonisolated final class Era {
     /// The id of the `EraDraft` this was saved from, so the next sync can find
     /// it again. `nil` for sample data.
     var eraID: String?
@@ -18,8 +22,15 @@ final class Era {
     /// kinds later never stops an existing database from opening. Use `kind`.
     var kindRaw: String = "home"
 
-    /// Frozen eras are never re-cut, renamed or recoloured again.
+    /// Frozen eras are never re-cut, renamed or recoloured again, except that
+    /// the title gets its places once they're known (see `hasUnknownPlaces`),
+    /// and was written again once (see `EraStore.retitledFrozenErasKey`).
     var isFrozen: Bool = false
+
+    /// Whether the title was written before all the era's places had been
+    /// looked up (offline, say), so it's written again once they have. `nil`
+    /// for sample data and eras saved before this was kept.
+    var hasUnknownPlaces: Bool?
 
     /// `EraBoundaryReason`'s raw value: why the era starts where it does.
     var startReasonRaw: String?
@@ -60,11 +71,16 @@ final class Era {
     /// Once the era is frozen, it takes these once and then keeps them.
     var addedSongs: [EraSong]?
 
-    /// This era's near songs that something besides a seeded play backs up
-    /// (see `EraPipeline.corroboratedSongIDs`), sorted. Only read when
-    /// `seededPlaysNeedCorroboration` is on. `nil` until a sync has worked
-    /// it out, and then nothing is left out.
-    var corroboratedSongIDs: [String]?
+    /// Songs played near this era's moments that its playlist leaves out,
+    /// because they belong to the era they were added in (see
+    /// `SeededSongHomes`), sorted. `nil` until a sync has worked it out, and
+    /// then nothing is left out.
+    var returnedSongIDs: [String]?
+
+    /// How many of the playlist's songs belong to each genre, for the genre
+    /// river. Counted when a sync saves the era's songs, so the Library never
+    /// has to build every playlist to draw the river. `nil` until counted.
+    var genreCounts: [GenreCount]?
 
     /// The photos and songs in this era. Deleting an era deletes its moments.
     @Relationship(deleteRule: .cascade, inverse: \Moment.era)
@@ -92,6 +108,16 @@ final class Era {
 
     var isCurrent: Bool { endDate == nil }
 
+    /// Whether this is one of the example eras shown before photo access is
+    /// granted, rather than an era built from the user's own photos. Sample
+    /// eras run through the real pipeline, so they have an `eraID` too: it
+    /// comes from their sample moments, whose ids all start with
+    /// `SampleData.idPrefix`.
+    var isSample: Bool {
+        guard let eraID else { return true }
+        return eraID.hasPrefix(SampleData.idPrefix)
+    }
+
     var kind: EraKind {
         get { EraKind(rawValue: kindRaw) ?? .home }
         set { kindRaw = newValue.rawValue }
@@ -101,6 +127,11 @@ final class Era {
     /// Moments a sync has just deleted are left out (see `isLive`).
     var momentsNewestFirst: [Moment] {
         moments.filter(\.isLive).sorted { $0.date > $1.date }
+    }
+
+    /// The newest moment, found without sorting them all.
+    var newestMoment: Moment? {
+        moments.lazy.filter(\.isLive).max { $0.date < $1.date }
     }
 
     /// The era's playlist: songs played near its moments, then songs added to
@@ -118,12 +149,12 @@ final class Era {
         EraPlaylist.build(
             momentSongs: momentsNewestFirst.map(\.matches),
             added: addedSongs ?? [],
-            corroborated: corroboratedSongIDs.map(Set.init)
+            returned: Set(returnedSongIDs ?? [])
         )
     }
 }
 
-extension Era {
+nonisolated extension Era {
     /// Copies an era worked out by the pipeline, except its moments and
     /// playlist. Only what changed is set (see `assign`).
     func update(from built: BuiltEra) {
@@ -131,6 +162,7 @@ extension Era {
         assign(draft.id, to: \.eraID)
         assign(draft.kind.rawValue, to: \.kindRaw)
         assign(built.isFrozen, to: \.isFrozen)
+        assign(built.hasUnknownPlaces, to: \.hasUnknownPlaces)
         assign(draft.startReason.rawValue, to: \.startReasonRaw)
         assign(draft.centre?.latitude, to: \.centreLatitude)
         assign(draft.centre?.longitude, to: \.centreLongitude)
@@ -140,7 +172,7 @@ extension Era {
         assign(draft.start, to: \.startDate)
         assign(draft.end, to: \.endDate)
         assign(built.palette, to: \.colors)
-        assign(built.corroboratedSongIDs.sorted(), to: \.corroboratedSongIDs)
+        assign(built.returnedSongIDs.sorted(), to: \.returnedSongIDs)
     }
 
     /// This era as the pipeline needs it once frozen, or `nil` for an era the
@@ -165,13 +197,84 @@ extension Era {
         return FrozenEra(
             draft: draft,
             content: EraContent(title: title, summary: summary, whenLabel: whenLabel),
-            palette: palette
+            palette: palette,
+            addedSongIDs: Set((addedSongs ?? []).map(\.song.id)),
+            hasUnknownPlaces: hasUnknownPlaces
         )
     }
 }
 
+nonisolated extension Era {
+    /// Every attribute, as plain values that can move between contexts (see
+    /// `EraChanges`).
+    struct Values: Sendable {
+        private let eraID: String?
+        private let kindRaw: String
+        private let isFrozen: Bool
+        private let hasUnknownPlaces: Bool?
+        private let startReasonRaw: String?
+        private let centreLatitude: Double?
+        private let centreLongitude: Double?
+        private let title: String
+        private let whenLabel: String
+        private let summary: String
+        private let startDate: Date
+        private let endDate: Date?
+        private let colors: EraPalette?
+        private let addedSongs: [EraSong]?
+        private let returnedSongIDs: [String]?
+        private let genreCounts: [GenreCount]?
+
+        init(_ era: Era) {
+            eraID = era.eraID
+            kindRaw = era.kindRaw
+            isFrozen = era.isFrozen
+            hasUnknownPlaces = era.hasUnknownPlaces
+            startReasonRaw = era.startReasonRaw
+            centreLatitude = era.centreLatitude
+            centreLongitude = era.centreLongitude
+            title = era.title
+            whenLabel = era.whenLabel
+            summary = era.summary
+            startDate = era.startDate
+            endDate = era.endDate
+            colors = era.colors
+            addedSongs = era.addedSongs
+            returnedSongIDs = era.returnedSongIDs
+            genreCounts = era.genreCounts
+        }
+
+        /// A new era with these values, not yet in any context.
+        func makeEra() -> Era {
+            let era = Era(title: title, whenLabel: whenLabel, summary: summary, startDate: startDate, palette: colors ?? .rust)
+            apply(to: era)
+            return era
+        }
+
+        /// Sets only what's different.
+        func apply(to era: Era) {
+            era.assign(eraID, to: \.eraID)
+            era.assign(kindRaw, to: \.kindRaw)
+            era.assign(isFrozen, to: \.isFrozen)
+            era.assign(hasUnknownPlaces, to: \.hasUnknownPlaces)
+            era.assign(startReasonRaw, to: \.startReasonRaw)
+            era.assign(centreLatitude, to: \.centreLatitude)
+            era.assign(centreLongitude, to: \.centreLongitude)
+            era.assign(title, to: \.title)
+            era.assign(whenLabel, to: \.whenLabel)
+            era.assign(summary, to: \.summary)
+            era.assign(startDate, to: \.startDate)
+            era.assign(endDate, to: \.endDate)
+            era.assign(colors, to: \.colors)
+            era.assign(addedSongs, to: \.addedSongs)
+            era.assign(returnedSongIDs, to: \.returnedSongIDs)
+            era.assign(genreCounts, to: \.genreCounts)
+        }
+    }
+}
+
 /// Both values, or `nil` if either is missing.
-private func both<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
+private nonisolated func both<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
     guard let a, let b else { return nil }
     return (a, b)
 }

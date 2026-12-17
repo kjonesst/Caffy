@@ -1,6 +1,6 @@
 import SwiftData
 
-extension PersistentModel {
+nonisolated extension PersistentModel {
     /// Sets `keyPath` to `value`, but only when it's different.
     ///
     /// SwiftData counts every assignment as a change, even of an equal

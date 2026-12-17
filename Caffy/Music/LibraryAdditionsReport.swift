@@ -30,9 +30,9 @@ nonisolated struct LibraryAdditionsReport: Equatable, Sendable {
     /// - `observed`: at least one near play Caffy saw happen (or not known);
     /// - `seededOnly`: every near play is seeded, a last-played date from
     ///   before recording (`EraPlaylist.NearEvidence.isSeededOnly`); in
-    ///   practice one play, since seeded plays are one per song;
-    /// - `flagWouldDrop`: seeded-only songs that aren't corroborated, which
-    ///   `seededPlaysNeedCorroboration` would leave out.
+    ///   practice one play, since seeded plays are one per song.
+    ///
+    /// `fates` says what happens to the seeded-only songs, and why.
     struct PlaylistSplit: Equatable, Sendable {
         var total = 0
         var near = 0
@@ -41,11 +41,11 @@ nonisolated struct LibraryAdditionsReport: Equatable, Sendable {
         var seededOnly = 0
         var added = 0
         var loose = 0
-        var flagWouldDrop = 0
+        var fates = FateCounts()
 
         init(
             total: Int = 0, near: Int = 0, multiMoment: Int = 0, observed: Int = 0,
-            seededOnly: Int = 0, added: Int = 0, loose: Int = 0, flagWouldDrop: Int = 0
+            seededOnly: Int = 0, added: Int = 0, loose: Int = 0, fates: FateCounts = FateCounts()
         ) {
             self.total = total
             self.near = near
@@ -54,14 +54,14 @@ nonisolated struct LibraryAdditionsReport: Equatable, Sendable {
             self.seededOnly = seededOnly
             self.added = added
             self.loose = loose
-            self.flagWouldDrop = flagWouldDrop
+            self.fates = fates
         }
 
         /// - Parameters:
         ///   - momentSongs: each moment's songs, newest moment first.
         ///   - playlist: the era's playlist as built from them.
-        ///   - corroborated: `nil` when not known; then nothing would drop.
-        init(momentSongs: [[EraSong]], added: [EraSong], playlist: [EraSong], corroborated: Set<String>?) {
+        ///   - fates: what happens to each seeded-only song, by song id.
+        init(momentSongs: [[EraSong]], added: [EraSong], playlist: [EraSong], fates: [String: SeededSongHomes.Fate]) {
             let evidence = EraPlaylist.nearEvidence(momentSongs: momentSongs).values
             total = playlist.count
             near = evidence.count
@@ -70,26 +70,68 @@ nonisolated struct LibraryAdditionsReport: Equatable, Sendable {
             seededOnly = evidence.count { $0.isSeededOnly }
             self.added = added.count
             loose = playlist.count { $0.evidence == .loosePlay }
-            flagWouldDrop = corroborated.map { corroborated in
-                EraPlaylist.dropped(EraPlaylist.nearEvidence(momentSongs: momentSongs), corroborated: corroborated).count
-            } ?? 0
+            self.fates = FateCounts(fates.values)
         }
 
         /// A saved era's split.
         @MainActor
-        init(_ era: Era) {
+        init(_ era: Era, fates: [String: SeededSongHomes.Fate]) {
             let moments = era.momentsNewestFirst
             self.init(
                 momentSongs: moments.map(\.matches),
                 added: era.addedSongs ?? [],
                 playlist: era.songs(in: moments),
-                corroborated: era.corroboratedSongIDs.map(Set.init)
+                fates: fates
             )
         }
 
         var text: String {
             "playlist: \(total) · near \(near) (multi-moment \(multiMoment) · observed \(observed) · seeded-only \(seededOnly))"
-                + " · added \(added) · loose \(loose) · flag would drop \(flagWouldDrop)"
+                + " · added \(added) · loose \(loose)"
+        }
+    }
+
+    /// How many of an era's seeded-only songs go back to the era they were
+    /// added in, and why the others stay (see `SeededSongHomes.Fate`).
+    struct FateCounts: Equatable, Sendable {
+        var returned = 0
+        var addedInEra = 0
+        var playedInEra = 0
+        var discovered = 0
+        var noHome = 0
+        var unknownDate = 0
+
+        init(
+            returned: Int = 0, addedInEra: Int = 0, playedInEra: Int = 0,
+            discovered: Int = 0, noHome: Int = 0, unknownDate: Int = 0
+        ) {
+            self.returned = returned
+            self.addedInEra = addedInEra
+            self.playedInEra = playedInEra
+            self.discovered = discovered
+            self.noHome = noHome
+            self.unknownDate = unknownDate
+        }
+
+        init(_ fates: some Sequence<SeededSongHomes.Fate>) {
+            for fate in fates {
+                switch fate {
+                case .returned: returned += 1
+                case .addedInEra: addedInEra += 1
+                case .playedInEra: playedInEra += 1
+                case .discovered: discovered += 1
+                case .noHome: noHome += 1
+                case .unknownDate: unknownDate += 1
+                }
+            }
+        }
+
+        var staying: Int { addedInEra + playedInEra + discovered + noHome + unknownDate }
+
+        var text: String {
+            "seeded-only \(returned + staying): back to their own era \(returned) · stay \(staying)"
+                + " (added here \(addedInEra) · discovered \(discovered) · played since \(playedInEra)"
+                + " · no home \(noHome) · date unknown \(unknownDate))"
         }
     }
 
@@ -266,6 +308,9 @@ nonisolated struct LibraryAdditionsReport: Equatable, Sendable {
                 lines.append("  \(row.raw) / \(row.played) / \(row.afterBulkDays) / \(row.afterAlbums)")
                 if let playlist = row.playlist {
                     lines.append("  \(playlist.text)")
+                    if playlist.seededOnly > 0 {
+                        lines.append("  \(playlist.fates.text)")
+                    }
                 }
                 for (rank, candidate) in row.top.enumerated() {
                     let song = candidate.snapshot

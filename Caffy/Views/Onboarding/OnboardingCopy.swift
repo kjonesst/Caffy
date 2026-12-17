@@ -65,6 +65,11 @@ enum OnboardingCopy {
             )
         ]
         static let footnote: LocalizedStringResource = "There's no player in Caffy. Listen where you already do, in Apple Music."
+
+        // The decorative photo + song → playlist visual. VoiceOver skips it.
+        static let photoTime: LocalizedStringResource = "2:40 PM"
+        static let songTime: LocalizedStringResource = "2:38 PM"
+        static let playlistName: LocalizedStringResource = "Summer in Lisbon"
     }
 
     enum Privacy {
@@ -89,7 +94,7 @@ enum OnboardingCopy {
             OnboardingPointContent(
                 symbol: "lock.iphone",
                 title: "Photos stay on your device",
-                detail: "Caffy reads where and when they were taken. Nothing is uploaded."
+                detail: "Caffy reads where and when they were taken, and your photos aren't uploaded. Place names are looked up with Apple Maps."
             )
         ]
     }

@@ -19,7 +19,10 @@ struct CoverGuideSheet: View {
     @Environment(\.openURL) private var openURL
     @AppStorage("showsCoverGuide") private var showsCoverGuide = true
 
-    private static let photoSize = CGSize(width: 220, height: 220)
+    /// Small enough to sit beside the walkthrough, so the Open in Apple
+    /// Music button stays on screen without scrolling.
+    private static let photoSize = CGSize(width: 150, height: 150)
+    private static let phoneWidth: CGFloat = 124
 
     @State private var showsAlbum = false
 
@@ -32,7 +35,7 @@ struct CoverGuideSheet: View {
             showsIcon: false
         )
         .frame(width: Self.photoSize.width, height: Self.photoSize.height)
-        .padding(8)
+        .padding(6)
         .background(.white)
         .rotationEffect(.degrees(-2))
         .shadow(color: .black.opacity(0.18), radius: 10, y: 6)
@@ -53,46 +56,14 @@ struct CoverGuideSheet: View {
                 Text("Give it this era's photo as its cover.")
                     .font(Theme.display(17))
 
-                VStack(spacing: 6) {
-                    // In the album, the print opens it; otherwise it's just the photo.
-                    if isInAlbum {
-                        Button {
-                            showsAlbum = true
-                        } label: {
-                            photoPrint
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Show the \(PhotoKitCoverAlbum.title) album")
-                        .accessibilityHint("Shows every era's cover photo")
-                    } else {
-                        photoPrint
-                            .accessibilityHidden(true)
-                    }
-
-                    if let highlight {
-                        Text(caption(for: highlight))
-                            .font(Theme.handwritten(24))
-                            .multilineTextAlignment(.center)
-                    }
-                    if isInAlbum {
-                        Text("Tap the photo to see the \(PhotoKitCoverAlbum.title) album")
-                            .font(Theme.mono(11))
-                            .opacity(0.8)
-                    }
+                // The photo, with the steps acted out on a small phone beside it.
+                HStack(alignment: .top, spacing: 12) {
+                    photoColumn(highlight: highlight)
+                        .frame(maxWidth: .infinity)
+                    CoverWalkthrough(era: era, photoID: photoID, isInAlbum: isInAlbum, phoneWidth: Self.phoneWidth)
+                        .frame(width: Self.phoneWidth + 24)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    step(1, "Tap Open in Apple Music below.")
-                    step(2, "In the playlist, tap ••• and then Edit.")
-                    if isInAlbum {
-                        step(3, "Tap the cover and choose Choose Photo.")
-                        step(4, "Open Albums, then \(PhotoKitCoverAlbum.title), and pick this photo.")
-                    } else {
-                        step(3, "Tap the cover, choose Choose Photo, and pick this photo.")
-                    }
-                }
+                .padding(.top, 4)
 
                 if isInAlbum {
                     Label {
@@ -140,16 +111,54 @@ struct CoverGuideSheet: View {
         }
     }
 
-    private func step(_ number: Int, _ text: LocalizedStringKey) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(number)")
-                .font(Theme.mono(13, medium: true))
-                .frame(width: 22, height: 22)
-                .background(era.palette.ink.opacity(0.12), in: .circle)
-            Text(text)
-                .font(Theme.display(16))
-                .fixedSize(horizontal: false, vertical: true)
+    /// The print, its date, and (when it's in the album) how to open the album.
+    private func photoColumn(highlight: Moment?) -> some View {
+        VStack(spacing: 8) {
+            // In the album, the print opens it; otherwise it's just the photo.
+            if isInAlbum {
+                Button {
+                    showsAlbum = true
+                } label: {
+                    photoPrint
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show the \(PhotoKitCoverAlbum.title) album")
+                .accessibilityHint("Shows every era's cover photo")
+            } else {
+                photoPrint
+                    .accessibilityHidden(true)
+            }
+
+            if let highlight {
+                Text(caption(for: highlight))
+                    .font(Theme.handwritten(22))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if isInAlbum {
+                Text("Tap the photo to see the \(PhotoKitCoverAlbum.title) album")
+                    .font(Theme.mono(11))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .opacity(0.8)
+            }
         }
+        .padding(.top, 8)
+    }
+
+    /// The steps in words, which VoiceOver reads for `CoverWalkthrough`.
+    static func writtenSteps(isInAlbum: Bool) -> [String] {
+        var steps = [
+            String(localized: "1. Tap Open in Apple Music below."),
+            String(localized: "2. In the playlist, tap ••• and then Edit.")
+        ]
+        if isInAlbum {
+            steps.append(String(localized: "3. Tap the cover and choose Choose Photo."))
+            steps.append(String(localized: "4. Open Collections, then \(PhotoKitCoverAlbum.title), and pick this photo."))
+        } else {
+            steps.append(String(localized: "3. Tap the cover, choose Choose Photo, and pick this photo."))
+        }
+        return steps
     }
 
     /// "Taken 14 Sep 2026 · Fremantle", for spotting it in the photo picker.

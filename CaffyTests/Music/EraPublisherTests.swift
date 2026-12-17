@@ -91,11 +91,37 @@ struct EraPublisherTests {
         let era = try insertEra()
         let (publisher, _) = publisher()
         _ = await listen(publisher, to: era)
-        era.title = "Spring in Fremantle"
+        era.title = "Spring in Hobart"
+        era.playlist?.name = "Spring in Hobart · 2026"
 
         _ = await listen(publisher, to: era)
 
-        #expect(await library.writes.last == .rename(id: "p.1", name: "Spring in Fremantle"))
+        #expect(await library.writes.last == .rename(id: "p.1", name: "Spring in Hobart · 2026"))
+    }
+
+    @Test func thePlaylistIsCalledItsOwnNameNotTheCardsTitle() async throws {
+        let era = try insertEra()
+        era.playlist?.name = "Spring at home · 2026"
+        let (publisher, _) = publisher()
+
+        _ = await listen(publisher, to: era)
+
+        #expect(await library.writes == [.create(name: "Spring at home · 2026", catalogIDs: ["1", "2"])])
+    }
+
+    /// It's never written again, so its name stays different for good, and
+    /// saying "updating" on every tap would be wrong.
+    @Test func aPlaylistTheUserEditedIsNotShownAsUpdating() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.userSetTracks(of: "p.1", to: ["1", "2", "9"])
+        era.playlist?.name = "Spring at home · 2026"
+
+        #expect(await listen(publisher, to: era) != nil)
+
+        #expect(publisher.stepsTaken["e1"] == [])
+        #expect(await library.writes.count == 1)
     }
 
     @Test func aPlaylistDeletedInAppleMusicIsMadeAgain() async throws {
@@ -258,6 +284,109 @@ struct EraPublisherTests {
         #expect(!EraPublisher.canListen(to: try insertEra(eraID: nil)))
     }
 
+    /// Sample eras are built by the real pipeline, so they have an id and
+    /// songs, but the songs are made up.
+    @Test func sampleErasNeverOfferListeningOrPublish() async throws {
+        let era = try insertEra(eraID: "\(SampleData.idPrefix)m0001")
+        let (publisher, _) = publisher()
+
+        #expect(era.isSample)
+        #expect(!EraPublisher.canListen(to: era))
+        #expect(await listen(publisher, to: era) == nil)
+        #expect(try PlaylistLedger(context: context).link(forEraID: "\(SampleData.idPrefix)m0001") == nil)
+    }
+
+    // MARK: - Songs added in Apple Music
+
+    @Test func songsAddedInAppleMusicShowOnTheEra() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let playlistID = try #require(era.playlist?.appleMusicID)
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9"])
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(era.playlist?.addedInAppleMusic?.map(\.title) == ["Title 9"])
+        #expect(era.appleMusicAdditions(besides: era.songs.map(\.song)).map(\.title) == ["Title 9"])
+        // Reading never writes to Apple Music.
+        #expect(await library.writes.count == 1)
+    }
+
+    @Test func removingAnAddedSongClearsIt() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let playlistID = try #require(era.playlist?.appleMusicID)
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9"])
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        await library.userSetTracks(of: playlistID, to: ["1", "2"])
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(era.playlist?.addedInAppleMusic == [])
+    }
+
+    /// Launching and coming back can both ask for a refresh. They used to read
+    /// every playlist side by side, and the older answer could win.
+    @Test func refreshesNeverOverlapAndTheLastChangeIsSeen() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let playlistID = try #require(era.playlist?.appleMusicID)
+        func fetches() async -> Int { await library.calls.count { $0 == .fetch(id: playlistID) } }
+        let before = await fetches()
+
+        await library.holdFetches()
+        let first = Task { await publisher.refreshAppleMusicAdditions(music: .authorized) }
+        while await fetches() == before { await Task.yield() }
+        // Added after the first refresh read the playlist.
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9"])
+        for _ in 0..<3 { await publisher.refreshAppleMusicAdditions(music: .authorized) }
+        #expect(await fetches() == before + 1)
+
+        await library.releaseFetches()
+        await first.value
+        // Three more asks while it ran make one more round.
+        #expect(await fetches() == before + 2)
+        #expect(era.playlist?.addedInAppleMusic?.map(\.title) == ["Title 9"])
+    }
+
+    @Test func nothingIsReadWithoutMusicAccess() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let callsBefore = await library.calls.count
+
+        await publisher.refreshAppleMusicAdditions(music: .denied)
+
+        #expect(await library.calls.count == callsBefore)
+        #expect(era.playlist?.addedInAppleMusic == [])
+    }
+
+    /// A playlist published before Caffy recorded its tracks gets them
+    /// recorded on the next read, while it still holds exactly Caffy's songs.
+    @Test func anOlderPlaylistGetsItsTracksRecorded() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let ledger = PlaylistLedger(context: context)
+        var link = try #require(try ledger.link(forEraID: "e1"))
+        link.trackKeys = nil
+        try ledger.save(link, forEraID: "e1")
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(try ledger.link(forEraID: "e1")?.trackKeys?.count == 2)
+    }
+
+    @Test func aSongAlreadyInTheEraIsntListedTwice() throws {
+        let era = try insertEra()
+        era.playlist?.addedInAppleMusic = [Song(id: "i.x", title: "song 1", artist: "ARTIST 1")]
+
+        #expect(era.appleMusicAdditions(besides: era.songs.map(\.song)).isEmpty)
+    }
+
     @Test func theDescriptionSaysWhen() throws {
         let era = try insertEra()
 
@@ -267,10 +396,153 @@ struct EraPublisherTests {
 
     @Test func buttonsSayWhatWentWrong() {
         #expect(EraListenButton.display(for: .idle) == .ready)
-        #expect(EraListenButton.display(for: .publishing).isWorking)
+        let progress = EraPublisher.PublishProgress(step: .creating, since: Self.now, isUpdate: false)
+        #expect(EraListenButton.display(for: .publishing(progress)).isWorking)
         #expect(EraListenButton.display(for: .failed(.couldNotReach)).isProblem)
+        #expect(EraListenButton.display(for: .failed(.couldNotReach)).title == "Couldn't reach Apple Music. Tap to try again")
         #expect(EraListenButton.opensSettings(.musicAccess(.denied)))
         #expect(!EraListenButton.opensSettings(.couldNotReach))
+    }
+
+    // MARK: - Button states
+
+    @Test func buttonsSayWhereThePlaylistIs() {
+        #expect(EraListenButton.display(for: .idle, hasPlaylist: false).title == "Listen in Apple Music")
+        #expect(EraListenButton.display(for: .idle, hasPlaylist: true) == .visit)
+        #expect(EraListenButton.display(for: .idle, hasPlaylist: true).title == "Visit my playlist")
+        #expect(EraListenButton.display(for: .idle, hasPlaylist: true, newAdditions: 1).title == "1 new song in your playlist")
+        #expect(EraListenButton.display(for: .idle, hasPlaylist: true, newAdditions: 3).title == "3 new songs in your playlist")
+        #expect(EraListenButton.display(for: .idle, hasPlaylist: true, showsFinished: true) == .finished)
+    }
+
+    @Test func loadingSaysWhichStepItsOn() {
+        func title(_ step: PublishStep, isUpdate: Bool = false) -> String {
+            EraListenButton.display(for: .publishing(.init(step: step, since: Self.now, isUpdate: isUpdate))).title
+        }
+        #expect(title(.matching) == "Finding your songs…")
+        #expect(title(.creating) == "Making your playlist…")
+        #expect(title(.updating, isUpdate: true) == "Updating your playlist…")
+        #expect(title(.saving, isUpdate: true) == "Updating your playlist…")
+        #expect(title(.cover) == "Adding the cover…")
+    }
+
+    @Test func aQuickCheckChangesNothingAndASlowOneShowsASpinner() {
+        let checking = EraPublisher.State.checking(since: Self.now)
+        #expect(EraListenButton.display(for: checking, hasPlaylist: true) == .visit)
+        let slow = EraListenButton.display(for: checking, hasPlaylist: true, checkingIsSlow: true)
+        #expect(slow.phase == .checking)
+        #expect(slow.title == "Visit my playlist")
+        #expect(slow.isWorking)
+    }
+
+    @Test func milestonesOnlyGrow() {
+        let steps: [PublishStep] = [.checking, .matching, .creating, .saving, .cover]
+        let milestones = steps.map(\.milestone)
+        #expect(milestones == milestones.sorted())
+        #expect(PublishStep.cover.milestone == 1)
+        for step in PublishStep.allCases {
+            #expect(step.startFraction < step.milestone)
+        }
+    }
+
+    @Test func theBarCreepsButNeverReachesTheNextMilestone() {
+        let step = PublishStep.matching
+        let start = Self.now
+        func fraction(after seconds: Double) -> Double {
+            ListenProgressFill.target(
+                of: .loading(.init(step: step, since: start, isUpdate: false)),
+                at: start.addingTimeInterval(seconds),
+                reduceMotion: false
+            )
+        }
+        #expect(fraction(after: 0) == step.startFraction)
+        #expect(fraction(after: 1) > fraction(after: 0.2))
+        // Before stalling, it stays short of the milestone.
+        #expect(fraction(after: step.expectedDuration * PublishStep.stallFactor - 0.01) < step.milestone)
+        // With Reduce Motion, it shows only the steps that finished.
+        #expect(ListenProgressFill.target(
+            of: .loading(.init(step: step, since: start, isUpdate: false)),
+            at: start.addingTimeInterval(1),
+            reduceMotion: true
+        ) == step.startFraction)
+    }
+
+    // MARK: - Steps
+
+    @Test func theFirstTapShowsEveryStep() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+
+        let result = try #require(await listen(publisher, to: era))
+
+        #expect(result.didWrite)
+        #expect(publisher.stepsTaken["e1"] == [.checking, .matching, .creating, .saving, .cover])
+        #expect(publisher.state(for: era) == .idle)
+    }
+
+    @Test func aTapThatChangesNothingShowsNoSteps() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+
+        let again = try #require(await listen(publisher, to: era))
+
+        #expect(!again.didWrite)
+        #expect(publisher.stepsTaken["e1"] == [])
+    }
+
+    @Test func newSongsShowAsAnUpdate() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        era.addedSongs?.append(.fixture("3", evidence: .libraryAdded))
+
+        let result = try #require(await listen(publisher, to: era))
+
+        #expect(result.didWrite)
+        #expect(publisher.stepsTaken["e1"] == [.updating, .saving])
+    }
+
+    @Test func aDeletedPlaylistIsMadeAgainWithTheCreateSteps() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.delete("p.1")
+
+        _ = await listen(publisher, to: era)
+
+        #expect(publisher.stepsTaken["e1"] == [.creating, .saving, .cover])
+    }
+
+    // MARK: - New songs added in Apple Music
+
+    @Test func songsAddedInAppleMusicAreAnnouncedUntilSeen() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let playlistID = try #require(era.playlist?.appleMusicID)
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9", "8"])
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(publisher.newAdditions(for: era) == 2)
+
+        publisher.markAdditionsSeen(for: era)
+        #expect(publisher.newAdditions(for: era) == 0)
+
+        // Read again: the same songs stay announced.
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(publisher.newAdditions(for: era) == 0)
+
+        // One more added later is new.
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9", "8", "7"])
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(publisher.newAdditions(for: era) == 1)
+    }
+
+    @Test func unannouncedCountsRepeats() {
+        #expect(EraPublisher.unannounced(["a", "b", "a"], announced: ["a"]) == 2)
+        #expect(EraPublisher.unannounced(["a"], announced: ["a", "b"]) == 0)
+        #expect(EraPublisher.unannounced([], announced: []) == 0)
     }
 }
 

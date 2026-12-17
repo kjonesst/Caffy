@@ -67,7 +67,12 @@ nonisolated struct LivePlaylistPublisher: PlaylistPublishing {
             id: detailed.id.rawValue,
             name: detailed.name,
             url: detailed.url,
-            tracks: tracks.map { PublishedTrack(id: $0.id.rawValue, title: $0.title, artist: $0.artistName) }
+            tracks: tracks.map {
+                PublishedTrack(
+                    id: $0.id.rawValue, title: $0.title, artist: $0.artistName,
+                    artworkURL: $0.artwork?.url(width: 300, height: 300)
+                )
+            }
         )
     }
 }

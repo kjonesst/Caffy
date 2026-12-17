@@ -14,3 +14,6 @@ Packages/
 
 # Claude Code (personal settings)
 .claude/settings.local.json
+
+# Claude Code worktrees (separate checkouts of this repo)
+.claude/worktrees/

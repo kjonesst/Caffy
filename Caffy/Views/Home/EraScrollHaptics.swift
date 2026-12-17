@@ -14,18 +14,18 @@ import CoreHaptics
 final class EraScrollHaptics {
     /// One tap: when it plays (seconds from the start of the cue), how strong
     /// it is, and how sharp it feels (0 is a dull thud, 1 a crisp click).
-    private struct Tap {
+    private nonisolated struct Tap {
         let time: TimeInterval
         let intensity: Float
         let sharpness: Float
     }
 
     // The cues. Tune them here.
-    private static let pullStartedTaps = [Tap(time: 0, intensity: 0.35, sharpness: 0.2)]
-    private static let passedThresholdTaps = [Tap(time: 0, intensity: 0.6, sharpness: 0.7)]
+    nonisolated private static let pullStartedTaps = [Tap(time: 0, intensity: 0.35, sharpness: 0.2)]
+    nonisolated private static let passedThresholdTaps = [Tap(time: 0, intensity: 0.6, sharpness: 0.7)]
     /// The gaps widen as the card slows into place over the 0.35s settle, and
     /// the last tap lands just before it stops.
-    private static let springBackTaps = [
+    nonisolated private static let springBackTaps = [
         Tap(time: 0, intensity: 1.0, sharpness: 0.5),
         Tap(time: 0.05, intensity: 0.8, sharpness: 0.45),
         Tap(time: 0.11, intensity: 0.6, sharpness: 0.4),
@@ -33,38 +33,49 @@ final class EraScrollHaptics {
         Tap(time: 0.26, intensity: 0.3, sharpness: 0.3)
     ]
 
-    private let engine: CHHapticEngine?
-    private let pullStartedPattern: CHHapticPattern?
-    private let passedThresholdPattern: CHHapticPattern?
-    private let springBackPattern: CHHapticPattern?
+    /// Set up off the main actor by `prepare()`. Until then, cues do nothing.
+    private var engine: CHHapticEngine?
+    private var isPreparing = false
 
-    init() {
-        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics,
-              let engine = try? CHHapticEngine() else {
-            engine = nil
-            pullStartedPattern = nil
-            passedThresholdPattern = nil
-            springBackPattern = nil
-            return
+    // Built once for the whole app. A pattern doesn't need the haptics server.
+    private static let pullStartedPattern = pattern(pullStartedTaps)
+    private static let passedThresholdPattern = pattern(passedThresholdTaps)
+    private static let springBackPattern = pattern(springBackTaps)
+
+    /// Does no work. SwiftUI runs a `@State` property's starting value every
+    /// time the view is made, not just once, so this must stay cheap: making
+    /// a `CHHapticEngine` waits on the system's haptics server, and on the
+    /// main thread that held up launch (and could time out).
+    init() {}
+
+    /// Sets up and starts the engine off the main actor, once, so the cues
+    /// are ready by the time Home is scrolled. Cues before then are skipped.
+    func prepare() {
+        guard engine == nil, !isPreparing else { return }
+        isPreparing = true
+        Task {
+            engine = await Self.makeEngine()
+            isPreparing = false
         }
+    }
+
+    /// A started engine, or `nil` on the simulator, on devices without
+    /// haptics, or if the haptics server doesn't answer.
+    @concurrent
+    nonisolated private static func makeEngine() async -> sending CHHapticEngine? {
+        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics,
+              let engine = try? CHHapticEngine() else { return nil }
         // No audio, and let the hardware sleep between cues to save power.
         engine.playsHapticsOnly = true
         engine.isAutoShutdownEnabled = true
-        Self.restartAfterReset(engine)
-        self.engine = engine
-        pullStartedPattern = Self.pattern(Self.pullStartedTaps)
-        passedThresholdPattern = Self.pattern(Self.passedThresholdTaps)
-        springBackPattern = Self.pattern(Self.springBackTaps)
+        restartAfterReset(engine)
+        try? await engine.start()
+        return engine
     }
 
-    /// Starts the engine ahead of the first cue, so it plays without delay.
-    func prepare() {
-        try? engine?.start()
-    }
-
-    func pullStarted() { play(pullStartedPattern) }
-    func passedThreshold() { play(passedThresholdPattern) }
-    func springBack() { play(springBackPattern) }
+    func pullStarted() { play(Self.pullStartedPattern) }
+    func passedThreshold() { play(Self.passedThresholdPattern) }
+    func springBack() { play(Self.springBackPattern) }
 
     private func play(_ pattern: CHHapticPattern?) {
         guard let engine, let pattern else { return }
@@ -83,7 +94,7 @@ final class EraScrollHaptics {
         }
     }
 
-    private static func pattern(_ taps: [Tap]) -> CHHapticPattern? {
+    nonisolated private static func pattern(_ taps: [Tap]) -> CHHapticPattern? {
         let events = taps.map { tap in
             CHHapticEvent(
                 eventType: .hapticTransient,

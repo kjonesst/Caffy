@@ -18,18 +18,37 @@ struct SongList: View {
     /// Shows only this many songs, followed by a "See all" row. `nil` shows
     /// every song.
     var limit: Int? = nil
+    /// Whether a tap on a song opens it in Apple Music. Only the era sheet
+    /// does this; on Home's cards a tap opens the sheet instead.
+    var opensSongs = false
     /// Called by the "See all" row.
     var showAll: () -> Void = {}
 
-    init(songs: [Song], listenButton: AnyView? = nil, limit: Int? = nil, showAll: @escaping () -> Void = {}) {
-        self.init(sections: [SongSection(title: nil, songs: songs)], listenButton: listenButton, limit: limit, showAll: showAll)
+    init(
+        songs: [Song],
+        listenButton: AnyView? = nil,
+        limit: Int? = nil,
+        opensSongs: Bool = false,
+        showAll: @escaping () -> Void = {}
+    ) {
+        self.init(
+            sections: [SongSection(title: nil, songs: songs)],
+            listenButton: listenButton, limit: limit, opensSongs: opensSongs, showAll: showAll
+        )
     }
 
     /// Empty sections are left out.
-    init(sections: [SongSection], listenButton: AnyView? = nil, limit: Int? = nil, showAll: @escaping () -> Void = {}) {
+    init(
+        sections: [SongSection],
+        listenButton: AnyView? = nil,
+        limit: Int? = nil,
+        opensSongs: Bool = false,
+        showAll: @escaping () -> Void = {}
+    ) {
         self.sections = sections.filter { !$0.songs.isEmpty }
         self.listenButton = listenButton
         self.limit = limit
+        self.opensSongs = opensSongs
         self.showAll = showAll
     }
 
@@ -71,7 +90,7 @@ struct SongList: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 ForEach(section.songs) { song in
-                    SongRow(song: song)
+                    SongRow(song: song, opensInAppleMusic: opensSongs)
                 }
             }
 
@@ -94,20 +113,13 @@ struct SongList: View {
         .padding(.horizontal, 10)
         .padding(.top, showsListenButton ? 10 : 4)
         .padding(.bottom, showsListenButton ? 4 : 6)
-        .background(Theme.cream)
+        // A background shape rather than a clip, so the listen button's
+        // splash can still reach past the panel.
+        .background(Theme.cream, in: .rect(cornerRadius: Self.cornerRadius, style: .continuous))
     }
-}
 
-/// What a listen button says: ready, working, or what went wrong.
-struct ListenDisplay: Equatable {
-    var title: String
-    /// Publishing is under way: shows a spinner and ignores taps.
-    var isWorking = false
-    /// Something stopped it; the title says what, and a tap tries again
-    /// (or opens Settings, where that's the fix).
-    var isProblem = false
-
-    static let ready = ListenDisplay(title: String(localized: "Listen in Apple Music"))
+    /// The panel's small rounded corners.
+    static let cornerRadius: CGFloat = 8
 }
 
 /// The big listen button on an era's card, printed in the era's colours.
@@ -115,93 +127,75 @@ struct ListenDisplay: Equatable {
 struct ListenPill: View {
     let palette: EraPalette
     var display: ListenDisplay = .ready
+    var effects = ListenEffects()
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Group {
-                    if display.isWorking {
-                        ProgressView().tint(palette.ink)
-                    } else {
-                        Image(systemName: display.isProblem ? "exclamationmark" : "play.fill")
-                            .font(.system(size: 18, weight: display.isProblem ? .bold : .regular))
-                    }
-                }
-                .foregroundStyle(palette.ink)
-                .frame(width: 48, height: 48)
-                .background(palette.paper, in: .circle)
-
-                Text(display.title)
-                    .font(Theme.display(display.isProblem ? 17 : 20, weight: .heavy))
-                    .tracking(-0.2)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentTransition(.opacity)
-
-                Image(systemName: display.isProblem ? "arrow.clockwise" : "arrow.up.right")
-                    .font(.system(size: 17, weight: .bold))
-                    .opacity(display.isWorking ? 0 : 1)
-            }
-            .foregroundStyle(palette.paper)
-            .padding(.leading, 8)
-            .padding(.trailing, 22)
-            .padding(.vertical, 8)
-            .frame(minHeight: 64)
-            .background {
-                // The inner shadow is the thin highlight along the top edge.
-                Capsule()
-                    .fill(palette.ink.shadow(.inner(color: .white.opacity(0.35), radius: 0, y: 1)))
-                    .shadow(color: Color(hex: 0x281206).opacity(0.34), radius: 11, y: 10)
-            }
-            .contentShape(.capsule)
-            .animation(.easeOut(duration: 0.2), value: display)
-        }
-        .buttonStyle(.plain)
-        .disabled(display.isWorking)
-        .accessibilityLabel(display.title)
-        .accessibilityHint(display.isProblem ? "Tries again" : "Opens this era's playlist in Apple Music, making it first if needed")
+        ListenStateButton(look: ListenButtonLook(kind: .pill, palette: palette), display: display, effects: effects, action: action)
     }
 }
 
-/// The plain listen button above an era's full song list.
+/// The plain listen bar above an era's full song list.
 struct PlainListenButton: View {
+    let palette: EraPalette
     var display: ListenDisplay = .ready
+    var effects = ListenEffects()
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if display.isWorking {
-                    ProgressView().tint(Theme.cream)
-                }
-                Text(display.title)
-                    .font(Theme.display(16))
-                    .multilineTextAlignment(.center)
-            }
-            .foregroundStyle(Theme.cream)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(Theme.ink)
-        }
-        .buttonStyle(.plain)
-        .disabled(display.isWorking)
-        .accessibilityHint(display.isProblem ? "Tries again" : "Opens this era's playlist in Apple Music, making it first if needed")
+        ListenStateButton(look: ListenButtonLook(kind: .plain, palette: palette), display: display, effects: effects, action: action)
     }
 }
 
-/// One song: cover art, title on top, artist underneath.
+/// The small ink pill an era's card pins over its top edge once the plain
+/// button scrolls up to it. Says the same things the plain button does.
+struct CompactListenPill: View {
+    let palette: EraPalette
+    var display: ListenDisplay = .ready
+    var effects = ListenEffects()
+    let action: () -> Void
+
+    var body: some View {
+        ListenStateButton(look: ListenButtonLook(kind: .compact, palette: palette), display: display, effects: effects, action: action)
+    }
+}
+
+/// One song: cover art, title on top, artist underneath. With
+/// `opensInAppleMusic`, a tap opens the song in Apple Music, when it's in
+/// the catalog.
 struct SongRow: View {
     let song: Song
+    var opensInAppleMusic = false
+
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        HStack(spacing: 10) {
-            AsyncImage(url: song.artworkURL) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                PhotoPlaceholder(seed: song.title, showsIcon: false)
+        if opensInAppleMusic, SongLink.catalogID(of: song) != nil {
+            Button(action: open) {
+                row
+                    .contentShape(.rect)
             }
-            .frame(width: 42, height: 42)
+            .buttonStyle(SongRowButtonStyle())
+            .accessibilityHint("Opens in Apple Music")
+        } else {
+            row
+        }
+    }
+
+    /// Asks for the storefront (once per launch), then opens the song.
+    private func open() {
+        Task {
+            let storefront = await AppleMusicStorefront.current()
+            if let url = SongLink.url(for: song, storefront: storefront) {
+                openURL(url)
+            }
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: 10) {
+            SongArtwork(url: song.artworkURL, seed: song.title, side: 42)
+                .frame(width: 42, height: 42)
             .clipShape(.rect(cornerRadius: 2))
 
             VStack(alignment: .leading, spacing: 1) {
@@ -224,11 +218,74 @@ struct SongRow: View {
     }
 }
 
+/// A song row that dims while pressed, and otherwise looks like any other.
+private struct SongRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.55 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// A song's cover art, or a placeholder until it loads (and when there's
+/// none). Loaded through `ArtworkImageLoader`, at the size it's drawn.
+struct SongArtwork: View {
+    let url: URL?
+    /// Picks the placeholder's tone.
+    let seed: String
+    /// The side of the square it's drawn in, in points.
+    let side: CGFloat
+
+    @Environment(\.displayScale) private var displayScale
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                PhotoPlaceholder(seed: seed, showsIcon: false)
+            }
+        }
+        .task(id: url) {
+            let pixelSide = Int((side * displayScale).rounded(.up))
+            if let cached = ArtworkImageLoader.shared.cachedImage(for: url, pixelSide: pixelSide) {
+                image = cached
+                return
+            }
+            let loaded = await ArtworkImageLoader.shared.image(for: url, pixelSide: pixelSide)
+            guard !Task.isCancelled else { return }
+            image = loaded
+        }
+    }
+}
+
+#Preview("Listen buttons") {
+    let creeping = EraPublisher.PublishProgress(step: .matching, since: .now, isUpdate: false)
+    let stalled = EraPublisher.PublishProgress(step: .creating, since: .now.addingTimeInterval(-10), isUpdate: false)
+    let states: [ListenDisplay] = [
+        .ready, .visit, .update(count: 2), .loading(creeping), .loading(stalled), .finished,
+        .problem("Couldn't reach Apple Music. Tap to try again")
+    ]
+    ScrollView {
+        VStack(spacing: 18) {
+            ForEach(Array(states.enumerated()), id: \.offset) { _, display in
+                ListenPill(palette: .rust, display: display) {}
+                PlainListenButton(palette: .rust, display: display) {}
+                CompactListenPill(palette: .rust, display: display) {}
+            }
+        }
+        .padding(.horizontal, 70)
+        .padding(.vertical, 40)
+    }
+    .background(Theme.cream)
+}
+
 #Preview {
     VStack {
-        ListenPill(palette: .rust) {}
-        ListenPill(palette: .rust, display: ListenDisplay(title: "Making your playlist…", isWorking: true)) {}
-        SongList(songs: SampleData.previewSongs, listenButton: AnyView(PlainListenButton {}))
+        SongList(songs: SampleData.previewSongs, listenButton: AnyView(PlainListenButton(palette: .rust) {}))
         SongList(sections: [
             SongSection(title: "Playing at these moments", songs: Array(SampleData.previewSongs.prefix(2))),
             SongSection(title: "Added to your library around this time", songs: Array(SampleData.previewSongs.suffix(2)))

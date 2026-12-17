@@ -162,30 +162,67 @@ nonisolated enum PaletteBuilder {
     ///
     /// Eras are done oldest first so each can avoid the colour of the era
     /// before it; `previous` is the palette of the era before the first
-    /// draft, if there is one. Cover photos are read one at a time, in order.
+    /// draft, if there is one. The cover photos are read first, up to
+    /// `maxConcurrentReads` at a time: the order they're read in doesn't
+    /// change any palette, only how long it takes.
     static func palettes(
         for drafts: [EraDraft],
         moments: [PhotoMoment],
         sampler: some ColorSampler,
         after previous: EraPalette? = nil,
-        config: EraBuildConfig = .standard
+        config: EraBuildConfig = .standard,
+        maxConcurrentReads: Int = 6
     ) async -> [String: EraPalette] {
         let byID = Dictionary(moments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ordered = drafts.sorted(by: { ($0.start, $0.id) < ($1.start, $1.id) })
+        // The moments each era samples, in order.
+        let sampled: [[PhotoMoment]] = ordered.map { draft in
+            let eraMoments = draft.momentIDs.compactMap { byID[$0] }
+            return sampleIndices(count: eraMoments.count, limit: config.paletteSampleMoments).map { eraMoments[$0] }
+        }
+        var seen = Set<String>()
+        let coverIDs = sampled.flatMap { $0.map(\.coverID) }.filter { seen.insert($0).inserted }
+        let swatches = await swatches(
+            ofPhotos: coverIDs,
+            sampler: sampler,
+            maxConcurrent: maxConcurrentReads
+        )
+
         var palettes: [String: EraPalette] = [:]
         var previous = previous
-
-        for draft in drafts.sorted(by: { ($0.start, $0.id) < ($1.start, $1.id) }) {
-            let eraMoments = draft.momentIDs.compactMap { byID[$0] }
-            var samples: [PhotoSample] = []
-            for index in sampleIndices(count: eraMoments.count, limit: config.paletteSampleMoments) {
-                let moment = eraMoments[index]
-                guard let image = await sampler.pixels(ofPhoto: moment.coverID) else { continue }
-                samples.append(PhotoSample(swatches: ColorQuantizer.swatches(in: image), weight: Double(moment.photoIDs.count)))
+        for (draft, eraSampled) in zip(ordered, sampled) {
+            let samples = eraSampled.compactMap { moment in
+                swatches[moment.coverID].map { PhotoSample(swatches: $0, weight: Double(moment.photoIDs.count)) }
             }
             let palette = palette(photos: samples, avoiding: previous.map { [$0] } ?? [], fallbackKey: draft.id, config: config)
             palettes[draft.id] = palette
             previous = palette
         }
         return palettes
+    }
+
+    /// The swatches of each photo in `ids` that could be read, by id.
+    private static func swatches(
+        ofPhotos ids: [String],
+        sampler: some ColorSampler,
+        maxConcurrent: Int
+    ) async -> [String: [Swatch]] {
+        await withTaskGroup(of: (String, [Swatch]?).self) { group in
+            var next = 0
+            func startNext() {
+                let id = ids[next]
+                next += 1
+                group.addTask {
+                    (id, await sampler.pixels(ofPhoto: id).map(ColorQuantizer.swatches(in:)))
+                }
+            }
+            for _ in 0..<min(max(maxConcurrent, 1), ids.count) { startNext() }
+            var found: [String: [Swatch]] = [:]
+            while let (id, swatches) = await group.next() {
+                found[id] = swatches
+                if next < ids.count { startNext() }
+            }
+            return found
+        }
     }
 }

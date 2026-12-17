@@ -99,13 +99,86 @@ struct TemplateNarratorTests {
     @Test(arguments: [
         (["Melbourne", "Hobart"], "Melbourne & Hobart"),
         (["Melbourne", "Hobart", "Launceston"], "Melbourne, Hobart & Launceston"),
-        (["Melbourne", "Hobart", "Launceston", "Bruny Island"], "Melbourne, Hobart & more")
+        (["Melbourne", "Hobart", "Launceston", "Bruny Island"], "Melbourne, Hobart and more")
     ])
     func multiCityTripsAreNamedByTheirPlaces(places: [String], title: String) {
         #expect(Self.tripTitle(from: Self.date(2026, 2, 9, hour: 18), to: Self.date(2026, 2, 14), places: places) == title)
     }
 
+    @Test func placesInAnotherCountryAreNamedByIt() {
+        var trip = Self.facts(.trip, from: Self.date(2026, 2, 9, hour: 18), to: Self.date(2026, 2, 18), places: ["Tokyo", "Kyoto"])
+        trip.countryAbroad = "Japan"
+        #expect(Self.narrator.title(for: trip) == "Ten days in Japan")
+        trip.countryAbroad = "Netherlands"
+        #expect(Self.narrator.title(for: trip) == "Ten days in the Netherlands")
+        // One place says more than its country.
+        trip.placeNames = ["Tokyo"]
+        #expect(Self.narrator.title(for: trip) == "Ten days in Tokyo")
+    }
+
+    @Test func aDriveThroughSeveralPlacesGoesFromFirstToLast() {
+        func title(leg: Double, nights: Int, places: [String] = ["Melbourne", "Ballarat", "Bendigo"]) -> String {
+            let start = Self.date(2026, 2, 9, hour: 18)
+            var trip = Self.facts(.trip, from: start, to: start.addingTimeInterval(Double(nights) * 86_400), places: places)
+            trip.longestLeg = leg
+            return Self.narrator.title(for: trip)
+        }
+        #expect(title(leg: 120_000, nights: 4) == "Melbourne to Bendigo")
+        // Too far between stops to have driven, or too long.
+        #expect(title(leg: 600_000, nights: 4) == "Melbourne, Ballarat & Bendigo")
+        #expect(title(leg: 120_000, nights: 12) == "Melbourne, Ballarat & Bendigo")
+        #expect(title(leg: 120_000, nights: 4, places: ["Melbourne", "Ballarat"]) == "Melbourne & Ballarat")
+    }
+
+    @Test func aTripOfNewMusicSaysSoWhenItFits() {
+        var trip = Self.facts(.trip, from: Self.date(2026, 2, 9, hour: 18), to: Self.date(2026, 2, 18), places: ["Tokyo"])
+        trip.newMusicShare = 0.9
+        #expect(Self.narrator.title(for: trip) == "Ten days in Tokyo, all new music")
+        trip.placeNames = ["Melbourne"]
+        #expect(Self.narrator.title(for: trip) == "Ten days in Melbourne")
+        trip.placeNames = ["Tokyo"]
+        trip.newMusicShare = 0.5
+        #expect(Self.narrator.title(for: trip) == "Ten days in Tokyo")
+    }
+
     // MARK: - Home titles
+
+    @Test func aHandfulOfPhotosIsAFewDaysNotASeason() {
+        func title(moments: Int, to last: Date, isCurrent: Bool = false) -> String {
+            Self.narrator.title(for: EraFacts(
+                id: "m1", kind: .home, start: Self.date(2026, 3, 3), end: isCurrent ? nil : last, lastPhoto: last, momentCount: moments,
+                homeChange: nil, placeNames: [], latitude: -33.87, listening: ListeningProfile([]), previousListening: nil
+            ))
+        }
+        #expect(title(moments: 3, to: Self.date(2026, 3, 9)) == "A few days in March")
+        #expect(title(moments: 4, to: Self.date(2026, 3, 9)).hasPrefix("Autumn"))
+        #expect(title(moments: 3, to: Self.date(2026, 4, 9)).hasPrefix("Autumn"))
+        // Still going, so there may be more.
+        #expect(title(moments: 3, to: Self.date(2026, 3, 9), isCurrent: true).hasPrefix("Autumn"))
+    }
+
+    @Test func aLongEraIsNamedAfterBothItsSeasons() {
+        func title(from start: Date, to end: Date, places: [String] = []) -> String {
+            Self.narrator.title(for: Self.facts(from: start, to: end, places: places))
+        }
+        #expect(title(from: Self.date(2025, 9, 20), to: Self.date(2026, 1, 10)) == "Spring into summer")
+        #expect(title(from: Self.date(2025, 9, 20), to: Self.date(2026, 1, 10), places: ["Hobart"]) == "Spring into summer in Hobart")
+        // All but a few days of it is spring.
+        #expect(title(from: Self.date(2025, 9, 1), to: Self.date(2025, 12, 8)).hasPrefix("Spring "))
+        #expect(!title(from: Self.date(2025, 9, 1), to: Self.date(2025, 12, 8)).contains("into"))
+        // Two seasons, but not long.
+        #expect(!title(from: Self.date(2025, 11, 1), to: Self.date(2026, 1, 10)).contains("into"))
+    }
+
+    @Test func quietAndLoudErasSaySo() {
+        var facts = Self.facts(from: Self.date(2026, 6, 5), to: Self.date(2026, 8, 20), places: ["Hobart"])
+        facts.listeningPace = 0.4
+        #expect(Self.narrator.title(for: facts) == "A quiet winter in Hobart")
+        facts.listeningPace = 2
+        #expect(Self.narrator.title(for: facts) == "A loud winter in Hobart")
+        facts.listeningPace = 1
+        #expect(Self.narrator.title(for: facts).hasPrefix("Winter"))
+    }
 
     @Test func singleDayEra() {
         let facts = Self.facts(from: Self.date(2026, 3, 14, hour: 10), to: Self.date(2026, 3, 14, hour: 16), places: ["Sydney"])
@@ -132,7 +205,7 @@ struct TemplateNarratorTests {
             from: Self.date(2026, 3, 1), to: Self.date(2026, 5, 1),
             listening: Self.plays("Tame Impala", count: 30) + Self.plays("Fred again..", count: 20)
         )
-        #expect(Self.narrator.title(for: facts) == "On repeat: Tame Impala")
+        #expect(Self.narrator.title(for: facts) == "Tame Impala on repeat")
     }
 
     @Test func noDominantArtistMeansASeasonTitle() {
@@ -159,7 +232,7 @@ struct TemplateNarratorTests {
                 id: "m\(number)", from: Self.date(2026, 4, 1), to: Self.date(2026, 5, 20), places: ["Sydney"]
             ))
         }
-        #expect(Set(titles) == ["Autumn at home", "Autumn, 2026", "Autumn in Sydney"])
+        #expect(Set(titles) == ["Autumn at home", "Autumn 2026", "Autumn in Sydney"])
 
         let again = Self.narrator.title(for: Self.facts(id: "m7", from: Self.date(2026, 4, 1), to: Self.date(2026, 5, 20), places: ["Sydney"]))
         #expect(again == titles[6])

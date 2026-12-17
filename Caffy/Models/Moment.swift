@@ -4,9 +4,12 @@ import SwiftData
 /// A photo paired with the songs the user was listening to around then.
 ///
 /// Fields added after the first release are optional or have a default, so
-/// an existing database gains them on its own when the app updates.
+/// an existing database gains them on its own when the app updates. Add them
+/// to `Values` too, or a sync won't save them.
+///
+/// `nonisolated` for the same reason as `Era`.
 @Model
-final class Moment {
+nonisolated final class Moment {
     /// When the moment's first photo was taken.
     var date: Date
 
@@ -64,7 +67,61 @@ final class Moment {
     }
 }
 
-extension Moment {
+nonisolated extension Moment {
+    /// Every attribute, as plain values that can move between contexts (see
+    /// `EraChanges`).
+    struct Values: Sendable {
+        private let date: Date
+        private let momentID: String?
+        private let endDate: Date?
+        private let photoAssetIdentifier: String?
+        private let photoAspectRatio: Double
+        private let latitude: Double?
+        private let longitude: Double?
+        private let songs: [Song]?
+        private let songScores: [Double]?
+        private let songObserved: [Bool]?
+        private let songsAreLoose: Bool
+
+        init(_ moment: Moment) {
+            date = moment.date
+            momentID = moment.momentID
+            endDate = moment.endDate
+            photoAssetIdentifier = moment.photoAssetIdentifier
+            photoAspectRatio = moment.photoAspectRatio
+            latitude = moment.latitude
+            longitude = moment.longitude
+            songs = moment.songs
+            songScores = moment.songScores
+            songObserved = moment.songObserved
+            songsAreLoose = moment.songsAreLoose
+        }
+
+        /// A new moment with these values, not yet in any context.
+        func makeMoment() -> Moment {
+            let moment = Moment(date: date, songs: songs)
+            apply(to: moment)
+            return moment
+        }
+
+        /// Sets only what's different.
+        func apply(to moment: Moment) {
+            moment.assign(date, to: \.date)
+            moment.assign(momentID, to: \.momentID)
+            moment.assign(endDate, to: \.endDate)
+            moment.assign(photoAssetIdentifier, to: \.photoAssetIdentifier)
+            moment.assign(photoAspectRatio, to: \.photoAspectRatio)
+            moment.assign(latitude, to: \.latitude)
+            moment.assign(longitude, to: \.longitude)
+            moment.assign(songs, to: \.songs)
+            moment.assign(songScores, to: \.songScores)
+            moment.assign(songObserved, to: \.songObserved)
+            moment.assign(songsAreLoose, to: \.songsAreLoose)
+        }
+    }
+}
+
+nonisolated extension Moment {
     /// Copies everything about `moment` except its songs. Only what changed
     /// is set (see `assign`).
     func update(from moment: PhotoMoment) {
@@ -78,7 +135,7 @@ extension Moment {
     }
 }
 
-extension Moment {
+nonisolated extension Moment {
     /// This moment's songs with where they came from, strongest first.
     var matches: [EraSong] {
         let songs = songs ?? []

@@ -31,7 +31,7 @@ Open: does it replace, append or dedupe, and are order and duplicates kept? Answ
 ### Does a created playlist have a `url`, and does it open in Apple Music?
 **It has one** (20 Nov 2026). Whether it opens in Apple Music gets checked in Task 3.
 
-- `createPlaylist` returned a `Playlist` whose `url` is a share link of the form `https://music.apple.com/<storefront>/playlist/<name-slug>/pl.u-<id>`. The storefront is the account's ("in" here), and the slug comes from the playlist name.
+- `createPlaylist` returned a `Playlist` whose `url` is a share link of the form `https://music.apple.com/<storefront>/playlist/<name-slug>/pl.u-<id>`. The storefront is the account's country, and the slug comes from the playlist name.
 - The link's `pl.u-…` id is **not** the library id Caffy stores (`p.…`). Library requests take the `p.…` id. The link is only for opening the playlist.
 - Caffy saves the link with the playlist (`CaffyPlaylist.appleMusicURL` and the durable record). The slug follows the name, so after a rename the saved link may be stale. The rename test would show whether `url` changes.
 
@@ -58,7 +58,7 @@ So Apple Music builds the cover from album art. Caffy shows a one-time guide aft
 ## Decisions
 
 ### Publishing happens on tap
-Decided 20 Nov 2026. Every era with songs shows "Listen in Apple Music". The first tap creates its playlist, and later taps bring it up to date and open it. A tap first checks the playlist is still in the on-device library, and makes it again if it was deleted. Nothing is published without a tap. Playlists keep the era's title, even where titles repeat, until era titles are made unique.
+Decided 20 Nov 2026. Every era with songs shows "Listen in Apple Music". The first tap creates its playlist, and later taps bring it up to date and open it. A tap first checks the playlist is still in the on-device library, and makes it again if it was deleted. Nothing is published without a tap. Playlists were first named after the era's title alone, which could repeat. Since 11 Dec 2026 the name also has the era's date label ("Spring at home · 2025"), so playlists published before then are renamed on their next tap. Whether an id survives a rename is still open (above), so check it on one playlist first.
 
 ### Fallback for songs without a catalog ID
 **Proposed, not decided.** For now, `PlaylistSongMatcher` leaves these songs out, giving the reason `noCatalogID`, and the spike's preview lists them.
@@ -98,7 +98,8 @@ How much it matters: on 19 Nov 2026, 7 of 1,518 library songs (0.5%) had no cata
   - The listen-through after the Task 2 publish is what decides the flag.
 
 - **First publish (20 Nov 2026):** the current era's playlist was published from the spike with 244 songs: 219 near plays, all seeded only, then 25 library additions.
-  - Ken's first look: it "seemed to look fine". `seededPlaysNeedCorroboration` stays off unless a proper listen-through says otherwise.
+  - First look: it seemed to look fine. `seededPlaysNeedCorroboration` stays off unless a proper listen-through says otherwise.
+  - Superseded (11 Dec 2026): the flag is gone. Seeded-only songs added long before their last play now go back to the era they were added in (`SeededSongHomes`).
 - **The same song can appear twice under different catalog IDs:** 3 songs appear twice in the published list, with the same title and artist but different catalog IDs. Each looks like the same recording released on more than one album, such as a DJ-mix album and the original release.
   - `EraPlaylist` removes repeats by song ID, so it keeps both copies.
   - Removing repeats by normalised title + artist as well is a possible follow-up, not decided.

@@ -26,7 +26,7 @@ struct AdapterTests {
 
     private static let sydney = SamplePlace.sydney.coordinate
     private static let sea = Coordinate(latitude: -40, longitude: 160)
-    private static let sydneyName = PlaceName(locality: "Sydney", region: "New South Wales")
+    private static let sydneyName = PlaceName(locality: "Sydney", country: "Australia")
 
     private static func temporaryFile() -> URL {
         FileManager.default.temporaryDirectory.appending(path: "PlaceNames-\(UUID().uuidString).json")
@@ -83,6 +83,20 @@ struct AdapterTests {
         #expect(await secondNamer.name(for: Self.sydney) == Self.sydneyName)
         #expect(await secondNamer.name(for: Self.sea) == nil)
         #expect(await second.asked.isEmpty)
+    }
+
+    /// Earlier versions saved the country as "region". Those places mustn't
+    /// need looking up again.
+    @Test func namesSavedByEarlierVersionsKeepTheirCountry() async throws {
+        let file = Self.temporaryFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let saved = #"{"\#(PlaceNameCache.key(for: Self.sydney))":{"name":{"locality":"Sydney","region":"Australia"}}}"#
+        try Data(saved.utf8).write(to: file)
+
+        let lookup = ScriptedLookup([:])
+        let namer = CachedPlaceNamer(lookup: lookup, cache: PlaceNameCache(fileURL: file))
+        #expect(await namer.name(for: Self.sydney) == Self.sydneyName)
+        #expect(await lookup.asked.isEmpty)
     }
 
     @Test func unreadableCacheFileStartsEmpty() async throws {

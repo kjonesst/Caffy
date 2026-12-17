@@ -1,10 +1,18 @@
 import Foundation
 
-/// An era as it was saved when it froze. Its words and colours never change.
+/// An era as it was saved when it froze. Its words and colours never change,
+/// except that its title gets its places once they've been looked up, and is
+/// written again once when the way titles are written changes.
 nonisolated struct FrozenEra: Equatable, Sendable {
     let draft: EraDraft
     let content: EraContent
     let palette: EraPalette
+    /// The ids of its saved library additions. Once it has some, they're
+    /// fixed.
+    var addedSongIDs: Set<String> = []
+    /// Whether its title was written before all its places had been looked
+    /// up. `nil` for an era saved before this was kept.
+    var hasUnknownPlaces: Bool? = false
 }
 
 /// One finished era: its moments, words, colours and library additions.
@@ -17,9 +25,13 @@ nonisolated struct BuiltEra: Equatable, Sendable {
     /// Songs added to the library during this era, best first. Whether a
     /// frozen era takes them is `EraStore`'s call.
     var addedSongs: [EraSong] = []
-    /// The era's near songs that are corroborated, for
-    /// `seededPlaysNeedCorroboration` (see `EraPipeline.corroboratedSongIDs`).
-    var corroboratedSongIDs: Set<String> = []
+    /// Songs played near the era's moments that its playlist leaves out,
+    /// because they belong to the era they were added in (see
+    /// `SeededSongHomes`).
+    var returnedSongIDs: Set<String> = []
+    /// The title may be missing places that haven't been looked up yet (see
+    /// `UnnamedEra`).
+    var hasUnknownPlaces = false
 }
 
 /// Everything the pipeline works out from a library.
@@ -31,6 +43,11 @@ nonisolated struct EraPipelineResult: Equatable, Sendable {
     /// Moments from before any listening data are left out, so they're
     /// saved as never matched (`nil`) rather than matched with nothing (`[]`).
     let matches: [String: [EraSong]]
+    /// The eras whose places still have to be looked up, oldest first.
+    var unnamed: [UnnamedEra] = []
+    /// What the titles were written from, to write them again once `unnamed`
+    /// eras have their places.
+    var titles = EraTitles()
 
     /// `matches` without evidence or weights.
     var songs: [String: [Song]] {
@@ -45,17 +62,19 @@ nonisolated struct EraPipelineResult: Equatable, Sendable {
             momentSongs: momentSongs,
             added: era.addedSongs,
             includeLoose: config.includeLoosePlaysInEraPlaylist,
-            seededNeedCorroboration: config.seededPlaysNeedCorroboration,
-            corroborated: era.corroboratedSongIDs
+            returned: era.returnedSongIDs
         )
     }
 }
 
 /// Runs every stage, from moments, plays and the music library to finished
-/// eras: match → home → segment → library additions → palette → title.
+/// eras: match → home → segment → library additions → seeded songs' homes →
+/// palette → title.
 ///
 /// Apart from the place names and photo colours it asks for (in a fixed
-/// order), this is a pure function of its input.
+/// order), this is a pure function of its input. It only uses place names that
+/// are already known, so it never waits for the network; eras with places still
+/// to look up are listed in the result (`EraPipelineResult.unnamed`).
 nonisolated struct EraPipeline: Sendable {
     let namer: any PlaceNamer
     let sampler: any ColorSampler
@@ -63,12 +82,16 @@ nonisolated struct EraPipeline: Sendable {
 
     /// `@concurrent` so the work happens off the main actor even when called
     /// from it (this project runs plain `async` functions on the caller's actor).
+    ///
+    /// `retitlesFrozen` writes the titles of `frozen` eras again too, and
+    /// nothing else about them.
     @concurrent
     func run(
         moments: [PhotoMoment],
         plays: [ListeningEvent],
         library: [LibrarySongSnapshot] = [],
         frozen: [FrozenEra] = [],
+        retitlesFrozen: Bool = false,
         now: Date,
         calendar: Calendar
     ) async -> EraPipelineResult {
@@ -86,16 +109,29 @@ nonisolated struct EraPipeline: Sendable {
             .mapValues { $0.map { EraSong(song: $0.snapshot.song, evidence: .libraryAdded, score: $0.score) } }
 
         let saved = Dictionary(frozen.map { ($0.draft.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // The additions each era will have once saved: a frozen era keeps the
+        // ones it has (see `EraStore.save`).
+        var addedIDs = additions.mapValues { Set($0.map(\.song.id)) }
+        for era in frozen where !era.addedSongIDs.isEmpty {
+            addedIDs[era.draft.id] = era.addedSongIDs
+        }
+        let returned = SeededSongHomes.returned(SeededSongHomes.fates(
+            for: build.drafts, matches: matches, plays: plays, library: library,
+            added: addedIDs, now: now, config: config
+        ))
         // Eras without saved words and colours. Ones that only froze just
         // now are included: they get their final words and colours here.
         let open = build.drafts.filter { saved[$0.id] == nil }
 
-        let names = await EraFacts.placeNames(for: open, moments: moments, home: build.home, namer: namer)
+        // Frozen eras that froze before their places were looked up still
+        // need them. (`nil`: saved before that was kept, so it's worked out.)
+        let toName = build.drafts.filter { retitlesFrozen || saved[$0.id]?.hasUnknownPlaces != false }
+        let places = await EraFacts.knownPlaces(for: toName, moments: moments, home: build.home, namer: namer)
         // Facts for every era, so the first open one can compare its music
         // with the frozen era before it.
         let facts = EraFacts.make(
-            for: build.drafts, moments: moments, plays: plays,
-            home: build.home, names: names, now: now, calendar: calendar
+            for: build.drafts, moments: moments, plays: plays, library: library,
+            home: build.home, names: places.names, now: now, calendar: calendar, config: config
         )
         let factsByID = Dictionary(facts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
@@ -109,69 +145,67 @@ nonisolated struct EraPipeline: Sendable {
             for: open, moments: moments, sampler: sampler, after: lastSavedPalette, config: config
         )
         let narrator = TemplateNarrator(calendar: calendar, now: now, config: config)
-        let corroborated = Self.corroboratedSongIDs(
-            for: build.drafts, matches: matches, plays: plays, library: library, now: now, config: config
-        )
-
-        let eras = build.drafts.map { draft in
-            if let saved = saved[draft.id] {
-                return BuiltEra(
-                    draft: draft, content: saved.content, palette: saved.palette,
-                    isFrozen: true, addedSongs: additions[draft.id] ?? [],
-                    corroboratedSongIDs: corroborated[draft.id] ?? []
-                )
-            }
-            return BuiltEra(
-                draft: draft,
-                content: narrator.content(for: factsByID[draft.id]!),
-                palette: palettes[draft.id]!,
-                isFrozen: build.frozenIDs.contains(draft.id),
-                addedSongs: additions[draft.id] ?? [],
-                corroboratedSongIDs: corroborated[draft.id] ?? []
-            )
-        }
-        return EraPipelineResult(eras: eras, matches: matches)
-    }
-
-    /// For each era, by id: its near songs that something besides a seeded
-    /// play backs up. A song is corroborated when its `dateAdded` falls in
-    /// the era's addition window (`start − additionLeadIn` to `end`, so it
-    /// was new then), or when it has an observed play within the era's dates.
-    /// Only near songs are checked, which keeps what's saved small.
-    static func corroboratedSongIDs(
-        for drafts: [EraDraft],
-        matches: [String: [EraSong]],
-        plays: [ListeningEvent],
-        library: [LibrarySongSnapshot],
-        now: Date,
-        config: EraBuildConfig
-    ) -> [String: Set<String>] {
-        var added: [String: [Date]] = [:]
-        for snapshot in library {
-            if let date = snapshot.dateAdded { added[snapshot.song.id, default: []].append(date) }
-        }
-        var observed: [String: [DateInterval]] = [:]
-        for play in plays where !play.isSeeded {
-            observed[play.song.id, default: []].append(play.interval)
-        }
-
-        var result: [String: Set<String>] = [:]
-        for draft in drafts {
-            let end = draft.end ?? now
-            let dates = DateInterval(start: draft.start, end: max(draft.start, end))
-            let additionStart = draft.start.addingTimeInterval(-config.additionLeadIn)
-            var near = Set<String>()
-            for id in draft.momentIDs {
-                for song in matches[id] ?? [] where song.evidence == .nearPlay {
-                    near.insert(song.song.id)
+        let momentsByID = Dictionary(moments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var unnamed: [UnnamedEra] = []
+        var titles = EraTitles()
+        for draft in build.drafts {
+            let facts = factsByID[draft.id]!
+            let saved = saved[draft.id]
+            let canRename = saved.map { retitlesFrozen || Self.canRename($0, facts: facts, narrator: narrator) } ?? true
+            var hasUnknownPlaces = false
+            if canRename {
+                let clusters = EraFacts.placeClusters(of: draft, byID: momentsByID, home: build.home)
+                let homeCluster = EraFacts.homeCluster(ofTrip: draft, to: clusters, home: build.home)
+                hasUnknownPlaces = (clusters + [homeCluster].compactMap { $0 }).contains(where: places.unknown.contains)
+                if hasUnknownPlaces {
+                    unnamed.append(UnnamedEra(
+                        id: draft.id, places: clusters.map { build.home.clusters[$0].centre },
+                        home: homeCluster.map { build.home.clusters[$0].centre }
+                    ))
                 }
             }
-            result[draft.id] = near.filter { id in
-                (added[id] ?? []).contains { $0 >= additionStart && $0 <= end }
-                    || (observed[id] ?? []).contains { $0.intersects(dates) }
+            // A frozen era keeps its title until there are places to put in
+            // it, or, when all titles are written again, none left to find.
+            if let saved, !canRename || (facts.placeNames.isEmpty && (hasUnknownPlaces || !retitlesFrozen)) {
+                titles.add(.init(facts: facts, title: saved.content.title, isSettled: true))
+            } else {
+                titles.add(.init(facts: facts, title: narrator.title(for: facts), isSettled: false))
             }
         }
-        return result
+
+        let titleByID = titles.unique(narrator: narrator)
+        let unnamedIDs = Set(unnamed.map(\.id))
+        let eras = build.drafts.map { draft in
+            let facts = factsByID[draft.id]!
+            let saved = saved[draft.id]
+            return BuiltEra(
+                draft: draft,
+                content: EraContent(
+                    title: titleByID[draft.id]!,
+                    summary: saved?.content.summary ?? narrator.summary(for: facts),
+                    whenLabel: saved?.content.whenLabel ?? narrator.whenLabel(for: facts)
+                ),
+                palette: saved?.palette ?? palettes[draft.id]!,
+                isFrozen: saved != nil || build.frozenIDs.contains(draft.id),
+                addedSongs: additions[draft.id] ?? [],
+                returnedSongIDs: returned[draft.id] ?? [],
+                hasUnknownPlaces: unnamedIDs.contains(draft.id)
+            )
+        }
+        return EraPipelineResult(eras: eras, matches: matches, unnamed: unnamed, titles: titles)
+    }
+
+    /// Whether a frozen era's title may still change, because it was written
+    /// before its places had been looked up.
+    ///
+    /// For an era saved before that was kept, the title itself says: it's the
+    /// one the narrator writes without any places. If the places were in fact
+    /// known back then, writing it again gives the same title.
+    private static func canRename(_ era: FrozenEra, facts: EraFacts, narrator: TemplateNarrator) -> Bool {
+        if let hasUnknownPlaces = era.hasUnknownPlaces { return hasUnknownPlaces }
+        var placeless = facts
+        placeless.placeNames = []
+        return era.content.title == narrator.title(for: placeless)
     }
 
     /// Each moment's songs with their evidence, keyed by moment id. Moments
@@ -197,6 +231,6 @@ nonisolated struct EraPipeline: Sendable {
 nonisolated extension BuiltEra {
     /// This era as it should be saved once frozen.
     var frozen: FrozenEra {
-        FrozenEra(draft: draft, content: content, palette: palette)
+        FrozenEra(draft: draft, content: content, palette: palette, addedSongIDs: Set(addedSongs.map(\.song.id)), hasUnknownPlaces: hasUnknownPlaces)
     }
 }

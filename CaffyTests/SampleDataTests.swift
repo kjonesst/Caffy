@@ -13,7 +13,7 @@ struct SampleDataTests {
     init() throws {
         container = try ModelContainer(
             for: Era.self, Moment.self, Place.self, CaffyPlaylist.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         )
     }
 
@@ -93,7 +93,7 @@ struct SampleDataTests {
 
         let other = try ModelContainer(
             for: Era.self, Moment.self, Place.self, CaffyPlaylist.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         )
         try await SampleData.insert(into: other.mainContext, now: Self.now.addingTimeInterval(60), calendar: Self.calendar)
         let second = try other.mainContext.fetch(FetchDescriptor<Era>(sortBy: [SortDescriptor(\.startDate)]))

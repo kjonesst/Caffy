@@ -24,15 +24,16 @@ nonisolated enum CatalogBatcher {
         var requests = 0
     }
 
-    /// Fetches `ids` (repeats once each) in batches of `batchSize`.
+    /// Fetches `ids` (repeats once each) in batches of `batchSize`, one after
+    /// another.
     static func fetch<Item: Sendable>(
         _ ids: [String],
         batchSize: Int,
         request: @Sendable ([String]) async throws -> [String: Item]
     ) async throws -> Fetch<Item> {
-        var result = Fetch<Item>()
         let unique = MusicKitCatalog.uniqued(ids)
         let size = max(batchSize, 1)
+        var result = Fetch<Item>()
         for start in stride(from: 0, to: unique.count, by: size) {
             try await fetch(Array(unique[start..<min(start + size, unique.count)]), into: &result, request: request)
         }

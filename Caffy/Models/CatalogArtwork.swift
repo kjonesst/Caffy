@@ -8,10 +8,10 @@ import SwiftData
 /// the catalog had no art for the song, or didn't return it; that's tried
 /// again after a while (`ArtworkResolver.retryNotFoundAfter`).
 ///
-/// Main-actor bound like the era models, since only `ArtworkFiller` (on the
-/// main actor) reads and writes it.
+/// Only `ArtworkFiller` writes it, on the main actor. `nonisolated` so it can
+/// be read off it.
 @Model
-final class CatalogArtwork {
+nonisolated final class CatalogArtwork {
     @Attribute(.unique) var catalogID: String
     var url: URL?
     var fetchedAt: Date

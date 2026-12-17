@@ -54,6 +54,38 @@ struct PlaylistLedger {
         return changed
     }
 
+    /// Every saved link, with its era, oldest first.
+    func links() throws -> [(eraID: String, link: PlaylistLink)] {
+        try context.fetch(FetchDescriptor<PublishedPlaylistRecord>(sortBy: [SortDescriptor(\.publishedAt)]))
+            .map { ($0.eraID, $0.link) }
+    }
+
+    /// Records the songs the user added to an era's playlist in Apple Music,
+    /// on the era's playlist (if the era is in the database). Saves only
+    /// when something changed.
+    func setAppleMusicAdditions(_ songs: [Song], forEraID eraID: String) throws {
+        let eras = try context.fetch(FetchDescriptor<Era>(predicate: #Predicate { $0.eraID == eraID }))
+        var changed = false
+        for playlist in eras.compactMap(\.playlist) where playlist.addedInAppleMusic != songs {
+            playlist.addedInAppleMusic = songs
+            changed = true
+        }
+        if changed { try context.save() }
+    }
+
+    /// The added songs the listen button has already announced for an
+    /// era's playlist (see `EraPublisher.newAdditions(for:)`).
+    func announcedAdditionKeys(forEraID eraID: String) throws -> [String]? {
+        try record(forEraID: eraID)?.announcedAdditionKeys
+    }
+
+    /// Records which added songs have been announced. Needs a saved link first.
+    func setAnnouncedAdditionKeys(_ keys: [String], forEraID eraID: String) throws {
+        guard let record = try record(forEraID: eraID) else { return }
+        record.assign(keys, to: \.announcedAdditionKeys)
+        try context.save()
+    }
+
     /// The photo already put in the cover album for an era's playlist.
     func coverPhotoID(forEraID eraID: String) throws -> String? {
         try record(forEraID: eraID)?.coverPhotoID

@@ -79,8 +79,9 @@ enum PhotoAccess: Equatable {
         }
     }
 
-    /// Shows the Photos prompt. Caffy only reads photos, but `.readWrite`
-    /// is the level that includes reading.
+    /// Shows the Photos prompt. Caffy reads photos' dates and places, and
+    /// adds each published era's cover photo to its "Caffinated" album
+    /// (see `CoverAlbum`). `.readWrite` is the level that allows both.
     func requestPhotos() async {
         guard !isRequestingPhotos else { return }
         isRequestingPhotos = true

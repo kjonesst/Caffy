@@ -4,7 +4,7 @@ import Foundation
 /// and song.
 ///
 /// Used to spot a change in music between two stretches, and later to title
-/// an era ("On repeat: Tame Impala").
+/// an era ("Tame Impala on repeat").
 nonisolated struct ListeningProfile: Equatable, Sendable {
     private(set) var playCount = 0
     private(set) var artistPlays: [String: Int] = [:]

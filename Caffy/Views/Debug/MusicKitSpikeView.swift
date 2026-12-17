@@ -37,7 +37,8 @@ struct MusicKitSpikeView: View {
     /// The current era called "Spring at home". Other eras with the same name
     /// are in the past, so never match.
     private var era: Era? {
-        openEras.first { $0.title == Self.eraTitle && $0.eraID != nil }
+        // The title has a date when another era has the same one.
+        openEras.first { $0.title.hasPrefix(Self.eraTitle) && $0.eraID != nil }
     }
 
     private var ledger: PlaylistLedger { PlaylistLedger(context: modelContext) }
@@ -342,6 +343,7 @@ struct MusicKitSpikeView: View {
         case .updated(let link, let renamed, let replaced): "updated id \(link.playlistID) (renamed \(renamed), tracks replaced \(replaced))"
         case .unchanged(let link): "unchanged id \(link.playlistID)"
         case .missing(let link): "missing: no playlist with id \(link.playlistID)"
+        case .userEdited(let link): "left alone: edited in Apple Music since the last write, id \(link.playlistID)"
         case .nothingToPublish: "nothing to publish"
         }
     }

@@ -220,20 +220,24 @@ struct LibraryAdditionsReportTests {
             [near("twice", observed: false), near("seen", observed: true), near("both", observed: false)],
             [near("twice", observed: false), near("lonely", observed: false)]
         ]
-        let playlist = EraPlaylist.build(momentSongs: momentSongs, added: [added, fresh])
+        let playlist = EraPlaylist.build(momentSongs: momentSongs, added: [added, fresh], returned: ["lonely"])
         let split = LibraryAdditionsReport.PlaylistSplit(
-            momentSongs: momentSongs, added: [added, fresh], playlist: playlist, corroborated: ["both"]
+            momentSongs: momentSongs, added: [added, fresh], playlist: playlist,
+            fates: ["both": .addedInEra, "twice": .discovered, "lonely": .returned(to: "home")]
         )
         // "both" is near and added: counted in each group, once in the total.
         #expect(split == LibraryAdditionsReport.PlaylistSplit(
-            total: 5, near: 4, multiMoment: 1, observed: 1, seededOnly: 3, added: 2, loose: 0, flagWouldDrop: 2
+            total: 4, near: 4, multiMoment: 1, observed: 1, seededOnly: 3, added: 2, loose: 0,
+            fates: LibraryAdditionsReport.FateCounts(returned: 1, addedInEra: 1, discovered: 1)
         ))
-        #expect(split.text == "playlist: 5 · near 4 (multi-moment 1 · observed 1 · seeded-only 3) · added 2 · loose 0 · flag would drop 2")
+        #expect(split.text == "playlist: 4 · near 4 (multi-moment 1 · observed 1 · seeded-only 3) · added 2 · loose 0")
+        #expect(split.fates.text == "seeded-only 3: back to their own era 1 · stay 2"
+            + " (added here 1 · discovered 1 · played since 0 · no home 0 · date unknown 0)")
 
         let report = LibraryAdditionsReport(
             songs: Self.library, eras: Self.eras, playlists: ["late": split], now: Self.now, calendar: Self.calendar
         )
-        #expect(report.text.contains("  " + split.text + "\n"))
+        #expect(report.text.contains("  " + split.text + "\n  " + split.fates.text + "\n"))
     }
 
     @Test func withoutErasSaysToSyncFirst() {

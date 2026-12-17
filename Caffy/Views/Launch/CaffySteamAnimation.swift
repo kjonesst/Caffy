@@ -119,12 +119,17 @@ private struct CaffyTitleTargetModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(splashActive ? 0 : 1)
-            .background(
-                GeometryReader { geometry in
-                    let frame = geometry.frame(in: .global)
-                    Color.clear.task(id: frame) { report(frame, transition) }
+            .background {
+                // Only while the splash needs it. On Home the heading scrolls,
+                // so reporting afterwards would update the launch container
+                // (which wraps the whole app) on every scroll frame.
+                if splashActive {
+                    GeometryReader { geometry in
+                        let frame = geometry.frame(in: .global)
+                        Color.clear.task(id: frame) { report(frame, transition) }
+                    }
                 }
-            )
+            }
     }
 }
 

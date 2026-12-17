@@ -45,6 +45,21 @@ struct PlaylistLedgerTests {
         #expect(try ledger.link(forEraID: "e1") == Self.link)
     }
 
+    /// The tracks Caffy last wrote must survive, or the next publish couldn't
+    /// tell whether the user edited the playlist.
+    @Test func theRecordKeepsThePublishedTracks() throws {
+        insertEra("e1")
+        var link = Self.link
+        link.trackKeys = ["Title 1\u{1F}Artist 1", "Title 2\u{1F}Artist 2"]
+
+        try ledger.save(link, forEraID: "e1")
+        #expect(try ledger.link(forEraID: "e1")?.trackKeys == link.trackKeys)
+
+        link.trackKeys = nil
+        try ledger.save(link, forEraID: "e1")
+        #expect(try ledger.link(forEraID: "e1")?.trackKeys == nil)
+    }
+
     @Test func savingAgainUpdatesTheOneRecord() throws {
         insertEra("e1")
         try ledger.save(Self.link, forEraID: "e1")
@@ -100,13 +115,13 @@ struct PlaylistLedgerTests {
 
         let before: [any PersistentModel.Type] = [LibrarySongState.self, RecordedPlay.self, ListeningCheck.self]
         do {
-            let old = try ModelContainer(for: Schema(before), configurations: ModelConfiguration(schema: Schema(before), url: url))
+            let old = try ModelContainer(for: Schema(before), configurations: ModelConfiguration(schema: Schema(before), url: url, cloudKitDatabase: .none))
             old.mainContext.insert(ListeningCheck(at: Self.start, songCount: 3, newExactPlays: 1, newEstimatedPlays: 0))
             try old.mainContext.save()
         }
 
         let now = Schema(ListeningHistoryStore.models)
-        let updated = try ModelContainer(for: now, configurations: ModelConfiguration(schema: now, url: url))
+        let updated = try ModelContainer(for: now, configurations: ModelConfiguration(schema: now, url: url, cloudKitDatabase: .none))
         let context = updated.mainContext
         #expect(try context.fetch(FetchDescriptor<ListeningCheck>()).map(\.songCount) == [3])
         context.insert(PublishedPlaylistRecord(eraID: "e1", link: Self.link))

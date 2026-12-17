@@ -7,6 +7,24 @@ nonisolated struct EraContent: Hashable, Sendable {
     let summary: String
     /// The short handwritten label, such as "2026" or "Mar 2026".
     let whenLabel: String
+
+    /// What the era's playlist is called: the title with the when-label, as in
+    /// "Spring in Hobart · 2025". Apple Music shows no date beside a playlist,
+    /// while the card shows both anyway. A title that already ends with a year
+    /// from the label stays as it is.
+    var playlistName: String {
+        Self.playlistName(title: title, whenLabel: whenLabel)
+    }
+
+    static func playlistName(title: String, whenLabel: String) -> String {
+        // "2026", "Feb 2026", or "2025–26", which is two years.
+        var years = whenLabel.split { !$0.isNumber }.map(String.init)
+        if years.count == 2, years[0].count == 4, years[1].count == 2 {
+            years[1] = years[0].prefix(2) + years[1]
+        }
+        guard !whenLabel.isEmpty, !years.contains(where: { title.hasSuffix(" \($0)") }) else { return title }
+        return "\(title) · \(whenLabel)"
+    }
 }
 
 /// Writes an era's title, summary and when-label from its facts.
@@ -36,48 +54,132 @@ nonisolated struct TemplateNarrator: EraNarrator {
 
     // MARK: - Titles
 
+    /// The best title that fits the card.
+    ///
+    /// Every title follows one style: sentence case, "&" only between places,
+    /// no colons, no comma before a year, and at most
+    /// `EraBuildConfig.maxTitleLength` characters.
+    ///
+    /// Two eras can get the same title; `EraTitles` then tells them apart.
     func title(for facts: EraFacts) -> String {
-        switch facts.kind {
-        case .trip: tripTitle(for: facts)
-        case .home: homeTitle(for: facts)
+        let titles = switch facts.kind {
+        case .trip: tripTitles(for: facts)
+        case .home: homeTitles(for: facts)
         }
+        // The last one has no names in it, so it always fits.
+        return titles.first(where: fits) ?? titles[titles.count - 1]
     }
 
-    private func tripTitle(for facts: EraFacts) -> String {
+    private func fits(_ title: String) -> Bool { title.count <= config.maxTitleLength }
+
+    /// Wordings for a trip, best first.
+    private func tripTitles(for facts: EraFacts) -> [String] {
         let places = facts.placeNames
-        switch places.count {
-        case 0: return "\(duration(of: facts)) away"
-        case 1: return "\(duration(of: facts)) in \(places[0])"
-        case 2: return "\(places[0]) & \(places[1])"
-        case 3: return "\(places[0]), \(places[1]) & \(places[2])"
-        default: return "\(places[0]), \(places[1]) & more"
+        let stay = duration(of: facts)
+        var titles: [String] = []
+
+        if places.count > 1, let country = facts.countryAbroad {
+            titles.append("\(stay) in \(Self.inSentence(country: country))")
         }
+        switch places.count {
+        case 0: break
+        case 1: titles += ["\(stay) in \(places[0])", places[0]]
+        case 2: titles += ["\(places[0]) & \(places[1])", "\(places[0]) and more"]
+        default:
+            if isRoadTrip(facts) {
+                titles.append("\(places[0]) to \(places[places.count - 1])")
+            }
+            if places.count == 3 {
+                titles.append("\(places[0]), \(places[1]) & \(places[2])")
+            }
+            titles += ["\(places[0]), \(places[1]) and more", "\(places[0]) and more"]
+        }
+        titles.append("\(stay) away")
+
+        if let share = facts.newMusicShare, share >= config.newMusicShare, let best = titles.first(where: fits) {
+            titles.insert(best + Self.allNewMusic, at: 0)
+        }
+        return titles
     }
 
-    private func homeTitle(for facts: EraFacts) -> String {
+    /// Three or more stops in a few days, each a drive from the last.
+    private func isRoadTrip(_ facts: EraFacts) -> Bool {
+        guard facts.placeNames.count >= 3, let leg = facts.longestLeg else { return false }
+        return leg <= config.roadTripMaxLeg && nights(of: facts) <= config.roadTripMaxNights
+    }
+
+    /// Wordings for a home era, best first.
+    private func homeTitles(for facts: EraFacts) -> [String] {
         let place = facts.placeNames.first
 
-        if !facts.isCurrent, calendar.isDate(facts.start, inSameDayAs: facts.lastPhoto) {
-            return "One day in \(Self.monthNames[calendar.component(.month, from: facts.start) - 1])"
+        if !facts.isCurrent, calendar.isDate(facts.start, equalTo: facts.lastPhoto, toGranularity: .month) {
+            let month = Self.monthNames[calendar.component(.month, from: facts.start) - 1]
+            if calendar.isDate(facts.start, inSameDayAs: facts.lastPhoto) {
+                return ["One day in \(month)"]
+            }
+            if facts.momentCount <= config.fewMoments {
+                return ["A few days in \(month)"]
+            }
         }
         if let place, let change = facts.homeChange {
             switch change {
-            case .newHome: return "New in \(place)"
-            case .backHome: return "Back in \(place)"
+            case .newHome: return ["New in \(place)", "A new home"]
+            case .backHome: return ["Back in \(place)", "Back home"]
             }
         }
-        if let artist = dominantArtist(in: facts.listening) {
-            return "On repeat: \(artist)"
-        }
 
-        let middle = facts.start.addingTimeInterval(facts.lastPhoto.timeIntervalSince(facts.start) / 2)
+        var titles: [String] = []
+        /// Adds `title`, after the same with the place if it's known.
+        func add(_ title: String) {
+            if let place { titles.append("\(title) in \(place)") }
+            titles.append(title)
+        }
+        if let artist = dominantArtist(in: facts.listening) {
+            titles.append(artist + Self.onRepeat)
+        }
+        let middle = Self.middle(of: facts)
         let season = season(of: middle, latitude: facts.latitude)
-        let year = calendar.component(.year, from: middle)
-        var choices = ["\(season) at home", "\(season), \(year)"]
+        if let pace = facts.listeningPace {
+            if pace <= config.quietPace { add("A quiet \(season.lowercased())") }
+            if pace >= config.loudPace { add("A loud \(season.lowercased())") }
+        }
+        if let (first, last) = seasonsAcross(facts) {
+            add("\(first) into \(last.lowercased())")
+        }
+        var choices = ["\(season) at home", "\(season) \(calendar.component(.year, from: middle))"]
         if let place {
             choices.append("\(season) in \(place)")
         }
-        return choices[StableHash.index(for: facts.id, count: choices.count)]
+        titles.append(choices[StableHash.index(for: facts.id, count: choices.count)])
+        titles.append(choices[0])
+        return titles
+    }
+
+    /// The seasons a long era starts and ends in, when they differ.
+    private func seasonsAcross(_ facts: EraFacts) -> (first: String, last: String)? {
+        guard facts.lastPhoto.timeIntervalSince(facts.start) >= config.longEraLength else { return nil }
+        let first = season(of: facts.start.addingTimeInterval(config.longEraEdge), latitude: facts.latitude)
+        let last = season(of: facts.lastPhoto.addingTimeInterval(-config.longEraEdge), latitude: facts.latitude)
+        return first == last ? nil : (first, last)
+    }
+
+    /// Halfway between an era's first and last photos.
+    static func middle(of facts: EraFacts) -> Date {
+        facts.start.addingTimeInterval(facts.lastPhoto.timeIntervalSince(facts.start) / 2)
+    }
+
+    static let onRepeat = " on repeat"
+    static let allNewMusic = ", all new music"
+
+    /// Countries that take "the" in a sentence, as in "Ten days in the Maldives".
+    private static let countriesWithThe: Set<String> = [
+        "Bahamas", "Central African Republic", "Cook Islands", "Czech Republic", "Dominican Republic", "Falkland Islands",
+        "Faroe Islands", "Gambia", "Maldives", "Marshall Islands", "Netherlands", "Philippines", "Seychelles",
+        "Solomon Islands", "United Arab Emirates", "United Kingdom", "United States"
+    ]
+
+    private static func inSentence(country: String) -> String {
+        countriesWithThe.contains(country) ? "the \(country)" : country
     }
 
     /// The artist with at least `dominantArtistShare` of a stretch's plays,

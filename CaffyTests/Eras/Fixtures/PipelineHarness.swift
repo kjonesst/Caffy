@@ -26,6 +26,7 @@ enum PipelineHarness {
     static func run(
         _ scenario: Scenario,
         moments: [PhotoMoment]? = nil,
+        extraPlays: [ListeningEvent] = [],
         frozen: [FrozenEra] = [],
         now: Date? = nil,
         config: EraBuildConfig = .standard
@@ -34,7 +35,7 @@ enum PipelineHarness {
         let pipeline = EraPipeline(namer: SamplePlaceNamer(), sampler: sampler(for: moments), config: config)
         return await pipeline.run(
             moments: moments,
-            plays: scenario.plays,
+            plays: scenario.plays + extraPlays,
             library: scenario.library,
             frozen: frozen,
             now: now ?? scenario.now,
@@ -45,6 +46,18 @@ enum PipelineHarness {
     /// The frozen eras of a result, as they would be saved.
     static func frozen(_ result: EraPipelineResult) -> [FrozenEra] {
         result.eras.filter(\.isFrozen).map(\.frozen)
+    }
+}
+
+extension Scenario {
+    /// A seeded last-played date for a library song, during the newest
+    /// moment: an old favourite replayed just before recording began.
+    func seededPlay(of title: String) -> ListeningEvent {
+        ListeningEvent(
+            song: library.first { $0.title == title }!.song,
+            interval: DateInterval(start: moments.last!.start, duration: 0),
+            isSeeded: true
+        )
     }
 }
 

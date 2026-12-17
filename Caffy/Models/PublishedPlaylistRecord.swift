@@ -21,10 +21,17 @@ final class PublishedPlaylistRecord {
     /// The catalog ids last published, in order.
     var songIDs: [String]
     var publishedAt: Date
+    /// See `PlaylistLink.trackKeys`. Optional, so existing records gain it
+    /// on their own when the app updates; they start as `nil` (unknown).
+    var trackKeys: [String]?
     /// The photo added to the "Caffinated" album as this playlist's cover
     /// (see `CoverAlbum`). Kept so it's added once, and stays the same photo
     /// even as the era's newest photo changes. `nil` until added.
     var coverPhotoID: String?
+    /// Songs the user added to the playlist in Apple Music that the listen
+    /// button has already announced, as `PublishedTrack.key`s. Optional, so
+    /// existing records gain it on their own; `nil` means none yet.
+    var announcedAdditionKeys: [String]?
 
     init(eraID: String, link: PlaylistLink) {
         self.eraID = eraID
@@ -33,10 +40,13 @@ final class PublishedPlaylistRecord {
         name = link.name
         songIDs = link.songIDs
         publishedAt = link.publishedAt
+        trackKeys = link.trackKeys
     }
 
     var link: PlaylistLink {
-        PlaylistLink(playlistID: playlistID, url: url, name: name, songIDs: songIDs, publishedAt: publishedAt)
+        PlaylistLink(
+            playlistID: playlistID, url: url, name: name, songIDs: songIDs, publishedAt: publishedAt, trackKeys: trackKeys
+        )
     }
 
     func update(from link: PlaylistLink) {
@@ -45,5 +55,6 @@ final class PublishedPlaylistRecord {
         assign(link.name, to: \.name)
         assign(link.songIDs, to: \.songIDs)
         assign(link.publishedAt, to: \.publishedAt)
+        assign(link.trackKeys, to: \.trackKeys)
     }
 }

@@ -16,7 +16,7 @@ struct EraStoreTests {
     init() throws {
         container = try ModelContainer(
             for: Era.self, Moment.self, Place.self, CaffyPlaylist.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         )
     }
 
@@ -50,6 +50,7 @@ struct EraStoreTests {
     private func sync(
         _ scenario: Scenario,
         moments: [PhotoMoment]? = nil,
+        extraPlays: [ListeningEvent] = [],
         now: Date? = nil,
         config: EraBuildConfig = .standard,
         useFrozen: Bool = true
@@ -57,7 +58,9 @@ struct EraStoreTests {
         let moments = moments ?? scenario.moments
         let now = now ?? scenario.now
         let frozen = useFrozen ? try store.frozenEras() : []
-        let result = await PipelineHarness.run(scenario, moments: moments, frozen: frozen, now: now, config: config)
+        let result = await PipelineHarness.run(
+            scenario, moments: moments, extraPlays: extraPlays, frozen: frozen, now: now, config: config
+        )
         try store.save(result, moments: moments, now: now)
         return result
     }
@@ -80,12 +83,35 @@ struct EraStoreTests {
 
         for (era, built) in zip(saved, result.eras) {
             #expect(Set(era.moments.compactMap(\.momentID)) == Set(built.draft.momentIDs))
-            #expect(era.playlist?.name == built.content.title)
+            #expect(era.playlist?.name == built.content.playlistName)
             #expect(era.playlist?.lastUpdated == Self.weekendAway.now)
         }
         for moment in try allMoments() {
             let id = try #require(moment.momentID)
             #expect(moment.songs == result.songs[id])
+        }
+    }
+
+    @Test func savingCountsEachErasGenresForTheRiver() async throws {
+        try await sync(Self.musicShift)
+        let saved = try eras()
+
+        #expect(!saved.isEmpty)
+        for era in saved {
+            #expect(era.genreCounts == GenreRiver.EraMix(songs: era.songs).saved)
+        }
+        #expect(saved.contains { $0.genreCounts?.contains { $0.genre == "Psychedelic" && $0.songs > 0 } == true })
+    }
+
+    @Test func erasSavedWithoutGenreCountsGetThemOnTheNextSync() async throws {
+        try await sync(Self.weekendAway)
+        for era in try eras() { era.genreCounts = nil }
+        try context.save()
+
+        try await sync(Self.weekendAway)
+        for era in try eras() {
+            #expect(era.genreCounts != nil)
+            #expect(era.genreCounts == GenreRiver.EraMix(songs: era.songs).saved)
         }
     }
 
@@ -221,6 +247,42 @@ struct EraStoreTests {
         }
     }
 
+    @Test func aFrozenEraLeftAloneIsntRebuiltAndKeepsItsDate() async throws {
+        try await sync(Self.musicShift)
+        let frozen = try #require(try eras().first)
+        #expect(frozen.isFrozen)
+        let later = Self.musicShift.now.addingTimeInterval(Self.hour)
+
+        // Nothing about it can change, so saving skips rebuilding its playlist.
+        let result = await PipelineHarness.run(Self.musicShift, moments: Self.musicShift.moments, frozen: try store.frozenEras(), now: later)
+        let built = try #require(result.eras.first { $0.draft.id == frozen.eraID })
+        let stored = Dictionary(uniqueKeysWithValues: try allMoments().map { ($0.momentID!, $0) })
+        let mayChange = EraStore.songsMayChange(
+            frozen, to: built, lockedEraIDs: [frozen.eraID!],
+            momentIDsBefore: Set(frozen.moments.compactMap(\.momentID)), storedMoments: stored
+        )
+        #expect(!mayChange)
+
+        try store.save(result, moments: Self.musicShift.moments, now: later)
+        #expect(frozen.playlist?.lastUpdated == Self.musicShift.now)
+    }
+
+    @Test func aFrozenEraWhoseMomentsGetSongsAtLastMovesItsDate() async throws {
+        try await sync(Self.musicShift)
+        let frozen = try #require(try eras().first)
+        // As if it froze before its listening was recorded.
+        for moment in frozen.moments {
+            moment.setMatches(nil)
+        }
+        try context.save()
+
+        let later = Self.musicShift.now.addingTimeInterval(Self.hour)
+        try await sync(Self.musicShift, now: later)
+
+        #expect(!frozen.songs.isEmpty)
+        #expect(frozen.playlist?.lastUpdated == later)
+    }
+
     @Test func momentsSaveWhetherTheirPlaysWereObserved() async throws {
         let result = try await sync(Self.musicShift)
         let moment = try #require(try allMoments().first { !($0.songs ?? []).isEmpty })
@@ -247,16 +309,6 @@ struct EraStoreTests {
         for moment in after.moments where !(moment.songs ?? []).isEmpty {
             #expect(moment.songObserved?.count == moment.songs?.count)
         }
-    }
-
-    @Test func erasSaveTheirCorroboratedSongs() async throws {
-        let result = try await sync(Self.musicShift)
-        let saved = try eras()
-        #expect(saved.map(\.corroboratedSongIDs) == result.eras.map { $0.corroboratedSongIDs.sorted() })
-        // Scenario plays are observed, so every near song is corroborated.
-        let near = Set(saved[1].songs.filter { $0.evidence == .nearPlay }.map(\.id))
-        #expect(!near.isEmpty)
-        #expect(near.isSubset(of: Set(saved[1].corroboratedSongIDs ?? [])))
     }
 
     @Test func frozenMomentsMatchedWithNothingStayThatWay() async throws {
@@ -296,9 +348,13 @@ struct EraStoreTests {
         #expect(frozen.isFrozen)
         #expect(addedTitles(frozen).isEmpty)
 
-        // With the library: the frozen era takes its additions.
-        try await sync(Self.musicShift(adding: ["Sorry I Missed Your Party"], then: ["Baby"]))
+        // With the library: the frozen era takes its additions, and its
+        // playlist counts as updated.
+        let withLibrary = Self.musicShift(adding: ["Sorry I Missed Your Party"], then: ["Baby"])
+        let later = withLibrary.now.addingTimeInterval(Self.hour)
+        try await sync(withLibrary, now: later)
         #expect(addedTitles(frozen) == ["Sorry I Missed Your Party"])
+        #expect(frozen.playlist?.lastUpdated == later)
         #expect(frozen.songs.contains { $0.evidence == .libraryAdded && $0.song.title == "Sorry I Missed Your Party" })
 
         // Different additions later don't change a frozen era's.
@@ -320,6 +376,64 @@ struct EraStoreTests {
         try await sync(scenario, now: scenario.now.addingTimeInterval(Self.hour))
         #expect(open.songs == songs)
         #expect(open.playlist?.lastUpdated == scenario.now)
+    }
+
+    // MARK: - Seeded songs' homes
+
+    private func nearTitles(_ era: Era) -> Set<String> {
+        Set(era.songs.filter { $0.evidence == .nearPlay }.map(\.song.title))
+    }
+
+    @Test func anOldFavouriteLeavesTheOpenEraOnce() async throws {
+        let scenario = Self.musicShift(adding: ["Old Favourite"], then: [])
+        let replay = scenario.seededPlay(of: "Old Favourite")
+        try await sync(scenario, extraPlays: [replay])
+        let home = try #require(try eras().first)
+        let open = try #require(try eras().last)
+        #expect(open.returnedSongIDs == [replay.song.id])
+        #expect(!open.songs.contains { $0.song.id == replay.song.id })
+        #expect(home.songs.contains { $0.song.id == replay.song.id })
+        // Its moment still shows it.
+        #expect(open.moments.contains { ($0.songs ?? []).contains { $0.id == replay.song.id } })
+
+        // As if saved before songs went back to their own era.
+        open.returnedSongIDs = nil
+        #expect(open.songs.contains { $0.song.id == replay.song.id })
+        try context.save()
+
+        let later = scenario.now.addingTimeInterval(Self.hour)
+        try await sync(scenario, extraPlays: [replay], now: later)
+        #expect(!open.songs.contains { $0.song.id == replay.song.id })
+        #expect(open.playlist?.lastUpdated == later)
+
+        // Nothing changes after that.
+        try await sync(scenario, extraPlays: [replay], now: later.addingTimeInterval(Self.hour))
+        #expect(open.playlist?.lastUpdated == later)
+        #expect(home.playlist?.lastUpdated == scenario.now)
+    }
+
+    @Test func aFrozenErasFixedAdditionsDecideWhatGoesBack() async throws {
+        try await sync(Self.musicShift(adding: ["Kept"], then: []))
+        let frozen = try #require(try eras().first)
+        #expect(frozen.isFrozen)
+        #expect(addedTitles(frozen) == ["Kept"])
+
+        // "Late" would be one of its additions too, but those are fixed, so
+        // no era has it and it stays in the open one.
+        let scenario = Self.musicShift(adding: ["Kept", "Late"], then: [])
+        try await sync(scenario, extraPlays: ["Kept", "Late"].map(scenario.seededPlay))
+        #expect(addedTitles(frozen) == ["Kept"])
+        let open = try #require(try eras().last)
+        #expect(nearTitles(open).contains("Late"))
+        #expect(!nearTitles(open).contains("Kept"))
+    }
+
+    @Test func losingMusicAccessSendsNothingBack() async throws {
+        let scenario = Self.musicShift(adding: ["Old Favourite"], then: [])
+        // The same photos and plays, with no library to read.
+        try await sync(Self.musicShift, extraPlays: [scenario.seededPlay(of: "Old Favourite")])
+        #expect(try eras().allSatisfy { $0.returnedSongIDs == [] })
+        #expect(nearTitles(try #require(try eras().last)).contains("Old Favourite"))
     }
 
     // MARK: - No caps

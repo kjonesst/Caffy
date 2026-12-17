@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 
 /// What one recording pass found.
@@ -42,12 +43,18 @@ actor ListeningRecorder: ModelActor {
     nonisolated let modelContainer: ModelContainer
     nonisolated let modelExecutor: any ModelExecutor
 
+    /// Why a pass failed, in the device console (filter by "recording").
+    private static let logger = Logger(subsystem: "com.kjonesst.caffy", category: "recording")
+
     private let reader: any MusicLibraryReader
     private let maxEstimatedWindow: TimeInterval
     private let defaults: UserDefaults
     /// The pass under way, if any, so a second call waits for it instead of
     /// comparing against half-saved state.
     private var inFlight: Task<RecordPass, Never>?
+    /// New plays recorded that no sync has put in the eras yet, such as those
+    /// found in the background.
+    private(set) var unsyncedPlays = 0
 
     /// - Parameter defaults: where one-off fixes to saved history remember
     ///   that they've run.
@@ -87,9 +94,21 @@ actor ListeningRecorder: ModelActor {
     private func recordOnce(now: Date) async -> RecordPass {
         // History recorded before seeded plays were told apart. If it fails,
         // it runs again next pass.
-        try? ListeningHistoryStore.markSeededPlaysOnce(in: modelContext, defaults: defaults)
+        do {
+            try ListeningHistoryStore.markSeededPlaysOnce(in: modelContext, defaults: defaults)
+        } catch {
+            modelContext.rollback()
+            Self.logger.error("Marking seeded plays failed: \(String(describing: error), privacy: .public)")
+        }
         guard let songs = await reader.songs() else { return RecordPass(summary: nil, library: nil) }
-        return RecordPass(summary: savePlays(songs, now: now), library: songs)
+        let summary = savePlays(songs, now: now)
+        unsyncedPlays += summary?.newPlays ?? 0
+        return RecordPass(summary: summary, library: songs)
+    }
+
+    /// Says that a sync has used `count` of the `unsyncedPlays`.
+    func markSynced(_ count: Int) {
+        unsyncedPlays = max(0, unsyncedPlays - count)
     }
 
     /// Compares `songs` with the last pass and saves the new plays.
@@ -139,13 +158,18 @@ actor ListeningRecorder: ModelActor {
                 }
             }
 
-            modelContext.insert(ListeningCheck(
+            let check = ListeningCheck(
                 at: now, songCount: songs.count, newExactPlays: exact, newEstimatedPlays: estimated, newSeededPlays: seeded
-            ))
+            )
+            modelContext.insert(check)
+            try ListeningCheck.removeOld(in: modelContext, countingIn: check)
             try modelContext.save()
             return RecordSummary(songCount: songs.count, newExactPlays: exact, newEstimatedPlays: estimated, newSeededPlays: seeded)
         } catch {
+            // Nothing is lost: the next pass compares with the same saved
+            // state, so it finds these plays again.
             modelContext.rollback()
+            Self.logger.error("Saving new plays failed: \(String(describing: error), privacy: .public)")
             return nil
         }
     }

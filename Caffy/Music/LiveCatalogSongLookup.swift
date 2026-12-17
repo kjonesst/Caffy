@@ -9,7 +9,8 @@ nonisolated struct LiveCatalogSongLookup: CatalogSongLookup {
     var batchSize = MusicKitCatalog.defaultBatchSize
 
     func songs(catalogIDs: [String]) async throws -> [String: CatalogSong] {
-        try await MusicKitCatalog.songs(catalogIDs, batchSize: batchSize).mapValues(MusicKitCatalog.catalogSong)
+        try await MusicKitCatalog.songs(catalogIDs, batchSize: batchSize)
+            .mapValues(MusicKitCatalog.catalogSong)
     }
 }
 

@@ -195,7 +195,8 @@ struct EraBuilderTests {
         #expect(first.eras.map(\.isFrozen) == [true, false])
 
         let second = await PipelineHarness.run(scenario, frozen: PipelineHarness.frozen(first))
-        #expect(second == first)
+        #expect(second.eras == first.eras)
+        #expect(second.matches == first.matches)
         #expect(second.titles[1] == "New in Melbourne")
         #expect(second.eras[1].draft.startReason == .homeChange)
     }

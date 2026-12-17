@@ -24,3 +24,45 @@ nonisolated enum StableHash {
         return Int(fnv1a64(key) % UInt64(count))
     }
 }
+
+/// Builds up one `StableHash`-style number from many values, in order.
+nonisolated struct StableHasher {
+    private(set) var value: UInt64 = 0xcbf2_9ce4_8422_2325
+
+    private mutating func add(_ byte: UInt8) {
+        value ^= UInt64(byte)
+        value &*= 0x0000_0100_0000_01b3
+    }
+
+    /// Ends with a byte no UTF-8 text contains, so "ab" + "c" differs from
+    /// "a" + "bc".
+    mutating func combine(_ text: String) {
+        for byte in text.utf8 { add(byte) }
+        add(0xFF)
+    }
+
+    mutating func combine(_ number: Int) {
+        withUnsafeBytes(of: Int64(number).littleEndian) { $0.forEach { add($0) } }
+    }
+
+    mutating func combine(_ number: Double) {
+        withUnsafeBytes(of: number.bitPattern.littleEndian) { $0.forEach { add($0) } }
+    }
+
+    mutating func combine(_ date: Date) {
+        combine(date.timeIntervalSinceReferenceDate)
+    }
+
+    // A missing value differs from any present one.
+    mutating func combine(_ text: String?) {
+        if let text { add(1); combine(text) } else { add(0) }
+    }
+
+    mutating func combine(_ number: Double?) {
+        if let number { add(1); combine(number) } else { add(0) }
+    }
+
+    mutating func combine(_ date: Date?) {
+        combine(date?.timeIntervalSinceReferenceDate)
+    }
+}

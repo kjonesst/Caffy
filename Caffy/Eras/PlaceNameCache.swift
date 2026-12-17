@@ -7,7 +7,7 @@ nonisolated enum PlaceLookupResult: Equatable, Sendable {
     /// Remembered, so the place isn't looked up again.
     case notFound
     /// The lookup didn't work (offline, rate-limited). Not remembered, so
-    /// the next sync tries again.
+    /// it's tried again later.
     case failed
 }
 
@@ -51,6 +51,18 @@ actor PlaceNameCache {
         loadedEntries()[Self.key(for: coordinate)]
     }
 
+    /// Every remembered lookup, by key (see `PlaceNames`).
+    func allEntries() -> [String: Entry] {
+        loadedEntries()
+    }
+
+    /// The coordinate a cache key stands for: the inverse of `key(for:)`.
+    nonisolated static func coordinate(fromKey key: String) -> Coordinate? {
+        let parts = key.split(separator: ",")
+        guard parts.count == 2, let latitude = Double(parts[0]), let longitude = Double(parts[1]) else { return nil }
+        return Coordinate(latitude: latitude, longitude: longitude)
+    }
+
     func store(_ name: PlaceName?, for coordinate: Coordinate) {
         var all = loadedEntries()
         all[Self.key(for: coordinate)] = Entry(name: name)
@@ -75,7 +87,9 @@ actor PlaceNameCache {
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(all) else { return }
         try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: fileURL, options: .atomic)
+        // Place names and rounded coordinates of home and trips: locked
+        // away while the iPhone is locked, unless Caffy has it open.
+        try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 }
 
@@ -84,19 +98,20 @@ nonisolated struct CachedPlaceNamer<Lookup: PlaceLookup>: PlaceNamer {
     let lookup: Lookup
     let cache: PlaceNameCache
 
-    func name(for coordinate: Coordinate) async -> PlaceName? {
-        if let remembered = await cache.entry(for: coordinate) {
-            return remembered.name
+    func known(_ coordinate: Coordinate) async -> PlaceLookupResult? {
+        await cache.entry(for: coordinate).map { entry in
+            entry.name.map(PlaceLookupResult.found) ?? .notFound
         }
-        switch await lookup.lookUp(coordinate) {
-        case .found(let name):
-            await cache.store(name, for: coordinate)
-            return name
-        case .notFound:
-            await cache.store(nil, for: coordinate)
-            return nil
-        case .failed:
-            return nil
+    }
+
+    func lookUp(_ coordinate: Coordinate) async -> PlaceLookupResult {
+        if let known = await known(coordinate) { return known }
+        let result = await lookup.lookUp(coordinate)
+        switch result {
+        case .found(let name): await cache.store(name, for: coordinate)
+        case .notFound: await cache.store(nil, for: coordinate)
+        case .failed: break
         }
+        return result
     }
 }

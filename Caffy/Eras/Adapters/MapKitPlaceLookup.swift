@@ -19,7 +19,18 @@ nonisolated struct MapKitPlaceLookup: PlaceLookup {
 
     func lookUp(_ coordinate: Coordinate) async -> PlaceLookupResult {
         await Self.throttle.wait(minimumInterval)
-        return await Self.lookUpOnMain(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        let rounded = Self.rounded(coordinate)
+        return await Self.lookUpOnMain(latitude: rounded.latitude, longitude: rounded.longitude)
+    }
+
+    /// The coordinate sent to Apple, rounded to 2 decimal places (about
+    /// 1 km), the same precision `PlaceNameCache` keys its names by. That's
+    /// plenty to name a town, and it doesn't reveal an exact address.
+    nonisolated static func rounded(_ coordinate: Coordinate) -> Coordinate {
+        Coordinate(
+            latitude: (coordinate.latitude * 100).rounded() / 100,
+            longitude: (coordinate.longitude * 100).rounded() / 100
+        )
     }
 
     /// MapKit delivers its results on the main actor, and its objects can't
@@ -43,7 +54,7 @@ nonisolated struct MapKitPlaceLookup: PlaceLookup {
             guard let representations = items.lazy.compactMap(\.addressRepresentations).first(where: { city($0) != nil }),
                   let name = city(representations)
             else { return .notFound }
-            return .found(PlaceName(locality: name, region: representations.regionName))
+            return .found(PlaceName(locality: name, country: representations.regionName))
         } catch {
             return .failed
         }

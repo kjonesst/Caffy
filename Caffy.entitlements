@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+		Data Protection: Caffy's files (its databases of eras, places and
+		listening history, and its place-name cache) are encrypted while the
+		iPhone is locked, unless Caffy already has them open. "Unless open"
+		rather than "complete" lets SwiftData finish a write if the phone is
+		locked mid-sync.
+
+		The listening history is the exception: Caffy records plays in the
+		background, often with the iPhone locked, so it can be opened any time
+		after the first unlock since a restart (see
+		`CaffyStore.allowHistoryWhileLocked`). It holds songs and times, and
+		no places.
+	-->
+	<key>com.apple.developer.default-data-protection</key>
+	<string>NSFileProtectionCompleteUnlessOpen</string>
+	<!--
+		iCloud Documents: a daily copy of the listening history goes to
+		Caffy's own container in the user's iCloud Drive (not a folder they
+		see in Files), so a new install can restore it. See
+		`HistoryBackupStore`.
+	-->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.com.kjonesst.caffy</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudDocuments</string>
+	</array>
+	<key>com.apple.developer.ubiquity-container-identifiers</key>
+	<array>
+		<string>iCloud.com.kjonesst.caffy</string>
+	</array>
+</dict>
+</plist>

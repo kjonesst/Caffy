@@ -109,7 +109,7 @@ nonisolated enum HomeInference {
         // Clusters, and each day's cluster.
         var clusters: [PlaceCluster] = []
         var days: [LocatedDay] = []
-        let firstDay = anchors.first?.day
+        let firstDay = anchors.first?.day ?? .distantPast
         for (day, anchor) in anchors {
             let clusterID: Int
             if let existing = nearest(to: anchor, in: clusters, radius: radius) {
@@ -118,7 +118,7 @@ nonisolated enum HomeInference {
                 clusterID = clusters.count
                 clusters.append(PlaceCluster(id: clusterID, centre: anchor))
             }
-            let index = calendar.dateComponents([.day], from: firstDay!, to: day).day!
+            let index = dayIndex(of: day, from: firstDay)
             days.append(LocatedDay(day: day, index: index, anchor: anchor, clusterID: clusterID))
         }
 
@@ -135,6 +135,17 @@ nonisolated enum HomeInference {
             residences: residences,
             fallbackClusterID: mostTimeSpent(days: days, territories: territories)
         )
+    }
+
+    /// How many days after `first` `day` is. Both are the start of a local day.
+    ///
+    /// Counted by rounding the time between them, not with the calendar. In
+    /// some time zones the clocks skip midnight (Cairo, Beirut, Santiago), so
+    /// that day starts at 01:00. The calendar sees only 23 hours from there to
+    /// the next midnight and calls it 0 days, which would give two days the
+    /// same index, and `territories` a range that ends before it starts.
+    private static func dayIndex(of day: Date, from first: Date) -> Int {
+        Int((day.timeIntervalSince(first) / (24 * 60 * 60)).rounded())
     }
 
     /// For each local day with a located moment, where the day ended. Oldest first.
