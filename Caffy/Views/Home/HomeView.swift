@@ -5,7 +5,9 @@ import SwiftUI
 struct HomeView: View {
     /// `@Query` fetches from SwiftData and re-renders the view when the data
     /// changes.
-    @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
+    @Query(sort: \Era.startDate, order: .reverse) private var savedEras: [Era]
+    /// `nil` in previews.
+    @Environment(PermissionsManager.self) private var permissions: PermissionsManager?
     /// `nil` until Caffy may read photos, and in previews.
     @Environment(LibrarySync.self) private var librarySync: LibrarySync?
     /// Asks this feed to scroll to a rediscovered era. `nil` in previews.
@@ -30,6 +32,15 @@ struct HomeView: View {
     /// The taps that go with pulling between cards and springing back.
     @State private var haptics = EraScrollHaptics()
 
+    /// The eras Home shows: those with songs (see `Era.hasSongs`).
+    private var eras: [Era] { savedEras.filter(\.hasSongs) }
+
+    /// Without Apple Music, skeletons stand in for the eras (see `MusicGate`).
+    private var isLocked: Bool { permissions?.isMusicLocked ?? false }
+
+    /// How many skeletons stand in: one per saved era, or a few before any.
+    private var skeletonCount: Int { savedEras.isEmpty ? 3 : savedEras.count }
+
     private static let contentSpace = "HomeScrollContent"
     /// How card-to-card jumps move: quick, settling without a bounce.
     private static let jumpAnimation = Animation.snappy(duration: 0.3)
@@ -42,7 +53,8 @@ struct HomeView: View {
     /// The scroll engine, built from the latest card frames.
     private var scrollEngine: EraScrollBehavior {
         EraScrollBehavior(
-            cardFrames: (eras.compactMap { cardFrames[$0.id] } + (endCardFrame.map { [$0] } ?? []))
+            // Skeletons don't snap: there's nothing behind them to stop on.
+            cardFrames: isLocked ? [] : (eras.compactMap { cardFrames[$0.id] } + (endCardFrame.map { [$0] } ?? []))
                 .sorted { $0.minY < $1.minY },
             handoff: snapHandoff
         )
@@ -73,25 +85,12 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 6)
 
-                ForEach(Array(eras.enumerated()), id: \.element.id) { index, era in
-                    EraCard(era: era, number: eras.count - index)
-                        .photosOnlyNearScreen()
-                        .onGeometryChange(for: CGRect.self) { proxy in
-                            proxy.frame(in: .named(Self.contentSpace))
-                        } action: { frame in
-                            cardFrames[era.id] = frame
-                        }
-                }
-
-                if !eras.isEmpty {
-                    EraEndCard(canRediscover: Rediscovery.canRediscover(among: eras)) {
-                        rediscovery?.rediscover(among: eras)
+                if isLocked {
+                    ForEach(0..<skeletonCount, id: \.self) { _ in
+                        EraCardSkeleton()
                     }
-                    .onGeometryChange(for: CGRect.self) { proxy in
-                        proxy.frame(in: .named(Self.contentSpace))
-                    } action: { frame in
-                        endCardFrame = frame
-                    }
+                } else {
+                    erasAndEndCard
                 }
             }
             .foregroundStyle(Theme.ink)
@@ -144,12 +143,38 @@ struct HomeView: View {
         .scrollIndicators(.hidden)
         .background(Theme.paper)
         .overlay {
-            if eras.isEmpty {
+            if eras.isEmpty && !isLocked {
                 ContentUnavailableView(
                     "No Eras Yet",
                     systemImage: "photo.on.rectangle.angled",
                     description: Text("Caffy will add eras from your photos and listening.")
                 )
+            }
+        }
+    }
+
+    /// One card per era with songs, newest first, then the end card.
+    @ViewBuilder
+    private var erasAndEndCard: some View {
+        let eras = eras
+        ForEach(Array(eras.enumerated()), id: \.element.id) { index, era in
+            EraCard(era: era, number: eras.count - index)
+                .photosOnlyNearScreen()
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .named(Self.contentSpace))
+                } action: { frame in
+                    cardFrames[era.id] = frame
+                }
+        }
+
+        if !eras.isEmpty {
+            EraEndCard(canRediscover: Rediscovery.canRediscover(among: eras)) {
+                rediscovery?.rediscover(among: eras)
+            }
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(Self.contentSpace))
+            } action: { frame in
+                endCardFrame = frame
             }
         }
     }

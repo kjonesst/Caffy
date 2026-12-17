@@ -94,7 +94,8 @@ nonisolated struct ProfileStats: Equatable, Sendable {
             observedPlays: plays.count,
             recordingSince: since,
             moments: moments,
-            eraKinds: eras.map(\.kind),
+            // Only the eras Home and Library show (see `Era.hasSongs`).
+            eraKinds: eras.filter(\.hasSongs).map(\.kind),
             placeNames: named ? towns : nil,
             countries: named ? countries : nil
         )

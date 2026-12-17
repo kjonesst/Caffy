@@ -41,6 +41,15 @@ struct ContentView: View {
                 .tag(AppTab.library)
                 .toolbarVisibility(.hidden, for: .tabBar)
         }
+        // Without Apple Music, the tabs' eras are skeletons under this prompt.
+        // Below the tab bar and profile button, which stay usable.
+        .overlay {
+            if permissions.isMusicLocked {
+                AppleMusicRequiredPrompt()
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: permissions.isMusicLocked)
         .overlay(alignment: .bottom) {
             FloatingTabBar(selection: $selectedTab)
                 .padding(.bottom, 4)
@@ -90,6 +99,13 @@ struct ContentView: View {
             await historyBackups?.lookForOffer()
             await historyBackups?.backUpIfDue()
             await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music)
+        }
+        // The subscription is only known once checked, so check at launch
+        // too, beside the first sync rather than before it.
+        .task { await permissions.refresh() }
+        // Apple Music just became usable: find the eras' songs now.
+        .onChange(of: permissions.isMusicLocked) { wasLocked, isLocked in
+            if wasLocked && !isLocked { Task { await librarySync?.sync() } }
         }
         // A tapped notification opens its era's card.
         .onChange(of: notificationRouter.pendingEraID, initial: true) { _, eraID in
