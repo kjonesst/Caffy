@@ -46,9 +46,11 @@ struct ContentView: View {
                 .padding(.bottom, 4)
         }
         .overlay(alignment: .topTrailing) {
+            // The circle sits 20pt in from the edge and 10pt down, as before;
+            // its tap area fills the rest.
             ProfileButton()
-                .padding(.trailing, 14)
-                .padding(.top, 4)
+                .padding(.trailing, 12)
+                .padding(.top, 2)
         }
         // While an era's card is open, VoiceOver reads only the card.
         .accessibilityHidden(eraPresenter.era != nil)

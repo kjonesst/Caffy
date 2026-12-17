@@ -26,7 +26,7 @@ struct LibraryView: View {
                 }
                 .foregroundStyle(Theme.ink)
                 .padding(.leading, 18)
-                .padding(.trailing, 84)
+                .padding(.trailing, 96)  // clear of the profile button
                 .padding(.top, 8)
                 .padding(.bottom, 18)
 
