@@ -36,17 +36,16 @@ struct EraCard: View {
 
         VStack(alignment: .leading, spacing: 16) {
             Text(tag.uppercased())
-                .font(Theme.mono(11, medium: true))
-                .tracking(0.9)
+                .font(Theme.label)
+                .tracking(Theme.labelTracking * 2)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 4)
                 .background(era.palette.ink)
                 .foregroundStyle(era.palette.paper)
 
             Text(era.title)
-                .font(Theme.display(56, weight: .heavy, relativeTo: .largeTitle))
-                .tracking(-2)
-                .lineHeight(.multiple(factor: 0.92))
+                .font(Theme.displayXL)
+                .lineHeight(.multiple(factor: 1.0))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -64,22 +63,31 @@ struct EraCard: View {
             // At the foot of the card, clear of the profile button that
             // floats over its top-right corner.
             Text(era.whenLabel)
-                .font(Theme.handwritten(30))
+                .font(Theme.eraDate(30))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 14)
         .padding(.top, 18)
         .padding(.bottom, 14)
-        // The glass blurs away the fine paper grain behind it, so the same
-        // grain is drawn again here: above the glass, below the card's content.
+        // Above the glass, below the card's content: the glass blurs away the
+        // fine paper grain behind it, so the same grain is drawn again here,
+        // and the icon's marker outline sits under the photos, so prints that
+        // run past the card's edge stay on top of it. No offset shadow: it
+        // would show through the see-through glass.
         .background {
-            Image("PaperGrain")
-                .resizable(resizingMode: .tile)
-                .accessibilityHidden(true)
+            ZStack {
+                Image("PaperGrain")
+                    .resizable(resizingMode: .tile)
+                    .clipShape(.rect(cornerRadius: Theme.Radius.lg, style: .continuous))
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
+                    .strokeBorder(Theme.line, lineWidth: Theme.Stroke.bold)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         // Tinted Liquid Glass in the era's colour, for the edge highlights and depth.
-        .glassEffect(.regular.tint(era.palette.paper.opacity(0.8)), in: .rect)
+        .glassEffect(.regular.tint(era.palette.paper.opacity(0.8)), in: .rect(cornerRadius: Theme.Radius.lg, style: .continuous))
         .foregroundStyle(era.palette.ink)
         // A tap anywhere on the card opens its sheet. The listen pill and
         // "See all" are buttons, so they take their own taps first.

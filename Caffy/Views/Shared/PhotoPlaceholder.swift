@@ -8,13 +8,14 @@ struct PhotoPlaceholder: View {
     let seed: String
     var showsIcon = true
 
+    /// Soft cuts of the icon's colours: red, teal, mustard, rust, olive, sand.
     private static let tones: [Color] = [
-        Color(hex: 0xD9A06B),
+        Color(hex: 0xE5836E),
+        Color(hex: 0x7FB7A4),
+        Color(hex: 0xF2C46D),
+        Color(hex: 0xC0684A),
         Color(hex: 0x8C9A6A),
-        Color(hex: 0xC97B5A),
-        Color(hex: 0x7F8FA3),
-        Color(hex: 0xB9A27A),
-        Color(hex: 0xA5705C)
+        Color(hex: 0xD9C3A0)
     ]
 
     var body: some View {
@@ -23,7 +24,7 @@ struct PhotoPlaceholder: View {
                 if showsIcon {
                     Image(systemName: "photo")
                         .font(.title2)
-                        .foregroundStyle(Theme.cream.opacity(0.75))
+                        .foregroundStyle(Theme.card.opacity(0.8))
                 }
             }
             .accessibilityHidden(true)

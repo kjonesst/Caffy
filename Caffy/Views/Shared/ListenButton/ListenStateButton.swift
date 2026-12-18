@@ -88,10 +88,23 @@ struct ListenStateButton: View {
         if case .update = display.phase { true } else { false }
     }
 
+    /// Whether the mustard progress shows behind the label: it fills in
+    /// while loading, and stays full on "Playlist ready".
+    private var isOverProgress: Bool {
+        switch display.phase {
+        case .loading, .finished: true
+        default: false
+        }
+    }
+
+    /// The label's colour: white on the red, ink over the progress.
+    private var textColor: Color { look.text(overProgress: isOverProgress) }
+
     var body: some View {
         Button(action: action) {
             content
-                .foregroundStyle(look.text)
+                .foregroundStyle(textColor)
+                .animation(.easeOut(duration: 0.2), value: isOverProgress)
                 .frame(maxWidth: .infinity, minHeight: look.height)
                 .background { background }
                 .overlay {
@@ -99,7 +112,9 @@ struct ListenStateButton: View {
                 }
                 .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        // Not `.plain`: it dims a disabled button, and the working states
+        // (loading, "Playlist ready") must stay readable on their fill.
+        .buttonStyle(UndimmedButtonStyle())
         .disabled(display.isWorking)
         .overlay {
             SplashLines(color: look.accent, trigger: effects.press)
@@ -146,27 +161,10 @@ struct ListenStateButton: View {
             ListenProgressFill(phase: display.phase, color: look.progressFill)
         }
         .clipShape(shape)
-        .overlay {
-            // The pill keeps its printed look: a thin highlight on top.
-            if look.kind == .pill {
-                shape.stroke(.white.opacity(0.35), lineWidth: 1).mask(alignment: .top) {
-                    Rectangle().frame(height: 2)
-                }
-            }
-        }
-        .shadow(color: Color(hex: 0x281206).opacity(shadowOpacity), radius: shadowRadius, y: shadowRadius * 0.8)
-    }
-
-    private var shadowOpacity: Double {
-        switch look.kind {
-        case .pill: 0.34
-        case .compact: 0.28
-        case .plain: 0
-        }
-    }
-
-    private var shadowRadius: CGFloat {
-        look.kind == .pill ? 11 : 8
+        // A sticker, like the icon: a marker outline and a hard shadow.
+        .overlay { shape.stroke(Theme.line, lineWidth: look.stroke) }
+        .compositingGroup()
+        .stickerShadow(offset: look.kind == .compact ? 2 : Theme.stickerOffset)
     }
 
     @ViewBuilder
@@ -177,7 +175,7 @@ struct ListenStateButton: View {
                 icon
                     .foregroundStyle(look.fill)
                     .frame(width: 48, height: 48)
-                    .background(look.text, in: .circle)
+                    .background(look.iconCircle, in: .circle)
                 labelWithDot
                     .frame(maxWidth: .infinity, alignment: .leading)
                 arrow
@@ -211,7 +209,7 @@ struct ListenStateButton: View {
             SlideText(title: display.title)
                 .font(look.font(isProblem: display.isProblem))
                 .tracking(look.kind == .pill ? -0.2 : 0)
-                .lineLimit(look.kind == .plain ? 2 : 1)
+                .lineLimit(look.kind == .compact ? 1 : 2)
                 .minimumScaleFactor(0.75)
                 .multilineTextAlignment(look.kind == .plain ? .center : .leading)
         }
@@ -225,7 +223,7 @@ struct ListenStateButton: View {
             case .checking, .loading:
                 ProgressView()
                     .controlSize(look.kind == .pill ? .regular : .small)
-                    .tint(look.kind == .pill ? look.fill : look.text)
+                    .tint(look.kind == .pill ? look.fill : textColor)
             default:
                 Image(systemName: iconName)
                     .font(.system(size: look.iconSize, weight: display.isProblem || look.kind != .pill ? .bold : .regular))
@@ -263,5 +261,50 @@ struct ListenStateButton: View {
         case .checking, .loading: true
         default: false
         }
+    }
+}
+
+/// Every listen button look in its resting states, on a light era and a dark
+/// one. For previews: sample eras never show a listen button.
+struct ListenButtonGallery: View {
+    var palettes: [EraPalette] = [.marigold, .oxblood]
+
+    private static let displays: [ListenDisplay] = [
+        .ready, .visit, .update(count: 3), .finished,
+        .problem(String(localized: "Turn on Sync Library to listen")),
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(palettes, id: \.self) { palette in
+                VStack(spacing: 16) {
+                    ForEach(Array(Self.displays.enumerated()), id: \.offset) { _, display in
+                        ListenPill(palette: palette, display: display) {}
+                    }
+                    PlainListenButton(palette: palette) {}
+                    CompactListenPill(palette: palette) {}
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity)
+                .background(palette.paper)
+            }
+        }
+    }
+}
+
+#Preview("Listen buttons") {
+    ScrollView { ListenButtonGallery() }
+}
+
+#Preview("Listen buttons, xxxLarge") {
+    ScrollView { ListenButtonGallery() }
+        .dynamicTypeSize(.xxxLarge)
+}
+
+/// Draws the label as it is: no dimming when disabled or pressed. The listen
+/// button shows its own press (splash, arrow) and its own busy states.
+private struct UndimmedButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }

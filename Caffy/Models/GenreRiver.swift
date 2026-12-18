@@ -91,22 +91,25 @@ nonisolated struct GenreRiver: Equatable {
 
     /// Dark names on light bands: `Theme.ink`, written out because `Theme`
     /// belongs to the main actor.
-    private static let darkInk = Color(hex: 0x2E1C12)
+    private static let darkInk = Color(hex: 0x1C1C1C)
+    /// Light names on dark bands: `Theme.card`.
+    private static let lightInk = Color(hex: 0xFBF7EE)
 
-    /// The colours a genre can be painted, from the design: navy, green, blue,
-    /// rust and yellow, plus a few more for libraries with other favourites.
+    /// The colours a genre can be painted, from the icon and the era colours.
+    /// The first five alternate dark and light so neighbours stand apart.
+    /// Every name passes 4.5:1 on its band (see `GenreRiverContrastTests`).
     static let palette: [(fill: Color, ink: Color)] = [
-        (Color(hex: 0x1E2A47), .white),
-        (Color(hex: 0x3F6B46), .white),
-        (Color(hex: 0x2B66C8), .white),
-        (Color(hex: 0xB23A26), .white),
-        (Color(hex: 0xEDC94A), darkInk),
-        (Color(hex: 0x6B3A5E), .white),
-        (Color(hex: 0x2F7F7A), .white),
-        (Color(hex: 0xD9822B), darkInk)
+        (Color(hex: 0x2B3A55), lightInk), // navy
+        (Color(hex: 0x7FB7A4), darkInk), // sleeve teal
+        (Color(hex: 0xE5533D), darkInk), // record red
+        (Color(hex: 0x5A5B2E), lightInk), // olive
+        (Color(hex: 0xF2B545), darkInk), // sunset mustard
+        (Color(hex: 0x5B2E2A), lightInk), // oxblood
+        (Color(hex: 0x2F6B5B), lightInk), // deep teal
+        (Color(hex: 0xD9822B), darkInk) // orange
     ]
-    /// Muted taupe for the genres too small for a band of their own.
-    static let otherTone = (fill: Color(hex: 0xB8A58C), ink: darkInk)
+    /// The quiet hairline tone for the genres too small for a band of their own.
+    static let otherTone = (fill: Color(hex: 0xD9CDB6), ink: darkInk)
 
     static let otherName = "Other"
     /// Genres with a band of their own; the rest go into "Other".

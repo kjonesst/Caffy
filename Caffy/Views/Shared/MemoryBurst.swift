@@ -6,10 +6,11 @@ import SwiftUI
 enum MemoryBurstStyle {
     // Colours. A burst follows light and dark mode unless it's given a colour.
     static let lightFilament = Theme.ink
-    static let darkFilament = Theme.bone
-    static let printBorder = Theme.cream
-    static let printShadow = Theme.shadow.opacity(0.3)
-    static let iconColor = Theme.cream.opacity(0.8)
+    static let darkFilament = Theme.Night.ink
+    static let printBorder = Theme.card
+    /// A hard sticker shadow, like the icon's cut-outs.
+    static let printShadow = Theme.stickerShadow
+    static let iconColor = Theme.paper.opacity(0.8)
 
     // Defaults, matching the original web component.
     static let tentacleCount = 260
@@ -37,16 +38,16 @@ enum MemoryBurstStyle {
     static let photoAspect = 0.8
     static let photoOffset = CGSize(width: -0.2, height: -0.05)
     static let photoTilt = -6.0
-    static let photoCorner = 10.0
+    static let photoCorner: Double = Theme.Radius.photo
     static let photoBorder = 5.0
     static let coverScale = 0.82
     static let coverOffset = CGSize(width: 0.26, height: 0.14)
     static let coverTilt = 5.0
-    static let coverCorner = 4.0
+    static let coverCorner: Double = Theme.Radius.photo
     static let coverBorder = 4.0
     static let printIconScale = 0.16
-    static let printShadowRadius = 8.0
-    static let printShadowY = 6.0
+    static let printShadowRadius = 0.0
+    static let printShadowY = 2.0
     /// The stack's widest extent, in `printSide`s. Filaments start at 30% of
     /// it, so they tuck under the prints and fill the notch where the two
     /// overlap. (The original uses 42% of `coreSize` for a single square mark.)
@@ -55,7 +56,7 @@ enum MemoryBurstStyle {
 
     // Artwork chips riding on some filament tips.
     static let chipSize = 30.0
-    static let chipCorner = 7.0
+    static let chipCorner: Double = Theme.Radius.photo
     static let chipBorder = 2.0
     static let chipLengths = 0.6...0.86
     static let chipMaxTilt = 8.0
@@ -684,24 +685,24 @@ nonisolated struct Mulberry32 {
 #Preview("Light") {
     MemoryBurst()
         .frame(height: 440)
-        .background(Theme.cream)
+        .background(Theme.paper)
 }
 
 #Preview("Dark") {
     MemoryBurst()
         .frame(height: 440)
-        .background(Theme.espresso)
+        .background(NightPaperBackground())
         .preferredColorScheme(.dark)
 }
 
 #Preview("Sparse, custom colour") {
-    MemoryBurst(tipArtwork: [], tentacleCount: 90, particleRatio: 0.4, color: Theme.rulerLine)
+    MemoryBurst(tipArtwork: [], tentacleCount: 90, particleRatio: 0.4, color: Theme.redText)
         .frame(height: 440)
-        .background(Theme.cream)
+        .background(Theme.paper)
 }
 
 #Preview("Dense, no breathing") {
     MemoryBurst(tentacleCount: 600, particleRatio: 0.85, breathes: false)
         .frame(height: 440)
-        .background(Theme.cream)
+        .background(Theme.paper)
 }

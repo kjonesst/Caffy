@@ -24,12 +24,15 @@ import UserNotifications
         WindowGroup {
             switch database.state {
             case .open(let container):
-                // The steaming-cup splash plays over everything on each launch, then
-                // flies the title to Home's "caffy" heading (or fades it during onboarding).
+                // The record-sleeve splash plays over everything on each launch, then
+                // flies the title to Home's or Welcome's "caffy" heading.
                 CaffyLaunchContainer {
                     Group {
                         if hasOnboarded {
                             ContentView()
+                                // Light, so the status bar stays dark on the paper;
+                                // song lists still follow the phone (`followsDeviceAppearance`).
+                                .paperAppearance()
                                 .transition(.opacity)
                         } else {
                             OnboardingView(startingAt: .launchStep) {
@@ -46,7 +49,7 @@ import UserNotifications
             case .locked:
                 // Launched in the background with the iPhone locked. Nobody
                 // sees this: it opens as Caffy comes on screen, below.
-                Theme.cream.ignoresSafeArea()
+                Theme.paper.ignoresSafeArea()
             case .failed(let error):
                 DatabaseErrorView(error: error)
             }
@@ -77,10 +80,10 @@ struct DatabaseErrorView: View {
             Text("Your photos and Apple Music library aren't affected. Try restarting your iPhone, or updating Caffy.")
         } actions: {
             Text(error.localizedDescription)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.inkSoft)
                 .textSelection(.enabled)
         }
-        .background(Theme.cream)
+        .background(Theme.paper)
     }
 }

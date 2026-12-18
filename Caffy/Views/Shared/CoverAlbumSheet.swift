@@ -32,7 +32,7 @@ struct CoverAlbumSheet: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
                             Text("In Apple Music, Choose Photo → Albums → \(PhotoKitCoverAlbum.title) shows these same photos.")
-                                .font(Theme.mono(12))
+                                .font(Theme.caption)
                                 .fixedSize(horizontal: false, vertical: true)
 
                             LazyVGrid(columns: Self.columns, spacing: 6) {
@@ -69,17 +69,17 @@ struct CoverAlbumSheet: View {
         let isHighlight = id == highlightID
         return PhotoThumbnail(assetIdentifier: id, seed: id, size: Self.tileSize, showsIcon: false)
             .aspectRatio(1, contentMode: .fill)
-            .clipShape(.rect(cornerRadius: 3))
+            .clipShape(.rect(cornerRadius: Theme.Radius.photo))
             .overlay {
                 if isHighlight {
-                    RoundedRectangle(cornerRadius: 3)
+                    RoundedRectangle(cornerRadius: Theme.Radius.photo)
                         .strokeBorder(palette.ink, lineWidth: 3)
                 }
             }
             .overlay(alignment: .bottomLeading) {
                 if isHighlight {
                     Text("This era")
-                        .font(Theme.mono(10, medium: true))
+                        .font(Theme.caption)
                         .foregroundStyle(palette.paper)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)

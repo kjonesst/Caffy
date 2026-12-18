@@ -31,44 +31,37 @@ struct EraPrint: View {
                     size: CGSize(width: 180, height: 152)
                 )
                     .frame(height: 152)
-                    .clipped()
+                    .clipShape(.rect(cornerRadius: Theme.Radius.photo))
                     .overlay(alignment: .bottomLeading) {
                         Text(era.startDate, format: .dateTime.month(.wide))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.cream)
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.ink)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
-                            .background(Theme.ink.opacity(0.74), in: .rect(cornerRadius: 4))
+                            .background(Theme.sunsetMustard, in: .rect(cornerRadius: 4))
                             .padding(6)
                     }
                     .padding([.top, .horizontal], 6)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(era.title)
-                        .font(Theme.display(17, weight: .heavy))
+                        .font(Theme.text(17, weight: .bold))
                         .tracking(-0.34)
                         .lineLimit(2)
+                        .minimumScaleFactor(0.8)
                         .multilineTextAlignment(.leading)
                         .foregroundStyle(Theme.ink)
                     Text(era.whenLabel)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.softInk)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.inkSoft)
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 6)
                 .padding(.bottom, 8)
             }
             .frame(width: 132, alignment: .leading)
-            .background(Theme.cream)
-            .clipShape(.rect(cornerRadius: 10))
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(Theme.ink, lineWidth: 3)
-                }
-            }
-            .compositingGroup()
-            .shadow(color: Theme.shadow.opacity(0.35), radius: 9, y: 8)
+            // A square print sticker; the selected era turns sleeve teal.
+            .sticker(isSelected ? Theme.sleeveTeal : Theme.card, radius: Theme.Radius.photo)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open \(era.title), \(era.whenLabel)")

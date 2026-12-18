@@ -92,7 +92,7 @@ private struct FlowingRiver: View {
                 // as text on each one.
                 ForEach(labelBands, id: \.name) { band in
                     Text(band.name)
-                        .font(Theme.mono(11, medium: true))
+                        .font(Theme.text(12, weight: .semibold, relativeTo: .caption))
                         .foregroundStyle(band.ink)
                         .tag(band.name)
                 }
@@ -327,9 +327,9 @@ private struct RiverRuler: View {
 
         var rulerContext = context
         rulerContext.opacity = 0.5
-        rulerContext.stroke(line, with: .color(Theme.rulerLine), lineWidth: 1.5)
-        rulerContext.stroke(minor, with: .color(Theme.rulerLine), lineWidth: 1)
-        rulerContext.stroke(major, with: .color(Theme.rulerLine), lineWidth: 1.75)
+        rulerContext.stroke(line, with: .color(Theme.ink), lineWidth: 1.5)
+        rulerContext.stroke(minor, with: .color(Theme.ink), lineWidth: 1)
+        rulerContext.stroke(major, with: .color(Theme.ink), lineWidth: 1.75)
     }
 
     private func drawLabel(
@@ -341,8 +341,8 @@ private struct RiverRuler: View {
         in context: inout GraphicsContext
     ) {
         let label = Text(text)
-            .font(Theme.mono(size, medium: medium))
-            .foregroundStyle(Theme.softInk.opacity(opacity))
+            .font(Theme.text(size, weight: medium ? .semibold : .medium, relativeTo: .caption2))
+            .foregroundStyle(Theme.inkSoft.opacity(opacity))
         context.draw(label, at: CGPoint(x: 23, y: y), anchor: .leading)
     }
 }

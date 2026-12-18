@@ -115,6 +115,50 @@ struct EraStoreTests {
         }
     }
 
+    /// A trip with no music: no plays while away, and nothing added.
+    private static let silentTrip = Scenario()
+        .listen(to: "Tame Impala", genre: "Psychedelic")
+        .live(at: .sydney, days: 25)
+        .silence()
+        .trip(to: .melbourne, nights: 2)
+        .listen(to: "Tame Impala", genre: "Psychedelic")
+        .live(at: .sydney, days: 21)
+
+    @Test func savingCountsEachErasSongsSoEmptyErasCanBeHidden() async throws {
+        try await sync(Self.silentTrip)
+        let saved = try eras()
+
+        for era in saved {
+            #expect(era.songCount == era.songs.count)
+        }
+        let trip = try #require(saved.first { $0.kind == .trip })
+        #expect(trip.songCount == 0)
+        #expect(!trip.hasSongs)
+        #expect(saved.filter { $0.kind == .home }.allSatisfy { $0.hasSongs })
+    }
+
+    @Test func erasSavedWithoutSongCountsGetThemOnTheNextSync() async throws {
+        try await sync(Self.silentTrip)
+        for era in try eras() { era.songCount = nil }
+        try context.save()
+        // Not counted yet, so nothing is hidden.
+        #expect(try eras().allSatisfy { $0.hasSongs })
+
+        try await sync(Self.silentTrip)
+        for era in try eras() {
+            #expect(era.songCount == era.songs.count)
+        }
+    }
+
+    @Test func songsAddedInAppleMusicKeepAnEraShown() async throws {
+        try await sync(Self.silentTrip)
+        let trip = try #require(try eras().first { $0.kind == .trip })
+        #expect(!trip.hasSongs)
+
+        trip.playlist?.addedInAppleMusic = [Song(id: "added", title: "Added", artist: "Someone")]
+        #expect(trip.hasSongs)
+    }
+
     @Test func momentsCopyTheirPhotos() async throws {
         try await sync(Self.weekendAway)
         let source = try #require(Self.weekendAway.moments.first)

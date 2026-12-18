@@ -109,17 +109,17 @@ enum OnboardingCopy {
         static let alreadyConnectedDetail: LocalizedStringResource = "You've connected before, so there's nothing to do here."
 
         static let noSubscriptionTitle: LocalizedStringResource = "No Apple Music subscription"
-        static let noSubscriptionDetail: LocalizedStringResource = "Caffy can still match your music with your photos, and you'll see every era here. Adding playlists to your library needs a subscription."
-        static let cannotSubscribeDetail: LocalizedStringResource = "Caffy can still match your music with your photos, and you'll see every era here. Adding playlists to your library needs Apple Music, which isn't available on this account."
+        static let noSubscriptionDetail: LocalizedStringResource = "Caffy needs an active Apple Music subscription to build your eras. You can subscribe now, or later from Caffy."
+        static let cannotSubscribeDetail: LocalizedStringResource = "Caffy needs an active Apple Music subscription to build your eras, and Apple Music isn't available on this account."
 
         static let syncOffTitle: LocalizedStringResource = "Turn on Sync Library"
         static let syncOffDetail: LocalizedStringResource = "Caffy adds playlists to your library, so Sync Library needs to be on. You'll find it in Settings › Apps › Music."
 
         static let deniedTitle: LocalizedStringResource = "Apple Music is off for Caffy"
-        static let deniedDetail: LocalizedStringResource = "That's okay. Caffy can't build playlists without it, but you can turn it on anytime in Settings."
+        static let deniedDetail: LocalizedStringResource = "Caffy needs Apple Music, with an active subscription, to build your eras. You can turn it on anytime in Settings."
 
         static let restrictedTitle: LocalizedStringResource = "Apple Music is restricted"
-        static let restrictedDetail: LocalizedStringResource = "This iPhone doesn't let apps use Apple Music, for example because of Screen Time. Caffy will still open, but can't build playlists."
+        static let restrictedDetail: LocalizedStringResource = "This iPhone doesn't let apps use Apple Music, for example because of Screen Time. Caffy needs it, with an active subscription, to build your eras."
     }
 
     enum Photos {
@@ -160,11 +160,11 @@ enum OnboardingCopy {
 
         // Only Photos.
         static let photosOnlyTitle: LocalizedStringResource = "Almost there"
-        static let photosOnlyMessage: LocalizedStringResource = "Caffy can find your moments, but needs Apple Music to match songs and build playlists. You can connect it anytime in Settings."
+        static let photosOnlyMessage: LocalizedStringResource = "Caffy can find your moments, but needs Apple Music, with an active subscription, to match songs and build your eras. You can connect it anytime in Settings."
 
         // Neither.
         static let noneTitle: LocalizedStringResource = "Have a look around"
-        static let noneMessage: LocalizedStringResource = "Caffy needs Apple Music and your photos to build playlists. Turn them on anytime in Settings, and Caffy will pick up from there."
+        static let noneMessage: LocalizedStringResource = "Caffy needs your photos and Apple Music, with an active subscription, to build your eras. Turn them on anytime in Settings, and Caffy will pick up from there."
 
         // The checklist.
         static let musicConnected: LocalizedStringResource = "Apple Music connected"

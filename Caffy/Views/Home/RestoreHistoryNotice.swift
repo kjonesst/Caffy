@@ -20,6 +20,7 @@ struct RestoreHistoryNotice: View {
                     Task { await backups.restore() }
                 } label: {
                     Text(backups.isWorking ? "Restoring…" : "Restore")
+                        .foregroundStyle(Theme.redText)
                         .underline(!backups.isWorking)
                         .frame(minHeight: 44)
                         .contentShape(.rect)
@@ -35,7 +36,11 @@ struct RestoreHistoryNotice: View {
             }
             .buttonStyle(.plain)
         }
-        .font(Theme.mono(12, medium: true))
+        .font(Theme.label)
         .foregroundStyle(Theme.ink)
+        .padding(.horizontal, Theme.Space.s3)
+        .padding(.top, Theme.Space.s2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sticker(Theme.card, radius: Theme.Radius.md, stroke: Theme.Stroke.thin)
     }
 }

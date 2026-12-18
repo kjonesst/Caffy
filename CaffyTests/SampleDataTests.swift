@@ -47,6 +47,14 @@ struct SampleDataTests {
         #expect(saved.allSatisfy { $0.eraID != nil && $0.playlist != nil })
     }
 
+    /// Home and Library hide eras with no songs, so a sample era without
+    /// any would vanish.
+    @Test func everySampleEraHasSongs() async throws {
+        try await SampleData.insert(into: context, now: Self.now, calendar: Self.calendar)
+        let saved = try eras()
+        #expect(saved.allSatisfy { ($0.songCount ?? 0) > 0 && $0.hasSongs })
+    }
+
     @Test func newestHomeEraIsCurrentAndOldOnesAreFrozen() async throws {
         try await SampleData.insert(into: context, now: Self.now, calendar: Self.calendar)
         let homes = try eras().filter { $0.kind == .home }

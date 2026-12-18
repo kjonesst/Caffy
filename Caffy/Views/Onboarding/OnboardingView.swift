@@ -94,7 +94,7 @@ struct OnboardingView: View {
                 if model.step.allowsSkip {
                     Button(action: model.skipToPermissions) {
                         Text(OnboardingCopy.Common.skip)
-                            .font(Theme.display(17, weight: .semibold, relativeTo: .body))
+                            .font(Theme.text(17, weight: .semibold, relativeTo: .body))
                             .padding(.horizontal, 16)
                             .frame(minHeight: OnboardingStyle.topBarButtonSize)
                             .contentShape(.capsule)

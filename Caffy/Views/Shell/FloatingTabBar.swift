@@ -45,9 +45,18 @@ enum AppTab: CaseIterable, Identifiable {
     }
 }
 
-/// The floating pill that switches between Home and Library.
+/// The floating sticker pill that switches between Home and Library. The
+/// teal selector glides to the chosen tab with a small bounce; with Reduce
+/// Motion it fades across instead.
 struct FloatingTabBar: View {
     @Binding var selection: AppTab
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Lets the one teal selector move between the tabs.
+    @Namespace private var selector
+
+    private static let slide = Animation.spring(duration: 0.35, bounce: 0.2)
+    private static let fade = Animation.easeInOut(duration: 0.15)
 
     var body: some View {
         HStack(spacing: 4) {
@@ -58,20 +67,53 @@ struct FloatingTabBar: View {
                     HStack(spacing: 7) {
                         tab.icon
                         Text(tab.title)
-                            .font(Theme.display(15))
+                            .font(Theme.text(15, weight: .semibold))
                     }
-                    .foregroundStyle(tab == selection ? Theme.cream : Theme.ink)
+                    .foregroundStyle(Theme.ink)
                     .padding(.horizontal, 20)
                     .frame(minHeight: 48)
-                    .background(tab == selection ? Theme.ink : .clear, in: .capsule)
+                    // Marks where the selector goes for this tab.
+                    .matchedGeometryEffect(id: tab, in: selector)
+                    // With Reduce Motion each tab shows its own pill, which
+                    // fades in and out instead of travelling.
+                    .background {
+                        if reduceMotion, tab == selection {
+                            selectorPill
+                        }
+                    }
                     .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(tab == selection ? .isSelected : [])
             }
         }
+        // One selector behind both tabs, so it never crosses over a label
+        // and stays solid as it moves. It takes the selected tab's frame.
+        .background {
+            if !reduceMotion {
+                selectorPill
+                    .matchedGeometryEffect(id: selection, in: selector, isSource: false)
+            }
+        }
+        // Every change of tab animates here, tapped or not (Rediscover
+        // switches to Home on its own).
+        .animation(reduceMotion ? Self.fade : Self.slide, value: selection)
+        .sensoryFeedback(.selection, trigger: selection)
         .padding(5)
-        .glassEffect(.regular.tint(Theme.cream.opacity(0.6)), in: .capsule)
-        .shadow(color: Theme.shadow.opacity(0.26), radius: 12, y: 8)
+        .sticker(Theme.card, radius: 29)
     }
+
+    /// The selected tab is sleeve teal, outlined like the icon.
+    private var selectorPill: some View {
+        Capsule()
+            .fill(Theme.sleeveTeal)
+            .overlay { Capsule().strokeBorder(Theme.line, lineWidth: Theme.Stroke.thin) }
+    }
+}
+
+#Preview("Tab bar") {
+    @Previewable @State var selection = AppTab.home
+    FloatingTabBar(selection: $selection)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.paper)
 }

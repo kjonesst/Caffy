@@ -130,11 +130,10 @@ struct EraSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(era.whenLabel)
-                        .font(Theme.handwritten(28))
+                        .font(Theme.eraDate(28))
                     Text(era.title)
-                        .font(Theme.display(44, weight: .heavy, relativeTo: .largeTitle))
-                        .tracking(-1.3)
-                        .lineHeight(.multiple(factor: 0.95))
+                        .font(Theme.displayXL)
+                        .lineHeight(.multiple(factor: 1.0))
                         .accessibilityAddTraits(.isHeader)
                 }
                 Spacer(minLength: 0)
@@ -143,14 +142,14 @@ struct EraSheet: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(era.palette.paper)
                         .frame(width: 44, height: 44)
-                        .background(era.palette.ink)
+                        .background(era.palette.ink, in: .circle)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
             }
 
             Text(era.summary)
-                .font(Theme.display(17))
+                .font(Theme.text(17))
 
             SongList(
                 sections: SongSection.groups(of: songs)

@@ -137,6 +137,9 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
     var paperChroma: ClosedRange<Double> = 0.06...0.16
     /// The lowest contrast ratio allowed between ink and paper (WCAG AA).
     var minInkContrast: Double = 4.5
+    /// Paper darker than this OKLab lightness always takes the light ink, so
+    /// darker shades get white text (the paper deepens until it reads).
+    var lightInkBelowLightness: Double = 0.66
     /// Neighbouring eras' paper colours must differ by at least this much
     /// (ΔE in OKLab × 100).
     var minNeighbourDeltaE: Double = 12

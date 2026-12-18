@@ -60,9 +60,10 @@ nonisolated final class Era {
     /// they may be empty; otherwise it fails to open. Use `palette`.
     private var colors: EraPalette?
 
-    /// The card's colours. Eras saved before palettes became colours show rust.
+    /// The card's colours, as they show today (see `EraPalette.current`).
+    /// Eras saved before palettes became colours show rust.
     var palette: EraPalette {
-        get { colors ?? .rust }
+        get { colors?.current ?? .rust }
         set { colors = newValue }
     }
 
@@ -81,6 +82,11 @@ nonisolated final class Era {
     /// river. Counted when a sync saves the era's songs, so the Library never
     /// has to build every playlist to draw the river. `nil` until counted.
     var genreCounts: [GenreCount]?
+
+    /// How many songs the era's playlist has (`songs.count`). Counted with
+    /// `genreCounts`, so Home and Library can hide eras with no songs without
+    /// building every playlist. `nil` until counted.
+    var songCount: Int?
 
     /// The photos and songs in this era. Deleting an era deletes its moments.
     @Relationship(deleteRule: .cascade, inverse: \Moment.era)
@@ -107,6 +113,13 @@ nonisolated final class Era {
     }
 
     var isCurrent: Bool { endDate == nil }
+
+    /// Whether Home and Library show this era: it has songs, or the user
+    /// added some to its playlist in Apple Music. An era not counted yet
+    /// shows, so nothing disappears before a sync has counted it.
+    var hasSongs: Bool {
+        songCount != 0 || !(playlist?.addedInAppleMusic ?? []).isEmpty
+    }
 
     /// Whether this is one of the example eras shown before photo access is
     /// granted, rather than an era built from the user's own photos. Sample
@@ -224,6 +237,7 @@ nonisolated extension Era {
         private let addedSongs: [EraSong]?
         private let returnedSongIDs: [String]?
         private let genreCounts: [GenreCount]?
+        private let songCount: Int?
 
         init(_ era: Era) {
             eraID = era.eraID
@@ -242,6 +256,7 @@ nonisolated extension Era {
             addedSongs = era.addedSongs
             returnedSongIDs = era.returnedSongIDs
             genreCounts = era.genreCounts
+            songCount = era.songCount
         }
 
         /// A new era with these values, not yet in any context.
@@ -269,6 +284,7 @@ nonisolated extension Era {
             era.assign(addedSongs, to: \.addedSongs)
             era.assign(returnedSongIDs, to: \.returnedSongIDs)
             era.assign(genreCounts, to: \.genreCounts)
+            era.assign(songCount, to: \.songCount)
         }
     }
 }

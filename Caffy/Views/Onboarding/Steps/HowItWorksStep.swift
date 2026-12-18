@@ -224,7 +224,7 @@ private struct SignModifier: ViewModifier {
     }
 }
 
-/// A cream print with a square picture and a time stamp under it. The
+/// A card-white print with a square picture and a time stamp under it. The
 /// picture is an app's icon when it's in the asset catalog, otherwise a
 /// placeholder.
 private struct MomentPrint: View {
@@ -240,15 +240,13 @@ private struct MomentPrint: View {
         VStack(spacing: 6) {
             picture(size: inner)
             Text(caption)
-                .font(Theme.mono(9))
-                .tracking(0.7)
-                .foregroundStyle(Theme.softInk)
+                .font(Theme.text(10, weight: .medium, relativeTo: .caption2))
+                .tracking(0.2)
+                .foregroundStyle(Theme.inkSoft)
                 .lineLimit(1)
         }
-        .padding(EdgeInsets(top: 6, leading: 6, bottom: 8, trailing: 6))
-        .background(Theme.cream, in: .rect(cornerRadius: 10))
-        .compositingGroup()
-        .shadow(color: Theme.shadow.opacity(0.18), radius: 9, y: 8)
+        .padding(EdgeInsets(top: 7, leading: 7, bottom: 9, trailing: 7))
+        .sticker(Theme.card, radius: 10, stroke: Theme.Stroke.thin)
     }
 
     @ViewBuilder private func picture(size: Double) -> some View {
@@ -290,7 +288,7 @@ private struct PlaylistTile: View {
             .frame(width: inner, height: inner * 0.64)
 
             Text(OnboardingCopy.HowItWorks.playlistName)
-                .font(Theme.display(11, weight: .heavy))
+                .font(Theme.text(11, weight: .bold))
                 .tracking(-0.1)
                 .foregroundStyle(palette.title)
                 .lineLimit(1)
@@ -303,18 +301,8 @@ private struct PlaylistTile: View {
                 .fill(palette.title.opacity(0.2))
                 .frame(width: inner * 0.56, height: 5)
         }
-        .padding(8)
-        .background {
-            RoundedRectangle(cornerRadius: 18)
-                .fill(palette.base)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18).fill(palette.accent.opacity(0.14))
-                }
-                .shadow(color: Theme.shadow.opacity(0.18), radius: 12, y: 10)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 18).strokeBorder(palette.faint, lineWidth: 1)
-        }
+        .padding(9)
+        .sticker(palette.card, radius: 18, stroke: Theme.Stroke.thin, line: palette.line, shadow: palette.buttonShadow)
     }
 
     private func cover(_ seed: String) -> some View {
@@ -368,11 +356,11 @@ private struct HowItWorksStepRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(content.title)
-                    .font(Theme.display(OnboardingStyle.pointTitleSize, weight: .bold, relativeTo: .headline))
+                    .font(Theme.text(OnboardingStyle.pointTitleSize, weight: .bold, relativeTo: .headline))
                     .tracking(-0.2)
                     .foregroundStyle(palette.title)
                 Text(content.detail)
-                    .font(Theme.display(OnboardingStyle.pointDetailSize, relativeTo: .subheadline))
+                    .font(Theme.text(OnboardingStyle.pointDetailSize, relativeTo: .subheadline))
                     .foregroundStyle(palette.body)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -398,14 +386,16 @@ private struct HowItWorksStepRow: View {
 
     private func badge(palette: OnboardingStyle.Palette) -> some View {
         Text(verbatim: String(format: "%02d", number))
-            .font(Theme.mono(12, medium: true))
+            .font(Theme.caption)
             .foregroundStyle(isFirst ? palette.buttonLabel : palette.title)
             .frame(width: badgeSize, height: badgeSize)
             .background {
                 if isFirst {
-                    Circle().fill(palette.buttonFill)
+                    Circle()
+                        .fill(palette.buttonFill)
+                        .overlay { Circle().strokeBorder(palette.line, lineWidth: Theme.Stroke.thin) }
                 } else {
-                    Circle().strokeBorder(palette.title, lineWidth: 1.5)
+                    Circle().strokeBorder(palette.title, lineWidth: Theme.Stroke.thin)
                 }
             }
             .accessibilityHidden(true)
@@ -436,7 +426,7 @@ private struct ListenElsewhereNote: View {
             Text(OnboardingCopy.HowItWorks.footnote)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(Theme.display(14, relativeTo: .footnote))
+        .font(Theme.text(14, relativeTo: .footnote))
         .foregroundStyle(palette.body)
         .padding(.vertical, 12)
         .padding(.horizontal, 14)

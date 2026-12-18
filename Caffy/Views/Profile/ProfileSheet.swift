@@ -37,7 +37,7 @@ struct ProfileSheet: View {
         }
         .scrollIndicators(.hidden)
         .background(PaperBackground().ignoresSafeArea())
-        .background(Theme.cream.ignoresSafeArea())
+        .background(Theme.paper.ignoresSafeArea())
         .presentationDragIndicator(.visible)
         .task {
             stats = await ProfileStats.load(container: modelContext.container)
@@ -52,12 +52,12 @@ struct ProfileSheet: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             Text("you")
-                .font(Theme.display(44, relativeTo: .largeTitle))
-                .tracking(-1.76)
+                .font(Theme.displayXL)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             Button("Done") { dismiss() }
-                .font(Theme.mono(13, medium: true))
+                .font(Theme.label)
+                .foregroundStyle(Theme.redText)
                 .buttonStyle(.plain)
                 .frame(minWidth: 44, minHeight: 44)
         }
@@ -67,7 +67,7 @@ struct ProfileSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             sectionTitle("Why this matters")
             Text("Apple Music only remembers the last time you played each song. Since you installed Caffy, it has kept every play, so your eras show what you were really listening to. That history isn't kept anywhere else.")
-                .font(Theme.display(16))
+                .font(Theme.text(16))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -79,7 +79,7 @@ struct ProfileSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Backup")
             Text(backupStatus)
-                .font(Theme.display(16))
+                .font(Theme.text(16))
                 .fixedSize(horizontal: false, vertical: true)
             if let backups {
                 HStack(spacing: 18) {
@@ -91,8 +91,8 @@ struct ProfileSheet: View {
                 if let offer = backups.offer {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Another install backed up \(offer.observedPlays) plays\(Self.span(offer.span)).")
-                            .font(Theme.mono(12))
-                            .foregroundStyle(Theme.softInk)
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.inkSoft)
                         textButton("Restore them") {
                             if let added = await backups.restore() {
                                 restoredMessage = added == 1 ? "Restored 1 play." : "Restored \(added) plays."
@@ -104,12 +104,12 @@ struct ProfileSheet: View {
                 }
                 if let restoredMessage {
                     Text(restoredMessage)
-                        .font(Theme.mono(12, medium: true))
+                        .font(Theme.caption)
                 }
             }
             Text("The copy is in your own iCloud Drive, where only you can see it.")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.softInk)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.inkSoft)
         }
     }
 
@@ -154,7 +154,7 @@ struct ProfileSheet: View {
     private func developerButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: systemImage)
-                .font(Theme.mono(13))
+                .font(Theme.label)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(.rect)
         }
@@ -166,9 +166,9 @@ struct ProfileSheet: View {
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title.uppercased())
-            .font(Theme.mono(11, medium: true))
-            .tracking(0.9)
-            .foregroundStyle(Theme.softInk)
+            .font(Theme.label)
+            .tracking(Theme.labelTracking * 2)
+            .foregroundStyle(Theme.inkSoft)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -177,7 +177,7 @@ struct ProfileSheet: View {
             Task { await action() }
         } label: {
             Text(title)
-                .font(Theme.mono(13, medium: true))
+                .font(Theme.label)
                 .underline()
                 .frame(minHeight: 44)
                 .contentShape(.rect)
@@ -186,7 +186,7 @@ struct ProfileSheet: View {
     }
 }
 
-/// The stats as a ticket stub: ruled, mono, with dotted leaders.
+/// The stats as a ticket stub: ruled, with dotted leaders.
 struct ProfileTicket: View {
     let stats: ProfileStats
     var isLoading = false
@@ -198,9 +198,9 @@ struct ProfileTicket: View {
                 Spacer()
                 Text(Date.now.formatted(.dateTime.day().month(.abbreviated).year()).uppercased())
             }
-            .font(Theme.mono(10, medium: true))
+            .font(Theme.caption)
             .tracking(0.8)
-            .foregroundStyle(Theme.softInk)
+            .foregroundStyle(Theme.inkSoft)
             .padding(.bottom, 4)
 
             ForEach(rows, id: \.label) { row in
@@ -209,11 +209,13 @@ struct ProfileTicket: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 18)
-        .background(Theme.cream, in: .rect(cornerRadius: 10))
+        // A ticket stub sticker, with a dashed perforation inside the outline.
         .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Theme.softInk.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+            RoundedRectangle(cornerRadius: Theme.Radius.md - 6)
+                .strokeBorder(Theme.inkSoft.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                .padding(6)
         }
+        .sticker(Theme.card, radius: Theme.Radius.md)
         .accessibilityElement(children: .contain)
     }
 
@@ -241,13 +243,13 @@ private struct TicketRow: View {
             Text(label)
                 .layoutPriority(1)
             DottedLeader()
-                .stroke(Theme.softInk.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [0.1, 5]))
+                .stroke(Theme.inkSoft.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [0.1, 5]))
                 .frame(height: 6)
             Text(value)
-                .font(Theme.mono(14, medium: true))
+                .font(Theme.label)
                 .layoutPriority(1)
         }
-        .font(Theme.mono(13))
+        .font(Theme.label)
         .lineLimit(1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label.capitalized): \(value)")
@@ -270,5 +272,5 @@ private struct DottedLeader: Shape {
         placeNames: ["Hobart", "Lisbon"], countries: ["Australia", "Portugal"]
     ))
     .padding()
-    .background(Theme.cream)
+    .background(Theme.paper)
 }

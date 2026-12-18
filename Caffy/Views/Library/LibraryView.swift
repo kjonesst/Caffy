@@ -4,8 +4,10 @@ import SwiftUI
 /// The Library tab: how the user's listening has moved, as a river of genres
 /// with each era's print sitting on top.
 struct LibraryView: View {
-    @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
+    @Query(sort: \Era.startDate, order: .reverse) private var savedEras: [Era]
     @Environment(\.modelContext) private var modelContext
+    /// `nil` in previews.
+    @Environment(PermissionsManager.self) private var permissions: PermissionsManager?
     /// Rediscover from the river's end switches to Home. `nil` in previews.
     @Environment(Rediscovery.self) private var rediscovery: Rediscovery?
 
@@ -13,25 +15,32 @@ struct LibraryView: View {
     /// 390-point width, and its tilt in degrees.
     private static let resting: [(x: Double, tilt: Double)] = [(244, 3), (56, -3), (246, 2), (52, -2)]
 
+    /// The eras the river shows: those with songs (see `Era.hasSongs`).
+    private var eras: [Era] { savedEras.filter(\.hasSongs) }
+
+    /// Without Apple Music, skeletons stand in for the prints (see `MusicGate`).
+    private var isLocked: Bool { permissions?.isMusicLocked ?? false }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("library")
-                        .font(Theme.display(44, relativeTo: .largeTitle))
-                        .tracking(-1.76)
+                        .font(Theme.displayXL)
                         .accessibilityAddTraits(.isHeader)
                     Text("How your listening has moved. Tap an era to open its music.")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.softInk)
+                        .font(Theme.callout)
+                        .foregroundStyle(Theme.inkSoft)
                 }
                 .foregroundStyle(Theme.ink)
                 .padding(.leading, 18)
-                .padding(.trailing, 84)
+                .padding(.trailing, 96)  // clear of the profile button
                 .padding(.top, 8)
                 .padding(.bottom, 18)
 
-                if !eras.isEmpty {
+                if isLocked {
+                    skeletons
+                } else if !eras.isEmpty {
                     river
 
                     EraEndCard(canRediscover: Rediscovery.canRediscover(among: eras)) {
@@ -45,9 +54,9 @@ struct LibraryView: View {
             .background(PaperBackground())
         }
         .scrollIndicators(.hidden)
-        .background(Theme.cream)
+        .background(Theme.paper)
         .overlay {
-            if eras.isEmpty {
+            if eras.isEmpty && !isLocked {
                 ContentUnavailableView(
                     "No Eras Yet",
                     systemImage: "waveform.path",
@@ -58,6 +67,7 @@ struct LibraryView: View {
     }
 
     private var river: some View {
+        let eras = eras
         let layout = RiverLayout(eraDates: eras.map(\.startDate), now: .now)
         // Each era's genres were counted when a sync saved its songs, so this
         // reads one small value per era and builds no playlists. The river
@@ -67,7 +77,7 @@ struct LibraryView: View {
             notches: layout.notches,
             height: layout.height
         )
-        let uncounted = eras.filter { $0.isLive && $0.genreCounts == nil }.map(\.persistentModelID)
+        let uncounted = savedEras.filter(Self.isUncounted).map(\.persistentModelID)
 
         return GeometryReader { geometry in
             let scale = geometry.size.width / 390
@@ -92,33 +102,69 @@ struct LibraryView: View {
         }
     }
 
-    /// Counts the genres of eras saved before `genreCounts` was kept, once,
-    /// off the main actor, and saves them. A sync counts them too, but only
-    /// once something in the library changes.
+    /// An era saved before its genres or songs were counted.
+    private static func isUncounted(_ era: Era) -> Bool {
+        era.isLive && (era.genreCounts == nil || era.songCount == nil)
+    }
+
+    /// Counts the genres and songs of eras saved before `genreCounts` and
+    /// `songCount` were kept, once, off the main actor, and saves them. A
+    /// sync counts them too, but only once something in the library changes.
+    /// Uncounted eras show until then (see `Era.hasSongs`), so all eras are
+    /// counted here, not only those on the river.
     private func countGenres(of ids: [PersistentIdentifier]) async {
         guard !ids.isEmpty else { return }
-        let counts = await Self.genreCounts(of: ids, in: modelContext.container)
+        let counts = await Self.songCounts(of: ids, in: modelContext.container)
         guard !Task.isCancelled else { return }
-        for era in eras where era.isLive && era.genreCounts == nil {
+        for era in savedEras where Self.isUncounted(era) {
             if let found = counts[era.persistentModelID] {
-                era.genreCounts = found
+                era.assign(found.genres, to: \.genreCounts)
+                era.assign(found.songs, to: \.songCount)
             }
         }
     }
 
-    /// Each era's genre counts, read in a context of its own.
+    /// Each era's genre and song counts, read in a context of its own.
     @concurrent
-    private nonisolated static func genreCounts(
+    private nonisolated static func songCounts(
         of ids: [PersistentIdentifier],
         in container: ModelContainer
-    ) async -> [PersistentIdentifier: [GenreCount]] {
+    ) async -> [PersistentIdentifier: (genres: [GenreCount], songs: Int)] {
         let context = ModelContext(container)
         let descriptor = FetchDescriptor<Era>(predicate: #Predicate { ids.contains($0.persistentModelID) })
         let eras = (try? context.fetch(descriptor)) ?? []
         return Dictionary(
-            eras.map { ($0.persistentModelID, GenreRiver.EraMix(songs: $0.songs).saved) },
+            eras.map { era in
+                let songs = era.songs
+                return (era.persistentModelID, (GenreRiver.EraMix(songs: songs).saved, songs.count))
+            },
             uniquingKeysWith: { first, _ in first }
         )
+    }
+
+    /// Skeleton prints where the eras' prints would rest, one per saved era
+    /// (or a few before there are any), with no river under them.
+    private var skeletons: some View {
+        let count = savedEras.isEmpty ? 3 : savedEras.count
+        // Spaced like eras a season apart.
+        let dates = (0..<count).map { Calendar.current.date(byAdding: .month, value: -3 * $0, to: .now) ?? .now }
+        let layout = RiverLayout(eraDates: dates, now: .now)
+
+        return GeometryReader { geometry in
+            let scale = geometry.size.width / 390
+            ZStack(alignment: .topLeading) {
+                ForEach(0..<count, id: \.self) { index in
+                    let resting = Self.resting[index % Self.resting.count]
+                    EraPrintSkeleton()
+                        .rotationEffect(.degrees(resting.tilt))
+                        .offset(
+                            x: resting.x * scale,
+                            y: layout.notches[index] - RiverLayout.notchOffset + 14
+                        )
+                }
+            }
+        }
+        .frame(height: layout.height)
     }
 
     /// How a print sways on scroll, mirroring the design's Library motion.
