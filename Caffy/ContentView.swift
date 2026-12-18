@@ -96,7 +96,12 @@ struct ContentView: View {
             if historyBackups == nil {
                 historyBackups = HistoryBackupStore(container: modelContext.container)
             }
-            await historyBackups?.lookForOffer()
+            // Home only shows the offer until it's dismissed, so after that
+            // there's no need to read iCloud Drive at every launch. The
+            // profile still looks when it opens.
+            if historyBackups?.offerDismissed == false {
+                await historyBackups?.lookForOffer()
+            }
             await historyBackups?.backUpIfDue()
             await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music)
         }

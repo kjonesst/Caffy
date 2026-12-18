@@ -56,6 +56,8 @@ private struct FlowingRiver: View {
     private static let maximumLean = 12.0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The era card that's open over the Library, if any. `nil` in previews.
+    @Environment(EraPresenter.self) private var presenter: EraPresenter?
 
     @State private var place: ScrollPlace?
     /// Scroll speed in points a second, smoothed, and when it was last read.
@@ -65,12 +67,19 @@ private struct FlowingRiver: View {
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     /// The flow's clock, held still while flow is paused so it doesn't jump.
     @State private var heldTime = Date.now.timeIntervalSinceReferenceDate
+    /// How far the flow's clock runs behind the real one: the time spent
+    /// paused so far, so it carries on from where it stopped.
+    @State private var clockOffset = 0.0
 
     /// The shape being animated away from, and when the change began.
     @State private var previous: GenreRiver?
     @State private var changeStart: Date?
 
     private var isFlowing: Bool { !reduceMotion && !isLowPower }
+
+    /// Flowing, and not hidden under an era's card. The card covers nearly
+    /// all of the river, and dims what's left, so it waits there.
+    private var isMoving: Bool { isFlowing && presenter?.era == nil }
 
     var body: some View {
         let window = visibleWindow
@@ -81,7 +90,7 @@ private struct FlowingRiver: View {
         // Scrolling redraws on every frame anyway, as `place` changes.
         let schedule = AnimationTimelineSchedule(
             minimumInterval: isChanging ? nil : Self.idleFrameInterval,
-            paused: !isFlowing && !isChanging
+            paused: !isMoving && !isChanging
         )
 
         TimelineView(schedule) { timeline in
@@ -123,8 +132,13 @@ private struct FlowingRiver: View {
             previous = nil
             changeStart = nil
         }
-        .onChange(of: isFlowing) { _, flowing in
-            if !flowing { heldTime = Date.now.timeIntervalSinceReferenceDate }
+        .onChange(of: isMoving) { _, moving in
+            let now = Date.now.timeIntervalSinceReferenceDate
+            if moving {
+                clockOffset = now - heldTime
+            } else {
+                heldTime = now - clockOffset
+            }
         }
         .task {
             for await _ in NotificationCenter.default.notifications(named: .NSProcessInfoPowerStateDidChange) {
@@ -254,7 +268,7 @@ private struct FlowingRiver: View {
     private func flow(at date: Date) -> GenreRiver.Flow {
         guard !reduceMotion else { return .still }
         var flow = GenreRiver.Flow()
-        flow.time = isFlowing ? date.timeIntervalSinceReferenceDate : heldTime
+        flow.time = isMoving ? date.timeIntervalSinceReferenceDate - clockOffset : heldTime
         flow.breathing = Self.breathing
         if let place {
             flow.scroll = -place.top
@@ -263,7 +277,7 @@ private struct FlowingRiver: View {
         }
         // The lean follows scroll speed, then settles once scrolling stops.
         // It needs the timeline to settle, so it only leans while flowing.
-        if isFlowing {
+        if isMoving {
             let settle = exp(-max(0, date.timeIntervalSince(lastScroll)) * 5)
             let lean = scrollSpeed * 0.012 * settle
             flow.lean = min(Self.maximumLean, max(-Self.maximumLean, lean))
