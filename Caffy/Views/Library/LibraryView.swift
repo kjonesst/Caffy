@@ -157,10 +157,13 @@ struct LibraryView: View {
                     let resting = Self.resting[index % Self.resting.count]
                     EraPrintSkeleton()
                         .rotationEffect(.degrees(resting.tilt))
-                        .offset(
-                            x: resting.x * scale,
-                            y: layout.notches[index] - RiverLayout.notchOffset + 14
-                        )
+                        // Measured outside the tilt, which hides the scroll
+                        // view from the shimmer inside it.
+                        .shimmersOnlyOnScreen()
+                        // Placed with padding rather than an offset: it looks
+                        // the same, but moves the frame measured above too.
+                        .padding(.leading, resting.x * scale)
+                        .padding(.top, layout.notches[index] - RiverLayout.notchOffset + 14)
                 }
             }
         }

@@ -211,7 +211,10 @@ private struct Inputs {
             if everyEra || planner.mightAnnounce(kind: era.kind, end: era.endDate, lastPhoto: lastPhoto) {
                 eras.append(.init(
                     id: id, kind: era.kind, title: era.title, placeName: era.mainPlaceName(in: places),
-                    start: era.startDate, end: era.endDate, lastPhoto: lastPhoto, songCount: era.songs.count
+                    start: era.startDate, end: era.endDate, lastPhoto: lastPhoto,
+                    // Counted when a sync saved its songs, so no playlist is
+                    // built here; only eras never counted build theirs.
+                    songCount: era.songCount ?? era.songs.count
                 ))
             }
 
