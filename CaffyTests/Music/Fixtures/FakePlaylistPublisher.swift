@@ -75,8 +75,16 @@ actor FakePlaylistPublisher: PlaylistPublishing {
         waiting = []
     }
 
+    /// When on, fetches throw, as when the library can't be read.
+    private var failsFetches = false
+
+    func failFetches(_ fail: Bool) {
+        failsFetches = fail
+    }
+
     func playlist(id: String) async throws -> PublishedPlaylist? {
         calls.append(.fetch(id: id))
+        if failsFetches { throw URLError(.notConnectedToInternet) }
         let playlist = playlists[id]
         if isHeld { await withCheckedContinuation { waiting.append($0) } }
         return playlist

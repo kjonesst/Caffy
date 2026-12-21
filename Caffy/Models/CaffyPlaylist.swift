@@ -32,6 +32,12 @@ nonisolated final class CaffyPlaylist {
     /// Shown with the era's songs. `nil` until read; read again on every
     /// launch and return to the app, so it's never kept anywhere durable.
     var addedInAppleMusic: [Song]?
+    /// The linked playlist was gone from the Apple Music library when
+    /// `EraPublisher.refreshAppleMusicAdditions` last looked, say because the
+    /// user deleted it. The link is kept (a tap makes the playlist again), but
+    /// the era no longer shows it as there. `nil` until read; cleared when a
+    /// link is saved or the playlist is found again.
+    var isMissingFromAppleMusic: Bool?
 
     init(name: String, lastUpdated: Date) {
         self.name = name
@@ -39,6 +45,11 @@ nonisolated final class CaffyPlaylist {
     }
 
     var songs: [Song] { era?.songs.map(\.song) ?? [] }
+
+    /// Published, and still in the Apple Music library as far as Caffy knows.
+    var isInAppleMusic: Bool {
+        appleMusicID != nil && isMissingFromAppleMusic != true
+    }
 
     /// The published playlist this one is linked to, or `nil` if it isn't.
     /// `name` is the name it was published under.
@@ -53,8 +64,10 @@ nonisolated final class CaffyPlaylist {
         )
     }
 
-    /// Links this playlist to a published one. Only what changed is set.
+    /// Links this playlist to a published one, which was just made or seen,
+    /// so it's no longer missing. Only what changed is set.
     func apply(_ link: PlaylistLink) {
+        assign(nil, to: \.isMissingFromAppleMusic)
         assign(link.playlistID, to: \.appleMusicID)
         assign(link.url, to: \.appleMusicURL)
         assign(link.songIDs, to: \.publishedSongIDs)

@@ -352,6 +352,66 @@ struct EraPublisherTests {
         #expect(era.playlist?.addedInAppleMusic?.map(\.title) == ["Title 9"])
     }
 
+    // MARK: - Playlists deleted in Apple Music
+
+    @Test func aPlaylistDeletedInAppleMusicIsNoticedOnRefresh() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.userSetTracks(of: "p.1", to: ["1", "2", "9"])
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(publisher.newAdditions(for: era) == 1)
+
+        await library.delete("p.1")
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(era.playlist?.isInAppleMusic == false)
+        #expect(era.playlist?.addedInAppleMusic == [])
+        #expect(publisher.newAdditions(for: era) == 0)
+        #expect(EraListenButton.display(for: .idle, hasPlaylist: era.playlist?.isInAppleMusic ?? false) == .ready)
+        // The link is kept, so a wrong answer can't make a duplicate.
+        #expect(try PlaylistLedger(context: context).link(forEraID: "e1")?.playlistID == "p.1")
+        #expect(await library.writes.count == 1)
+    }
+
+    @Test func aRemadePlaylistIsShownAgain() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.delete("p.1")
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        let result = try #require(await listen(publisher, to: era))
+
+        #expect(result.isFirstPublish)
+        #expect(era.playlist?.appleMusicID == "p.2")
+        #expect(era.playlist?.isInAppleMusic == true)
+    }
+
+    @Test func anUnreadablePlaylistIsNotMarkedGone() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.failFetches(true)
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(era.playlist?.isInAppleMusic == true)
+    }
+
+    @Test func anEraWithNoSongsAndADeletedPlaylistOffersNothing() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        era.addedSongs = []
+        #expect(EraPublisher.canListen(to: era))
+
+        await library.delete("p.1")
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(!EraPublisher.canListen(to: era))
+    }
+
     @Test func nothingIsReadWithoutMusicAccess() async throws {
         let era = try insertEra()
         let (publisher, _) = publisher()

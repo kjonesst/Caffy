@@ -140,7 +140,8 @@ final class EraPublisher {
     }
 
     /// Whether an era's card offers "Listen in Apple Music": it has songs (or
-    /// a playlist already), and it's a real era rather than sample data.
+    /// a playlist still in Apple Music), and it's a real era rather than
+    /// sample data.
     static func canListen(to era: Era) -> Bool {
         canListen(to: era, songs: era.songs)
     }
@@ -148,7 +149,7 @@ final class EraPublisher {
     /// The same, for a caller that already has `era.songs`, which is costly
     /// to work out (it sorts every moment).
     static func canListen(to era: Era, songs: [EraSong]) -> Bool {
-        !era.isSample && (era.playlist?.appleMusicID != nil || !songs.isEmpty)
+        !era.isSample && (era.playlist?.isInAppleMusic == true || !songs.isEmpty)
     }
 
     /// Publishes or updates the era's playlist and returns its link, or
@@ -315,7 +316,24 @@ final class EraPublisher {
         let ledger = PlaylistLedger(context: context)
         guard let saved = try? ledger.links() else { return }
         for (eraID, link) in saved where !(states[eraID]?.isBusy ?? false) {
-            guard let playlist = try? await publisher.playlist(id: link.playlistID) else { continue }
+            let fetched: PublishedPlaylist?
+            do {
+                fetched = try await publisher.playlist(id: link.playlistID)
+            } catch {
+                // Couldn't read it (offline, library not ready): leave it as is.
+                continue
+            }
+            guard let playlist = fetched else {
+                // Gone from the library, say deleted in Apple Music: the card
+                // offers to listen again, and a tap makes it again. Unless a
+                // tap is remaking it right now, or already has.
+                guard !(states[eraID]?.isBusy ?? false),
+                      (try? ledger.link(forEraID: eraID))?.playlistID == link.playlistID else { continue }
+                try? ledger.setMissingFromAppleMusic(true, forEraID: eraID)
+                newAdditionCounts[eraID] = 0
+                continue
+            }
+            try? ledger.setMissingFromAppleMusic(false, forEraID: eraID)
             if link.trackKeys == nil, let keys = PlaylistSync.confirmedKeys(of: playlist, songIDs: link.songIDs) {
                 var recorded = link
                 recorded.trackKeys = keys
