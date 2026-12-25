@@ -26,13 +26,64 @@ nonisolated struct EraTitles: Equatable, Sendable {
 
     mutating func add(_ entry: Entry) { entries.append(entry) }
 
-    /// The final titles, by era id.
+    /// The final titles, by era id. No two are the same, and neither are the
+    /// names of the eras' playlists.
+    ///
+    /// The earliest era with a title keeps it. A later one is rethought: it
+    /// gets the first of its other titles (`TemplateNarrator.alternatives`)
+    /// that no era has or would have by itself. Only when none is left does it
+    /// get a date.
+    ///
+    /// Settled titles come before all others. If two of those are the same,
+    /// which only eras saved by earlier versions can be, the later one changes.
+    ///
+    /// A pure function, whatever order the eras were added in.
     func unique(narrator: TemplateNarrator) -> [String: String] {
-        let titles = Self.disambiguate(
-            entries.map(\.title), facts: entries.map(\.facts), settled: Set(entries.filter(\.isSettled).map(\.facts.id)),
-            calendar: narrator.calendar, config: narrator.config
-        )
-        return Dictionary(zip(entries.map(\.facts.id), titles), uniquingKeysWith: { first, _ in first })
+        let ordered = entries.sorted { ($0.facts.start, $0.facts.id) < ($1.facts.start, $1.facts.id) }
+        var result: [String: String] = [:]
+        var taken = Set<String>()
+        func take(_ title: String, for facts: EraFacts) -> Bool {
+            let name = EraContent.playlistName(title: title, whenLabel: narrator.whenLabel(for: facts))
+            let keys: Set = [EraContent.nameKey(title), EraContent.nameKey(name)]
+            guard taken.isDisjoint(with: keys) else { return false }
+            taken.formUnion(keys)
+            result[facts.id] = title
+            return true
+        }
+
+        for entry in ordered.filter(\.isSettled) + ordered.filter({ !$0.isSettled }) {
+            _ = take(entry.title, for: entry.facts)
+        }
+        for entry in ordered where result[entry.facts.id] == nil {
+            let facts = entry.facts
+            if narrator.alternatives(for: facts).contains(where: { take($0, for: facts) }) { continue }
+            if Detail.allCases.contains(where: { detail in
+                take(Self.add(detail, to: entry.title, facts: facts, calendar: narrator.calendar, config: narrator.config), for: facts)
+            }) { continue }
+            // Two eras that start on the same day, with nothing else to say.
+            var part = 2
+            while !take(Self.add(.day, part: part, to: entry.title, facts: facts, calendar: narrator.calendar, config: narrator.config), for: facts) {
+                part += 1
+            }
+        }
+        return result
+    }
+
+    /// The eras whose saved names are the same as an earlier one's.
+    static func laterDuplicates(in frozen: [FrozenEra]) -> Set<String> {
+        var taken = Set<String>()
+        var later = Set<String>()
+        for era in frozen.sorted(by: { ($0.draft.start, $0.draft.id) < ($1.draft.start, $1.draft.id) }) {
+            let keys: Set = [EraContent.nameKey(era.content.title), EraContent.nameKey(era.content.playlistName)]
+            if taken.isDisjoint(with: keys) { taken.formUnion(keys) } else { later.insert(era.draft.id) }
+        }
+        return later
+    }
+
+    /// Whether `title` ends with the year of an era from `start` to `end`, as
+    /// every title that was told apart by its date does.
+    static func isDated(_ title: String, from start: Date, to end: Date, calendar: Calendar) -> Bool {
+        [start, end].contains { title.hasSuffix(" \(calendar.component(.year, from: $0))") }
     }
 
     /// Writes an era's title again now that its places have been looked up.
@@ -54,6 +105,7 @@ nonisolated struct EraTitles: Equatable, Sendable {
             guard day.isComplete || entries[index].facts.day?.hasPlaceOrTrip == true else { return }
         } else if let season {
             if let visited = season.visited { entries[index].facts.season?.visited = visited }
+            if let visited = season.spareVisited { entries[index].facts.spare?.visited = visited }
             guard season.isComplete || (!entries[index].isSettled && !places.isEmpty) else { return }
         } else if places.isEmpty {
             return
@@ -73,14 +125,16 @@ nonisolated struct EraTitles: Equatable, Sendable {
     /// The name found for a season's visited place.
     struct SeasonNames: Equatable, Sendable {
         var visited: String?
+        /// The name, when it was only a short visit (see `SpareClues`).
+        var spareVisited: String?
         /// Whether there's nothing left to look up.
         var isComplete: Bool
     }
 
-    // MARK: - Telling titles apart
+    // MARK: - Dates
 
-    /// What's added to titles that are the same, one after the other until
-    /// they differ.
+    /// What's added to a title when nothing else tells it apart, one after the
+    /// other until it differs.
     private enum Detail: CaseIterable {
         /// "Spring at home 2025"
         case year
@@ -90,48 +144,15 @@ nonisolated struct EraTitles: Equatable, Sendable {
         case day
     }
 
-    /// `titles` with the ones that are the same made different, in the same
-    /// order. A pure function, whatever order the eras come in.
-    ///
-    /// Titles of `settled` eras (by id) never change. Two of those can still
-    /// be the same, as can two eras that start on the same day.
-    static func disambiguate(
-        _ titles: [String],
-        facts: [EraFacts],
-        settled: Set<String> = [],
-        calendar: Calendar,
-        config: EraBuildConfig = .standard
-    ) -> [String] {
-        let open = facts.indices.filter { !settled.contains(facts[$0].id) }
-        // An era that froze as "Spring at home 2025" still makes another
-        // "Spring at home" take its year, so that one doesn't lose its year
-        // the moment the first freezes.
-        let dated = Set(facts.indices.filter { settled.contains(facts[$0].id) }.flatMap { index in
-            Detail.allCases.compactMap { detail in
-                let suffix = suffix(detail, facts: facts[index], calendar: calendar)
-                return titles[index].hasSuffix(suffix) ? String(titles[index].dropLast(suffix.count)) : nil
-            }
-        })
-        var result = titles
-        for detail in Detail.allCases {
-            let counts = Dictionary(result.map { ($0, 1) }, uniquingKeysWith: +)
-            let same = open.filter { counts[result[$0], default: 0] > 1 || dated.contains(result[$0]) }
-            if same.isEmpty { break }
-            for index in same {
-                result[index] = add(detail, to: titles[index], facts: facts[index], calendar: calendar, config: config)
-            }
-        }
-        return result
-    }
-
     private static func add(
         _ detail: Detail,
+        part: Int? = nil,
         to title: String,
         facts: EraFacts,
         calendar: Calendar,
         config: EraBuildConfig
     ) -> String {
-        let suffix = suffix(detail, facts: facts, calendar: calendar)
+        let suffix = suffix(detail, facts: facts, calendar: calendar) + (part.map { " part \($0)" } ?? "")
         // "Spring 2025" already has its year.
         let year = self.suffix(.year, facts: facts, calendar: calendar)
         var base = title.hasSuffix(year) ? String(title.dropLast(year.count)) : title

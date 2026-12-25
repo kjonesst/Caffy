@@ -214,7 +214,12 @@ final class EraPublisher {
 
             step = (link == nil ? "creating the playlist" : "updating the playlist") + " with \(match.catalogIDs.count) songs"
             let sync = PlaylistSync(publisher: publisher)
-            let name = era.playlist?.name ?? era.title
+            var name = era.playlist?.name ?? era.title
+            // Another playlist can have the name: one still waiting for its new
+            // name, one from before Caffy was reinstalled, or the user's own.
+            if !wasEdited, link?.name != name {
+                name = try await freeName(name, for: era, besides: link?.playlistID)
+            }
             let description = Self.description(for: era, places: await PlaceNames.load())
             // Shown as an update only when `PlaylistSync` will write: a new
             // name or new songs, in a playlist the user hasn't edited (see
@@ -273,6 +278,20 @@ final class EraPublisher {
             context.rollback()
             return fail(eraID, .couldNotReach)
         }
+    }
+
+    /// `name`, or if another playlist in the library has it, the era's title
+    /// with a closer date, and then a number. The same as long as the other
+    /// playlists are, so tapping again doesn't rename anything.
+    private func freeName(_ name: String, for era: Era, besides playlistID: String?) async throws -> String {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: era.startDate)
+        let month = "\(TemplateNarrator.shortMonthNames[parts.month! - 1]) \(parts.year!)"
+        for candidate in [name, "\(era.title) · \(month)", "\(era.title) · \(parts.day!) \(month)"] {
+            if try await !publisher.isNameTaken(candidate, besides: playlistID) { return candidate }
+        }
+        var number = 2
+        while try await publisher.isNameTaken("\(name) \(number)", besides: playlistID) { number += 1 }
+        return "\(name) \(number)"
     }
 
     private static func describe(_ outcome: PlaylistPublishOutcome) -> String {

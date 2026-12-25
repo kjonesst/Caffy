@@ -106,6 +106,15 @@ actor FakePlaylistPublisher: PlaylistPublishing {
         return playlist
     }
 
+    func isNameTaken(_ name: String, besides id: String?) async throws -> Bool {
+        playlists.values.contains { $0.id != id && EraContent.nameKey($0.name) == EraContent.nameKey(name) }
+    }
+
+    /// Adds a playlist Caffy didn't make.
+    func userCreate(_ id: String, name: String) {
+        playlists[id] = PublishedPlaylist(id: id, name: name, url: nil, tracks: [])
+    }
+
     private static func tracks(_ ids: [String]) -> [PublishedTrack] {
         ids.map { PublishedTrack(id: "i.\($0)", title: "Title \($0)", artist: "Artist \($0)") }
     }

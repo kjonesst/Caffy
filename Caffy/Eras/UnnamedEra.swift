@@ -21,6 +21,8 @@ nonisolated struct UnnamedEra: Equatable, Sendable {
     struct Season: Equatable, Sendable {
         /// Where the user kept going from home (see `SeasonFacts.visitedPlace`).
         var visited: Coordinate?
+        /// It was only a short visit, so it's one of the era's `SpareClues`.
+        var isSpare = false
     }
 
     /// The place to look up with the pipeline's `dayNamer`, apart from the others.
@@ -53,7 +55,12 @@ nonisolated struct UnnamedEra: Equatable, Sendable {
                 isComplete: isComplete
             )
         }
-        let seasonNames = season.map { _ in EraTitles.SeasonNames(visited: ownPlace?.name?.locality, isComplete: isComplete) }
+        let seasonNames = season.map { season in
+            let visited = ownPlace?.name?.locality
+            return EraTitles.SeasonNames(
+                visited: season.isSpare ? nil : visited, spareVisited: season.isSpare ? visited : nil, isComplete: isComplete
+            )
+        }
         titles.setPlaces(
             of: id, to: places.compactMap(name), home: home.flatMap(name), day: dayNames, season: seasonNames, narrator: narrator
         )

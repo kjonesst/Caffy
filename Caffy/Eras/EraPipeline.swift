@@ -2,7 +2,8 @@ import Foundation
 
 /// An era as it was saved when it froze. Its words and colours never change,
 /// except that its title gets its places once they've been looked up, and is
-/// written again once when the way titles are written changes.
+/// written again once when the way titles are written changes. It's also written
+/// again if it's the same as an earlier era's.
 nonisolated struct FrozenEra: Equatable, Sendable {
     let draft: EraDraft
     let content: EraContent
@@ -92,7 +93,8 @@ nonisolated struct EraPipeline: Sendable {
     ///
     /// `retitlesFrozen` writes the titles of `frozen` eras again too, and
     /// nothing else about them. `retitlesFrozenDays` does so for one-day eras,
-    /// and `retitlesFrozenSeasons` for the other home eras.
+    /// `retitlesFrozenSeasons` for the other home eras, and
+    /// `retitlesFrozenDated` for eras that were told apart by a date.
     @concurrent
     func run(
         moments: [PhotoMoment],
@@ -102,6 +104,7 @@ nonisolated struct EraPipeline: Sendable {
         retitlesFrozen: Bool = false,
         retitlesFrozenDays: Bool = false,
         retitlesFrozenSeasons: Bool = false,
+        retitlesFrozenDated: Bool = false,
         now: Date,
         calendar: Calendar
     ) async -> EraPipelineResult {
@@ -140,8 +143,17 @@ nonisolated struct EraPipeline: Sendable {
         // The others are titled from what stands out in their playlists.
         let seasons = build.drafts.filter { $0.kind == .home && !oneDayIDs.contains($0.id) }
         let seasonIDs = Set(seasons.map(\.id))
+        // Frozen titles that were never good enough to keep: another era's, or
+        // told apart only by a date.
+        var clashing = EraTitles.laterDuplicates(in: frozen)
+        if retitlesFrozenDated {
+            for era in frozen {
+                let last = era.draft.momentIDs.last.flatMap { momentsByID[$0]?.end } ?? era.draft.end ?? era.draft.start
+                if EraTitles.isDated(era.content.title, from: era.draft.start, to: last, calendar: calendar) { clashing.insert(era.draft.id) }
+            }
+        }
         func rewritesTitle(_ id: String) -> Bool {
-            retitlesFrozen || (retitlesFrozenDays && oneDayIDs.contains(id)) || (retitlesFrozenSeasons && seasonIDs.contains(id))
+            retitlesFrozen || clashing.contains(id) || (retitlesFrozenDays && oneDayIDs.contains(id)) || (retitlesFrozenSeasons && seasonIDs.contains(id))
         }
         func needsTitle(_ draft: EraDraft) -> Bool {
             saved[draft.id] == nil || rewritesTitle(draft.id) || saved[draft.id]?.hasUnknownPlaces == true
@@ -214,25 +226,42 @@ nonisolated struct EraPipeline: Sendable {
             unnamedDays[draft.id] = unnamedDay
         }
 
+        let playCounts = Dictionary(library.map { ($0.song.id, $0.playCount) }, uniquingKeysWith: max)
+        for draft in build.drafts where needsTitle(draft) {
+            let songs = playlist(of: draft)
+            factsByID[draft.id]?.spare = SpareClues(
+                playlist: songs, credits: credits.union(songs.map(\.artist)), playCounts: playCounts, config: config
+            )
+        }
+
         var unnamedSeasons: [String: UnnamedEra.Season] = [:]
         if !seasonsToTitle.isEmpty {
             // Every era's, to tell what's usual.
             let playlists = build.drafts.map { (id: $0.id, songs: playlist(of: $0)) }
-            let playCounts = Dictionary(library.map { ($0.song.id, $0.playCount) }, uniquingKeysWith: max)
             for draft in seasonsToTitle {
                 let songs = playlists.first { $0.id == draft.id }?.songs ?? []
                 var season = SeasonFacts()
                 season.artist = SeasonFacts.artist(of: songs, credits: credits.union(songs.map(\.artist)), config: config)
                 season.genre = SeasonFacts.genre(of: songs, others: playlists.filter { $0.id != draft.id }.map(\.songs), config: config)
                 season.song = SeasonFacts.song(of: songs, playCounts: playCounts, config: config)
-                let visited = SeasonFacts.visitedPlace(of: draft, byID: momentsByID, home: build.home, calendar: calendar, config: config)
+                func visitedPlace(minDays: Int) -> Coordinate? {
+                    SeasonFacts.visitedPlace(
+                        of: draft, byID: momentsByID, home: build.home, calendar: calendar, minDays: minDays, config: config
+                    )
+                }
+                let often = visitedPlace(minDays: config.seasonVisitMinDays)
+                let visited = often ?? visitedPlace(minDays: config.spareVisitMinDays)
                 if let visited {
                     let known = await placeNamerForDays.known(visited)
-                    season.visited = known?.name?.locality
+                    if often != nil {
+                        season.visited = known?.name?.locality
+                    } else {
+                        factsByID[draft.id]?.spare?.visited = known?.name?.locality
+                    }
                     if known == nil || known == .failed { withUnknownPlaces.insert(draft.id) }
                 }
                 factsByID[draft.id]?.season = season
-                unnamedSeasons[draft.id] = UnnamedEra.Season(visited: visited)
+                unnamedSeasons[draft.id] = UnnamedEra.Season(visited: visited, isSpare: often == nil)
             }
         }
 
@@ -275,7 +304,7 @@ nonisolated struct EraPipeline: Sendable {
             } else if facts.season != nil {
                 hasUnknownPlaces
             } else {
-                facts.placeNames.isEmpty && (hasUnknownPlaces || !retitlesFrozen)
+                facts.placeNames.isEmpty && (hasUnknownPlaces || !rewritesTitle(draft.id))
             }
             if let saved, !canRename || isWaiting {
                 titles.add(.init(facts: facts, title: saved.content.title, isSettled: true))

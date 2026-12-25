@@ -99,6 +99,52 @@ struct EraPublisherTests {
         #expect(await library.writes.last == .rename(id: "p.1", name: "Spring in Hobart · 2026"))
     }
 
+    // MARK: - Names already in Apple Music
+
+    @Test func aNameAnotherPlaylistHasIsNotUsedAgain() async throws {
+        let era = try insertEra()
+        era.playlist?.name = "Spring at home · 2026"
+        await library.userCreate("mine", name: "spring at home · 2026")
+        let (publisher, _) = publisher()
+
+        _ = await listen(publisher, to: era)
+        let name = try #require(await library.playlists["p.1"]?.name)
+        #expect(name.hasPrefix("Spring at home · ") && EraContent.nameKey(name) != EraContent.nameKey("Spring at home · 2026"))
+
+        // It keeps that name, and nothing is written again.
+        _ = await listen(publisher, to: era)
+        #expect(await library.writes.count == 1)
+        #expect(publisher.stepsTaken["e1"] == [])
+
+        // Once the name is free, the next tap uses it.
+        await library.delete("mine")
+        _ = await listen(publisher, to: era)
+        #expect(await library.writes.last == .rename(id: "p.1", name: "Spring at home · 2026"))
+    }
+
+    @Test func aRenameNeverMakesTwoTheSame() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.userCreate("mine", name: "Spring in Hobart · 2026")
+        era.title = "Spring in Hobart"
+        era.playlist?.name = "Spring in Hobart · 2026"
+
+        _ = await listen(publisher, to: era)
+        let names = await library.playlists.values.map { EraContent.nameKey($0.name) }
+        #expect(names.count == 2 && Set(names).count == 2)
+        #expect(await library.playlists["mine"]?.name == "Spring in Hobart · 2026")
+    }
+
+    @Test func thereIsAlwaysAFreeName() async throws {
+        let (publisher, _) = publisher()
+        for index in 0..<6 {
+            _ = await listen(publisher, to: try insertEra(eraID: "e\(index)"))
+        }
+        let names = await library.playlists.values.map { EraContent.nameKey($0.name) }
+        #expect(names.count == 6 && Set(names).count == 6)
+    }
+
     @Test func thePlaylistIsCalledItsOwnNameNotTheCardsTitle() async throws {
         let era = try insertEra()
         era.playlist?.name = "Spring at home · 2026"

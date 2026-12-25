@@ -64,6 +64,34 @@ struct SeasonFactsTests {
         #expect(SeasonFacts(genre: "Hip-Hop/Rap").genrePhrase == "A hip-hop")
     }
 
+    // MARK: - Spare clues
+
+    @Test func spareCluesNeedLessButStillSomething() {
+        func clues(_ songs: [Song], plays: [String: Int] = [:]) -> SpareClues { SpareClues(playlist: songs, credits: [], playCounts: plays) }
+        // None of these stands out enough for an ordinary title.
+        let mixed = Self.songs(["Bonobo": 4, "Air": 3, "Moby": 2], genre: "Folk") + Self.songs(["BT": 9], genre: nil)
+        #expect(SeasonFacts.artist(of: Array(mixed.prefix(9)), credits: []) == nil)
+        #expect(clues(mixed).artists == ["BT", "Bonobo", "Air"])
+        #expect(clues(mixed).genre == "Folk")
+        #expect(clues(Self.songs(["A": 1], genre: "Folk") + Self.songs(["B": 4])).genre == nil)
+
+        let songs = ["One", "Two", "Three", "A very long name"].map { Song(id: $0, title: $0, artist: "A") }
+        #expect(clues(songs, plays: ["One": 3, "Two": 5, "Three": 2, "A very long name": 50]).songs == ["Two", "One"])
+        #expect(clues([]) == SpareClues())
+    }
+
+    @Test func anOrdinaryTitleNeverUsesSpareClues() {
+        let calendar = Scenario().calendar
+        let start = calendar.date(from: DateComponents(year: 2025, month: 9, day: 1))!
+        let end = start.addingTimeInterval(40 * 86_400)
+        var facts = EraFacts(
+            id: "a", kind: .home, start: start, end: end, lastPhoto: end, momentCount: 10, homeChange: nil, placeNames: ["Hobart"],
+            latitude: -42, listening: ListeningProfile([]), previousListening: nil
+        )
+        facts.spare = SpareClues(artists: ["Air"], songs: ["Loading"], genre: "Folk", visited: "Wollongong")
+        #expect(TemplateNarrator(calendar: calendar, now: end).title(for: facts) == "Spring in Hobart")
+    }
+
     // MARK: - Song
 
     @Test func aSongNeedsClearlyTheMostPlays() {

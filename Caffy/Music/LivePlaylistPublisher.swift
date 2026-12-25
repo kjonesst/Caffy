@@ -38,6 +38,19 @@ nonisolated struct LivePlaylistPublisher: PlaylistPublishing {
         return try await Self.published(edited)
     }
 
+    /// Reads every playlist's name from the on-device library. Names are
+    /// compared here because MusicKit's filter doesn't say how it treats case
+    /// and accents.
+    func isNameTaken(_ name: String, besides id: String?) async throws -> Bool {
+        let key = EraContent.nameKey(name)
+        var page: MusicItemCollection<Playlist>? = try await MusicLibraryRequest<Playlist>().response().items
+        while let current = page {
+            if current.contains(where: { $0.id.rawValue != id && EraContent.nameKey($0.name) == key }) { return true }
+            page = current.hasNextBatch ? try await current.nextBatch() : nil
+        }
+        return false
+    }
+
     /// The catalog songs for `ids`, in the same order, repeats included.
     /// Throws if any id isn't in the catalog, so a playlist is never written
     /// with songs silently missing.

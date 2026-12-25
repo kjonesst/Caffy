@@ -218,6 +218,16 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
     /// A song with a longer name than this is never in a title: it would take
     /// the title over.
     var seasonSongMaxLength: Int = 12
+    /// An era whose title is already another's can use weaker clues (see
+    /// `SpareClues`): an artist with this many songs, a song with this many
+    /// plays, a genre with this share of the playlist, or a place with photos
+    /// from this many days.
+    var spareArtistMinSongs: Int = 3
+    var spareSongMinPlays: Int = 3
+    var spareGenreShare: Double = 0.25
+    var spareVisitMinDays: Int = 1
+    /// How many artists, and how many songs, it can choose from.
+    var spareClueLimit: Int = 3
 
     static let standard = EraBuildConfig()
 }

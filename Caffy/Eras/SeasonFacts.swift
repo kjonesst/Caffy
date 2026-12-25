@@ -115,8 +115,10 @@ nonisolated struct SeasonFacts: Equatable, Sendable {
     /// Where the user went most often from home during `draft`: the place with
     /// photos on the most days, if that's enough of them. Trips aren't part of
     /// a home era, so these are day trips. The earliest place wins a tie.
+    /// `minDays` is `seasonVisitMinDays` unless given.
     static func visitedPlace(
-        of draft: EraDraft, byID: [String: PhotoMoment], home: HomeTimeline, calendar: Calendar, config: EraBuildConfig = .standard
+        of draft: EraDraft, byID: [String: PhotoMoment], home: HomeTimeline, calendar: Calendar,
+        minDays: Int? = nil, config: EraBuildConfig = .standard
     ) -> Coordinate? {
         // Day trips often end at home, so their places aren't in `home.clusters`.
         // Each is known by its first photo's location, which later ones don't move.
@@ -130,7 +132,7 @@ nonisolated struct SeasonFacts: Equatable, Sendable {
                 places.append((coordinate, [day]))
             }
         }
-        guard let most = places.map(\.days.count).max(), most >= config.seasonVisitMinDays else { return nil }
+        guard let most = places.map(\.days.count).max(), most >= minDays ?? config.seasonVisitMinDays else { return nil }
         return places.first { $0.days.count == most }?.centre
     }
 

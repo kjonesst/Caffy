@@ -62,6 +62,11 @@ nonisolated protocol PlaylistPublishing: Sendable {
     func replaceTracks(of id: String, with catalogIDs: [String]) async throws -> PublishedPlaylist
 
     func rename(_ id: String, to name: String) async throws -> PublishedPlaylist
+
+    /// Whether another playlist in the library, Caffy's or not, already has
+    /// this name (compared by `EraContent.nameKey`). `id` is the playlist the
+    /// name is for, if it exists.
+    func isNameTaken(_ name: String, besides id: String?) async throws -> Bool
 }
 
 /// What Caffy remembers about a playlist it published: enough to find it

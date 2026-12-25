@@ -70,6 +70,7 @@ struct EraNamingTests {
         defaults.set(true, forKey: EraStore.retitledFrozenErasKey)
         defaults.set(true, forKey: EraStore.retitledFrozenDaysKey)
         defaults.set(true, forKey: EraStore.retitledFrozenSeasonsKey)
+        defaults.set(true, forKey: EraStore.retitledFrozenDatedKey)
         return defaults
     }()
 
@@ -81,7 +82,7 @@ struct EraNamingTests {
     private func tripTitles() throws -> [String] { try eras().filter { $0.kind == .trip }.map(\.title) }
 
     /// What the two trips are called while their places aren't known.
-    private nonisolated static let placelessTrips = ["Five days away, May 2026", "Five days away, Aug 2026"]
+    private nonisolated static let placelessTrips = ["Five days away", "Five days in August"]
 
     /// The titles when every place is known from the start.
     private func titlesWithPlaces() async throws -> [String] {
@@ -416,8 +417,8 @@ struct EraNamingTests {
 
         let found = try titles()
         #expect(Set(found).count == found.count)
-        #expect(found.contains("Five days in Melbourne 2026"))
-        #expect(found.contains("Five days in Melbourne 2027"))
+        #expect(found.contains("Five days in Melbourne"))
+        #expect(found.contains { $0.hasPrefix("Melbourne in ") })
         // The same as when every place is known from the start.
         let clean = try Self.makeContainer()
         await makeSync(SamplePlaceNamer(), in: clean.mainContext, scenario: Self.repeated).sync()
@@ -425,6 +426,37 @@ struct EraNamingTests {
         // And they stay that way, frozen or not.
         await makeSync(namer, scenario: Self.repeated).sync()
         #expect(try titles() == found)
+    }
+
+    /// The same, long enough ago for both to have frozen.
+    private nonisolated static let repeatedLongAgo = repeated.live(at: .sydney, days: 120)
+
+    /// Frozen before titles were rethought: two the same, or told apart by
+    /// their years.
+    @Test(arguments: [["", ""], [" 2026", " 2027"]])
+    func frozenTitlesThatClashAreRethought(endings: [String]) async throws {
+        await makeSync(SamplePlaceNamer(), scenario: Self.repeatedLongAgo).sync()
+        let expected = try titles()
+        let trips = try eras().filter { $0.kind == .trip }
+        try #require(trips.count == 2 && trips.allSatisfy(\.isFrozen))
+        let other = try #require(try eras().first { $0.isFrozen && $0.kind == .home })
+        for (trip, ending) in zip(trips, endings) { trip.title = "Five days in Melbourne" + ending }
+        other.title = "Kept"
+        try context.save()
+
+        let defaults = Self.makeDefaults()
+        for key in [EraStore.retitledFrozenErasKey, EraStore.retitledFrozenDaysKey, EraStore.retitledFrozenSeasonsKey] {
+            defaults.set(true, forKey: key)
+        }
+        await makeSync(SamplePlaceNamer(), scenario: Self.repeatedLongAgo, defaults: defaults).sync()
+        #expect(trips.map(\.title) == expected.filter { $0.contains("Melbourne") })
+        #expect(other.title == "Kept")
+
+        // A date is only taken out once, since it can be all there is.
+        trips[1].title = "Five days in Melbourne 2027"
+        try context.save()
+        await makeSync(SamplePlaceNamer(), scenario: Self.repeatedLongAgo, defaults: defaults).sync()
+        #expect(trips[1].title == "Five days in Melbourne 2027")
     }
 
     // MARK: - Eras saved before this was kept

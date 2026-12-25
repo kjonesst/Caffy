@@ -35,107 +35,145 @@ struct EraTitlesTests {
         )
     }
 
+    /// The final titles, in the order given.
     private static func unique(_ titles: [String], _ facts: [EraFacts], settled: Set<String> = []) -> [String] {
-        EraTitles.disambiguate(titles, facts: facts, settled: settled, calendar: calendar)
+        var eras = EraTitles()
+        for (title, facts) in zip(titles, facts) { eras.add(.init(facts: facts, title: title, isSettled: settled.contains(facts.id))) }
+        let result = eras.unique(narrator: narrator)
+        return facts.map { result[$0.id] ?? "" }
     }
 
-    // MARK: - Telling titles apart
+    /// The same, with the titles the narrator writes.
+    private static func unique(_ facts: [EraFacts], settled: Set<String> = []) -> [String] {
+        unique(facts.map { narrator.title(for: $0) }, facts, settled: settled)
+    }
+
+    private static func spring(_ id: String, _ year: Int, month: Int = 9, days: Int = 40, spare: SpareClues? = nil) -> EraFacts {
+        var facts = facts(id, from: date(year, month, 1), days: days, places: ["Hobart"])
+        facts.spare = spare
+        return facts
+    }
+
+    private static func areUnique(_ titles: [String]) -> Bool { Set(titles.map(EraContent.nameKey)).count == titles.count }
+
+    // MARK: - Rethinking a title
 
     @Test func differentTitlesAreLeftAlone() {
         let facts = [Self.facts("a", from: Self.date(2025, 9, 1)), Self.facts("b", from: Self.date(2026, 9, 1))]
         #expect(Self.unique(["Spring at home", "Spring in Sydney"], facts) == ["Spring at home", "Spring in Sydney"])
     }
 
-    @Test func theYearComesFirstAndOnlyToTheOnesThatMatch() {
-        let facts = [2024, 2025, 2026].map { Self.facts("\($0)", from: Self.date($0, 9, 1)) }
-        #expect(Self.unique(["Spring at home", "Spring in Sydney", "Spring at home"], facts)
-            == ["Spring at home 2024", "Spring in Sydney", "Spring at home 2026"])
-    }
-
-    @Test func theMonthComesNextThenTheDay() {
-        let trips = [
-            Self.facts("a", .trip, from: Self.date(2025, 2, 7), days: 2),
-            Self.facts("b", .trip, from: Self.date(2025, 2, 21), days: 2),
-            Self.facts("c", .trip, from: Self.date(2025, 6, 6), days: 2),
-            Self.facts("d", .trip, from: Self.date(2026, 2, 6), days: 2)
-        ]
-        #expect(Self.unique(Array(repeating: "A weekend in Hobart", count: 4), trips) == [
-            "A weekend in Hobart, 7 Feb 2025", "A weekend in Hobart, 21 Feb 2025", "A weekend in Hobart, Jun 2025", "A weekend in Hobart 2026"
+    @Test func theEarliestKeepsItsTitleAndLaterOnesSaySomethingElse() {
+        let titles = Self.unique([
+            Self.spring("a", 2024, spare: SpareClues(artists: ["Air"])),
+            Self.spring("b", 2025, spare: SpareClues(artists: ["Bonobo"], genre: "Folk")),
+            Self.spring("c", 2026, spare: SpareClues(artists: ["Bonobo"], genre: "Folk", visited: "Wollongong"))
         ])
+        #expect(titles == ["Spring in Hobart", "Spring with Bonobo", "A folk spring"])
     }
 
-    @Test func aTitleWithItsYearGetsTheMonthInstead() {
-        let facts = [Self.facts("a", from: Self.date(2026, 3, 1)), Self.facts("b", from: Self.date(2026, 4, 12))]
-        #expect(Self.unique(["Autumn 2026", "Autumn 2026"], facts) == ["Autumn, Mar 2026", "Autumn, Apr 2026"])
+    @Test func eachClueIsTriedInTurn() {
+        let first = Self.spring("a", 2025)
+        func second(_ spare: SpareClues) -> String { Self.unique([first, Self.spring("b", 2026, spare: spare)])[1] }
+        #expect(second(SpareClues(songs: ["Loading"], visited: "Wollongong")) == "Spring and a day in Wollongong")
+        #expect(second(SpareClues(songs: ["Loading"])) == "Spring of “Loading”")
+        #expect(second(SpareClues()) == "Spring at home")
     }
 
-    @Test func addingAYearNeverMakesANewMatch() {
-        let facts = [
-            Self.facts("a", from: Self.date(2025, 9, 1)), Self.facts("b", from: Self.date(2026, 9, 1)), Self.facts("c", from: Self.date(2026, 10, 20))
-        ]
-        let titles = Self.unique(["Spring", "Spring", "Spring 2026"], facts)
-        #expect(Set(titles).count == 3)
+    @Test func tripsAndDaysAreRethoughtToo() {
+        func trip(_ id: String, _ year: Int, _ spare: SpareClues?) -> EraFacts {
+            var facts = Self.facts(id, .trip, from: Self.date(year, 2, 2), days: 4, places: ["Hobart"])
+            facts.spare = spare
+            return facts
+        }
+        #expect(Self.unique([trip("a", 2025, nil), trip("b", 2026, SpareClues(artists: ["Air"])), trip("c", 2027, nil)])
+            == ["Five days in Hobart", "Hobart with Air", "Hobart in February"])
+
+        func day(_ id: String, _ date: Date, _ spare: SpareClues?) -> EraFacts {
+            var facts = Self.facts(id, from: date, days: 0)
+            facts.day = DayFacts(weekday: 6, place: "Hobart")
+            facts.spare = spare
+            return facts
+        }
+        #expect(Self.unique([day("a", Self.date(2025, 7, 4), nil), day("b", Self.date(2026, 7, 3), SpareClues(artists: ["Air"]))])
+            == ["A Friday in Hobart", "A Friday in July"])
     }
 
-    @Test func settledTitlesNeverChange() {
-        let facts = [Self.facts("a", from: Self.date(2025, 9, 1)), Self.facts("b", from: Self.date(2026, 9, 1))]
-        #expect(Self.unique(["Spring at home", "Spring at home"], facts, settled: ["a"]) == ["Spring at home", "Spring at home 2026"])
+    @Test func aMoveStillSaysSo() {
+        func back(_ id: String, _ year: Int) -> EraFacts {
+            var facts = Self.facts(id, from: Self.date(year, 9, 1), places: ["Hobart"], homeChange: .backHome)
+            facts.spare = SpareClues(artists: ["Air"])
+            return facts
+        }
+        #expect(Self.unique([back("a", 2025), back("b", 2026)]) == ["Back in Hobart", "Back in Hobart with Air"])
     }
 
-    /// Otherwise the open era's title, and its playlist's name, would change
-    /// back as soon as the other one froze.
-    @Test func anEraKeepsItsYearWhenTheOtherSettles() {
-        let facts = [Self.facts("a", from: Self.date(2025, 9, 1)), Self.facts("b", from: Self.date(2026, 9, 1))]
-        let open = Self.unique(["Spring at home", "Spring at home"], facts)
-        #expect(Self.unique([open[0], "Spring at home"], facts, settled: ["a"]) == open)
+    /// An era's own title comes before another's second choice, even an
+    /// earlier era's.
+    @Test func aSecondChoiceIsNeverAnotherErasOwnTitle() {
+        var own = Self.spring("c", 2026)
+        own.season = SeasonFacts(artist: "Bonobo")
+        let titles = Self.unique([Self.spring("a", 2024), Self.spring("b", 2025, spare: SpareClues(artists: ["Bonobo", "Air"])), own])
+        #expect(titles == ["Spring in Hobart", "Spring with Air", "Spring with Bonobo"])
+    }
+
+    @Test func settledTitlesComeFirstAndNeverChange() {
+        let facts = [Self.spring("a", 2025, spare: SpareClues(artists: ["Air"])), Self.spring("b", 2026)]
+        #expect(Self.unique(facts, settled: ["b"]) == ["Spring with Air", "Spring in Hobart"])
+    }
+
+    @Test func settledTitlesThatAreTheSameAreToldApart() {
+        let facts = [Self.spring("a", 2025), Self.spring("b", 2026, spare: SpareClues(artists: ["Air"]))]
+        #expect(Self.unique(facts, settled: ["a", "b"]) == ["Spring in Hobart", "Spring with Air"])
+    }
+
+    @Test func titlesThatLookTheSameCount() {
+        let facts = [Self.spring("a", 2025), Self.spring("b", 2026, spare: SpareClues(artists: ["Air"]))]
+        #expect(Self.unique(["Autumn in Orléans", "autumn in  Orleans"], facts)[1] == "Spring with Air")
+        // Its playlist would be "Spring · 2025", beside "Spring 2025".
+        let sameYear = [Self.spring("a", 2025), Self.spring("b", 2025, month: 11, spare: SpareClues(artists: ["Air"]))]
+        #expect(Self.unique(["Spring 2025", "Spring"], sameYear)[1] != "Spring")
     }
 
     @Test func theOrderOfTheErasDoesntMatter() {
-        let facts = (0..<6).map { Self.facts("\($0)", from: Self.date(2025 + $0 / 3, 9, 1 + $0 * 4)) }
-        let titles = Array(repeating: "Spring at home", count: 6)
-        let forward = Dictionary(uniqueKeysWithValues: zip(facts.map(\.id), Self.unique(titles, facts)))
-        let backward = Dictionary(uniqueKeysWithValues: zip(facts.reversed().map(\.id), Self.unique(titles, facts.reversed())))
+        let facts = (0..<12).map { index in
+            Self.spring("\(index)", 2020 + index / 3, spare: SpareClues(artists: index % 2 == 0 ? ["Air", "Bonobo"] : ["Bonobo"]))
+        }
+        let forward = Dictionary(uniqueKeysWithValues: zip(facts.map(\.id), Self.unique(facts)))
+        let backward = Dictionary(uniqueKeysWithValues: zip(facts.reversed().map(\.id), Self.unique(facts.reversed())))
         #expect(forward == backward)
-        #expect(Set(forward.values).count == 6)
+        #expect(Self.areUnique(Array(forward.values)))
+    }
+
+    // MARK: - Dates, when nothing else is left
+
+    /// Many eras alike, some starting on the same day.
+    @Test func thereIsAlwaysAnotherTitle() {
+        for kind in [EraKind.home, .trip] {
+            let facts = (0..<40).map { Self.facts("\($0)", kind, from: Self.date(2025, 9, 1 + $0 % 3), days: 4) }
+            let titles = Self.unique(facts)
+            #expect(Self.areUnique(titles))
+            #expect(titles.allSatisfy { $0.count <= EraBuildConfig.standard.maxTitleLength })
+            let playlists = zip(titles, facts).map { EraContent.playlistName(title: $0, whenLabel: Self.narrator.whenLabel(for: $1)) }
+            #expect(Self.areUnique(playlists))
+        }
     }
 
     @Test func longTitlesMakeRoomForTheDate() {
-        let place = "North Wollongong Bay"
-        let start = Self.date(2025, 9, 1)
-        func dated(_ title: String, _ facts: (String, Date) -> EraFacts) -> String {
-            Self.unique([title, title], [facts("a", start), facts("b", Self.date(2026, 9, 1))])[0]
-        }
-        #expect(dated("Spring in \(place)") { Self.facts($0, from: $1, places: [place]) } == "Spring at home 2025")
-        #expect(dated("New in \(place)") { Self.facts($0, from: $1, places: [place], homeChange: .newHome) } == "New in \(place) 2025")
-        #expect(dated("A weekend in \(place)") { Self.facts($0, .trip, from: $1, days: 2, places: [place]) } == "\(place) 2025")
-        #expect(dated("Bill Callahan & Friends on repeat") { Self.facts($0, from: $1) } == "Bill Callahan & Friends 2025")
+        let place = "North Wollongong Bay Heights"
+        let facts = (0..<8).map { Self.facts("\($0)", from: Self.date(2018 + $0, 9, 1), places: [place]) }
+        let titles = Self.unique(facts)
+        #expect(Self.areUnique(titles))
+        #expect(titles.contains("Spring at home 2025"))
     }
 
-    @Test func daysThatMatchAreToldApart() {
-        func day(_ id: String, _ date: Date) -> EraFacts {
-            var facts = Self.facts(id, from: date, days: 0)
-            facts.day = DayFacts(weekday: 6)
-            return facts
+    @Test func aDatedTitleEndsWithItsOwnYear() {
+        func isDated(_ title: String) -> Bool {
+            EraTitles.isDated(title, from: Self.date(2025, 12, 1), to: Self.date(2026, 2, 1), calendar: Self.calendar)
         }
-        let title = "A Friday in July"
-        #expect(Self.unique([title, title], [day("a", Self.date(2025, 7, 4)), day("b", Self.date(2026, 7, 3))])
-            == ["A Friday in July 2025", "A Friday in July 2026"])
-        // The date has the month already.
-        #expect(Self.unique([title, title], [day("a", Self.date(2025, 7, 4)), day("b", Self.date(2025, 7, 25))])
-            == ["A Friday, 4 Jul 2025", "A Friday, 25 Jul 2025"])
-    }
-
-    @Test func seasonsDropTheirClueToMakeRoomForTheDate() {
-        func dated(_ title: String, _ season: SeasonFacts) -> String {
-            var a = Self.facts("a", from: Self.date(2025, 9, 1))
-            var b = Self.facts("b", from: Self.date(2026, 9, 1))
-            a.season = season
-            b.season = season
-            return Self.unique([title, title], [a, b])[0]
-        }
-        #expect(dated("Spring with Bonobo", SeasonFacts(artist: "Bonobo")) == "Spring with Bonobo 2025")
-        #expect(dated("Spring with The Chemical Brothers", SeasonFacts(artist: "The Chemical Brothers")) == "Spring 2025")
-        #expect(dated("Spring of “Flaming June Again”", SeasonFacts(song: "Flaming June Again")) == "Spring 2025")
+        for title in ["Summer at home 2025", "Summer at home 2026", "Summer at home, Dec 2025", "Summer at home, 1 Dec 2025"] { #expect(isDated(title)) }
+        #expect(!isDated("Summer at home"))
+        #expect(!isDated("Summer at home 2024"))
     }
 
     // MARK: - Playlist names
@@ -183,7 +221,7 @@ struct EraTitlesTests {
     }
 
     /// Every wording, with short and long names, through the same checks, on
-    /// its own and with a date added.
+    /// its own and as the alternatives when it's taken.
     @Test func everyTitleFollowsTheStyle() {
         let short = ["Hobart", "Sydney", "Perth", "Bruny Island"]
         let long = ["North Wollongong Bay Heights", "Saint Kilda upon the Yarra River", "Launceston and Surrounds", "Cradle Mountain Valley"]
@@ -224,6 +262,8 @@ struct EraTitlesTests {
                                         )
                                     }
 
+                                    facts.spare = SpareClues(artists: artists, songs: ["Roygbiv"], genre: genres[month % genres.count], visited: "Launceston")
+
                                     var later = EraFacts(
                                         id: "later", kind: facts.kind, start: facts.start.addingTimeInterval(86_400), end: facts.end,
                                         lastPhoto: facts.lastPhoto, momentCount: facts.momentCount, homeChange: facts.homeChange,
@@ -232,8 +272,8 @@ struct EraTitlesTests {
                                     later.day = facts.day
                                     later.season = facts.season
                                     let title = Self.narrator.title(for: facts)
-                                    let dated = Self.unique([title, title], [facts, later])[0]
-                                    for text in [title, dated] where checked.insert("\(text)\(places)").inserted {
+                                    let dated = Self.unique([title, title], [facts, later])
+                                    for text in [title] + dated + Self.narrator.alternatives(for: facts) where checked.insert("\(text)\(places)").inserted {
                                         let problems = Self.problems(text, names: artists + ["Launceston", "Roygbiv"], places: places)
                                         #expect(problems.isEmpty, "“\(text)”: \(problems.joined(separator: ", "))")
                                     }

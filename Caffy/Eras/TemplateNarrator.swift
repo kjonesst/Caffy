@@ -16,6 +16,14 @@ nonisolated struct EraContent: Hashable, Sendable {
         Self.playlistName(title: title, whenLabel: whenLabel)
     }
 
+    /// `name` as it's compared with other names: two that differ only in case,
+    /// accents, spacing or the dot before a date would look the same in a list.
+    static func nameKey(_ name: String) -> String {
+        name.replacing("·", with: " ")
+            .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     static func playlistName(title: String, whenLabel: String) -> String {
         // "2026", "Feb 2026", or "2025–26", which is two years.
         var years = whenLabel.split { !$0.isNumber }.map(String.init)
@@ -60,7 +68,8 @@ nonisolated struct TemplateNarrator: EraNarrator {
     /// no colons, no comma before a year, and at most
     /// `EraBuildConfig.maxTitleLength` characters.
     ///
-    /// Two eras can get the same title; `EraTitles` then tells them apart.
+    /// Two eras can get the same title; `EraTitles` then gives the later one
+    /// one of its `alternatives(for:)`.
     func title(for facts: EraFacts) -> String {
         let titles = switch facts.kind {
         case .trip: tripTitles(for: facts)
@@ -68,6 +77,18 @@ nonisolated struct TemplateNarrator: EraNarrator {
         }
         // The last one has no names in it, so it always fits.
         return titles.first(where: fits) ?? titles[titles.count - 1]
+    }
+
+    /// Other titles for an era whose `title(for:)` is already another era's,
+    /// best first. These can use clues that don't stand out enough for an
+    /// ordinary title (`SpareClues`), but everything they say is true.
+    func alternatives(for facts: EraFacts) -> [String] {
+        let titles = switch facts.kind {
+        case .trip: tripAlternatives(for: facts)
+        case .home: homeAlternatives(for: facts)
+        }
+        var seen: Set = [title(for: facts)]
+        return titles.filter { fits($0) && seen.insert($0).inserted }
     }
 
     private func fits(_ title: String) -> Bool { title.count <= config.maxTitleLength }
@@ -102,6 +123,22 @@ nonisolated struct TemplateNarrator: EraNarrator {
         return titles
     }
 
+    private func tripAlternatives(for facts: EraFacts) -> [String] {
+        let places = facts.placeNames
+        let artists = facts.spare?.artists ?? []
+        let stay = duration(of: facts)
+        let month = month(of: facts)
+        let away = "\(stay) away"
+
+        var titles: [String] = []
+        if let place = places.first { titles += artists.map { place + Self.with + $0 } }
+        titles += artists.map { stay + Self.with + $0 }
+        if places.count == 2 { titles.append("\(places[0]) & \(places[1]) in \(month)") }
+        if let place = places.first { titles.append("\(place) in \(month)") }
+        titles += tripTitles(for: facts).filter { !$0.hasPrefix(away) }
+        return titles + ["\(stay) in \(month)", away]
+    }
+
     /// Three or more stops in a few days, each a drive from the last.
     private func isRoadTrip(_ facts: EraFacts) -> Bool {
         guard facts.placeNames.count >= 3, let leg = facts.longestLeg else { return false }
@@ -112,22 +149,86 @@ nonisolated struct TemplateNarrator: EraNarrator {
     private func homeTitles(for facts: EraFacts) -> [String] {
         let place = facts.placeNames.first
 
-        if !facts.isCurrent, calendar.isDate(facts.start, inSameDayAs: facts.lastPhoto) {
-            return dayTitles(for: facts)
-        }
-        if !facts.isCurrent, facts.momentCount <= config.fewMoments,
-           calendar.isDate(facts.start, equalTo: facts.lastPhoto, toGranularity: .month) {
-            return ["A few days in \(month(of: facts))"]
-        }
+        if isOneDay(facts) { return dayTitles(for: facts) }
+        if isFewDays(facts) { return ["A few days in \(month(of: facts))"] }
         if let place, let change = facts.homeChange {
             switch change {
             case .newHome: return ["New in \(place)", "A new home"]
             case .backHome: return ["Back in \(place)", "Back home"]
             }
         }
+        return clueTitles(for: facts) + plainTitles(for: facts)
+    }
 
-        let season = season(of: Self.middle(of: facts), latitude: facts.latitude)
-        let across = seasonsAcross(facts).map { "\($0.first) into \($0.last.lowercased())" }
+    private func homeAlternatives(for facts: EraFacts) -> [String] {
+        let place = facts.placeNames.first
+        let spare = facts.spare ?? SpareClues()
+
+        if isOneDay(facts) {
+            let weekday = facts.day?.weekday.map { Self.weekdayNames[$0 - 1] } ?? "A day"
+            var titles = dayTitles(for: facts)
+            if let place = facts.day?.place { titles += spare.artists.map { place + Self.with + $0 } }
+            titles += spare.artists.map { weekday + Self.with + $0 }
+            if let place = facts.day?.place { titles.append("\(place) in \(month(of: facts))") }
+            return titles
+        }
+        if isFewDays(facts) {
+            return spare.artists.map { "A few days" + Self.with + $0 } + [place.map { "A few days in \($0)" }].compactMap { $0 }
+        }
+
+        var titles: [String] = []
+        if place != nil, facts.homeChange != nil {
+            let home = title(for: facts)
+            titles += spare.artists.map { home + Self.with + $0 }
+        }
+        let (season, across) = seasonNames(of: facts)
+        let seasons = [across, season].compactMap { $0 }
+        titles += clueTitles(for: facts)
+        titles += spare.artists.flatMap { artist in seasons.map { $0 + Self.with + artist } }
+        if let genre = spare.genrePhrase, across == nil { titles.append("\(genre) \(season.lowercased())") }
+        if let visited = spare.visited, visited != place { titles += seasons.map { "\($0) and a day in \(visited)" } }
+        titles += spare.songs.flatMap { song in seasons.map { $0 + Self.of(song: song) } }
+        titles += plainTitles(for: facts)
+
+        let first = month(of: facts)
+        let last = Self.monthNames[calendar.component(.month, from: facts.lastPhoto) - 1]
+        let months = first == last ? first : "\(first) to \(last)"
+        // Two months fill a Library print without the place.
+        if first != last { titles.append(months) }
+        if let place { titles.append("\(months) in \(place)") }
+        if first == last { titles.append("\(first) at home") }
+        return titles
+    }
+
+    /// A finished home era with photos from just one day.
+    private func isOneDay(_ facts: EraFacts) -> Bool {
+        !facts.isCurrent && calendar.isDate(facts.start, inSameDayAs: facts.lastPhoto)
+    }
+
+    /// A finished home era with too little in it to call it a season.
+    private func isFewDays(_ facts: EraFacts) -> Bool {
+        !facts.isCurrent && facts.momentCount <= config.fewMoments
+            && calendar.isDate(facts.start, equalTo: facts.lastPhoto, toGranularity: .month)
+    }
+
+    /// The season an era was mostly in, and how to say it was in two.
+    private func seasonNames(of facts: EraFacts) -> (season: String, across: String?) {
+        (season(of: Self.middle(of: facts), latitude: facts.latitude),
+         seasonsAcross(facts).map { "\($0.first) into \($0.last.lowercased())" })
+    }
+
+    /// A season's titles that say only when it was, and where.
+    private func plainTitles(for facts: EraFacts) -> [String] {
+        let (season, across) = seasonNames(of: facts)
+        let seasons = [across, season].compactMap { $0 }
+        let inPlace = facts.placeNames.first.map { place in seasons.map { "\($0) in \(place)" } } ?? []
+        return inPlace + [across ?? "\(season) at home"]
+    }
+
+    /// A season's titles that say what stood out about it, best first.
+    private func clueTitles(for facts: EraFacts) -> [String] {
+        let place = facts.placeNames.first
+        let (season, across) = seasonNames(of: facts)
         /// How to say when it was, best first.
         let seasons = [across, season].compactMap { $0 }
         let clues = facts.season ?? SeasonFacts()
@@ -153,8 +254,6 @@ nonisolated struct TemplateNarrator: EraNarrator {
         if let song = clues.song {
             titles += seasons.map { $0 + Self.of(song: song) }
         }
-        if let place { titles += seasons.map { "\($0) in \(place)" } }
-        titles.append(across ?? "\(season) at home")
         return titles
     }
 

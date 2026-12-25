@@ -379,10 +379,11 @@ final class LibrarySync {
             let retitlesFrozen = !defaults.bool(forKey: EraStore.retitledFrozenErasKey)
             let retitlesFrozenDays = !defaults.bool(forKey: EraStore.retitledFrozenDaysKey)
             let retitlesFrozenSeasons = !defaults.bool(forKey: EraStore.retitledFrozenSeasonsKey)
+            let retitlesFrozenDated = !defaults.bool(forKey: EraStore.retitledFrozenDatedKey)
             var result = await pipeline.run(
                 moments: moments, plays: plays, library: library, frozen: frozen,
                 retitlesFrozen: retitlesFrozen, retitlesFrozenDays: retitlesFrozenDays,
-                retitlesFrozenSeasons: retitlesFrozenSeasons,
+                retitlesFrozenSeasons: retitlesFrozenSeasons, retitlesFrozenDated: retitlesFrozenDated,
                 now: now, calendar: calendar
             )
             if artworkLookup != nil {
@@ -396,6 +397,7 @@ final class LibrarySync {
             if retitlesFrozen { defaults.set(true, forKey: EraStore.retitledFrozenErasKey) }
             if retitlesFrozenDays { defaults.set(true, forKey: EraStore.retitledFrozenDaysKey) }
             if retitlesFrozenSeasons { defaults.set(true, forKey: EraStore.retitledFrozenSeasonsKey) }
+            if retitlesFrozenDated { defaults.set(true, forKey: EraStore.retitledFrozenDatedKey) }
             if relinksPlaylists {
                 try PlaylistLedger(context: context).relinkPlaylists()
             }

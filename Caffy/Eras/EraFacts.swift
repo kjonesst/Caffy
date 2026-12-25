@@ -53,6 +53,9 @@ nonisolated struct EraFacts: Equatable, Sendable {
     var day: DayFacts? = nil
     /// Set for other home eras whose title is being written.
     var season: SeasonFacts? = nil
+    /// Set for every era whose title is being written, in case that title is
+    /// already another era's.
+    var spare: SpareClues? = nil
 
     var isCurrent: Bool { end == nil }
 }
