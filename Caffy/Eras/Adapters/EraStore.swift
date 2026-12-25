@@ -213,7 +213,9 @@ nonisolated struct EraStore {
     /// The `UserDefaults` key recording that frozen eras have been given
     /// titles in the current style, with no two the same. They're written
     /// once, by the first sync that doesn't find it (see `LibrarySync`).
-    static let retitledFrozenErasKey = "didRetitleFrozenEras"
+    /// A new key writes them once more: this one is from when places began to
+    /// come before music.
+    static let retitledFrozenErasKey = "didRetitleFrozenEras2"
 
     /// The same, for one-day eras only, which used to be "One day in March".
     /// A new key writes them once more, for when the wording rules change.

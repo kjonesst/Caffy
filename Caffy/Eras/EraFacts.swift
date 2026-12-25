@@ -58,6 +58,10 @@ nonisolated struct EraFacts: Equatable, Sendable {
     var spare: SpareClues? = nil
 
     var isCurrent: Bool { end == nil }
+
+    /// The most precise name for where a home era was: the spot most of its
+    /// photos are from, or else the area around home.
+    var titlePlace: String? { season?.spot ?? placeNames.first }
 }
 
 nonisolated extension EraFacts {

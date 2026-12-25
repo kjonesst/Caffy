@@ -13,6 +13,9 @@ nonisolated struct SeasonFacts: Equatable, Sendable {
     /// A place away from home the user kept going to. `nil` when there's none,
     /// or its name isn't known yet (see `UnnamedEra`).
     var visited: String?
+    /// The town or suburb at home where most of the photos were taken. `nil`
+    /// when they're spread out, or its name isn't known yet (see `UnnamedEra`).
+    var spot: String?
     /// The most-played song's name, without anything in brackets.
     var song: String?
 
@@ -134,6 +137,36 @@ nonisolated struct SeasonFacts: Equatable, Sendable {
         }
         guard let most = places.map(\.days.count).max(), most >= minDays ?? config.seasonVisitMinDays else { return nil }
         return places.first { $0.days.count == most }?.centre
+    }
+
+    /// The one spot at home where most of `draft`'s photos were taken, or
+    /// `nil` when they're spread out. Photos away from home count towards the
+    /// total, so an era of day trips has none.
+    static func mainSpot(
+        of draft: EraDraft, byID: [String: PhotoMoment], home: HomeTimeline, calendar: Calendar, config: EraBuildConfig = .standard
+    ) -> Coordinate? {
+        // Each is known by its first photo's location, like in `visitedPlace`.
+        var spots: [(centre: Coordinate, moments: [PhotoMoment])] = []
+        var total = 0
+        for moment in draft.momentIDs.compactMap({ byID[$0] }) {
+            guard let coordinate = moment.coordinate else { continue }
+            total += moment.photoIDs.count
+            guard home.isHome(coordinate, on: moment.start) else { continue }
+            if let index = spots.firstIndex(where: { $0.centre.distance(to: coordinate) <= config.seasonSpotRadius }) {
+                spots[index].moments.append(moment)
+            } else {
+                spots.append((coordinate, [moment]))
+            }
+        }
+        func photos(_ moments: [PhotoMoment]) -> Int { moments.reduce(0) { $0 + $1.photoIDs.count } }
+        guard let most = spots.map({ photos($0.moments) }).max(), most > 0,
+              Double(most) / Double(total) >= config.seasonSpotMinShare,
+              let spot = spots.first(where: { photos($0.moments) == most }),
+              Set(spot.moments.map { calendar.startOfDay(for: $0.start) }).count >= config.seasonSpotMinDays
+        else { return nil }
+        // Named by its moment with the most photos: the first one can be at the edge.
+        let busiest = spot.moments.map(\.photoIDs.count).max()
+        return spot.moments.first { $0.photoIDs.count == busiest }?.coordinate
     }
 
     // MARK: - Report

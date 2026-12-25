@@ -93,8 +93,17 @@ nonisolated struct TemplateNarrator: EraNarrator {
 
     private func fits(_ title: String) -> Bool { title.count <= config.maxTitleLength }
 
-    /// Wordings for a trip, best first.
+    /// Wordings for a trip, best first. A trip's places say it best; its music
+    /// only comes in without them.
     private func tripTitles(for facts: EraFacts) -> [String] {
+        let stay = duration(of: facts)
+        var titles = placedTripTitles(for: facts)
+        if let artist = dominantArtist(in: facts.listening) { titles.append(stay + Self.with + artist) }
+        if isAllNewMusic(facts) { titles.append("\(stay) away" + Self.allNewMusic) }
+        return titles + ["\(stay) away"]
+    }
+
+    private func placedTripTitles(for facts: EraFacts) -> [String] {
         let places = facts.placeNames
         let stay = duration(of: facts)
         var titles: [String] = []
@@ -115,28 +124,29 @@ nonisolated struct TemplateNarrator: EraNarrator {
             }
             titles += ["\(places[0]), \(places[1]) and more", "\(places[0]) and more"]
         }
-        titles.append("\(stay) away")
-
-        if let share = facts.newMusicShare, share >= config.newMusicShare, let best = titles.first(where: fits) {
-            titles.insert(best + Self.allNewMusic, at: 0)
-        }
         return titles
     }
 
+    /// Its places with its music, then its places, then its music.
     private func tripAlternatives(for facts: EraFacts) -> [String] {
         let places = facts.placeNames
-        let artists = facts.spare?.artists ?? []
+        let artists = Self.unique([dominantArtist(in: facts.listening)].compactMap { $0 } + (facts.spare?.artists ?? []))
         let stay = duration(of: facts)
         let month = month(of: facts)
-        let away = "\(stay) away"
+        let placed = placedTripTitles(for: facts)
 
         var titles: [String] = []
         if let place = places.first { titles += artists.map { place + Self.with + $0 } }
-        titles += artists.map { stay + Self.with + $0 }
+        if isAllNewMusic(facts), let best = placed.first(where: fits) { titles.append(best + Self.allNewMusic) }
         if places.count == 2 { titles.append("\(places[0]) & \(places[1]) in \(month)") }
         if let place = places.first { titles.append("\(place) in \(month)") }
-        titles += tripTitles(for: facts).filter { !$0.hasPrefix(away) }
-        return titles + ["\(stay) in \(month)", away]
+        titles += placed
+        titles += artists.map { stay + Self.with + $0 }
+        return titles + ["\(stay) in \(month)"] + tripTitles(for: facts)
+    }
+
+    private func isAllNewMusic(_ facts: EraFacts) -> Bool {
+        facts.newMusicShare.map { $0 >= config.newMusicShare } ?? false
     }
 
     /// Three or more stops in a few days, each a drive from the last.
@@ -146,58 +156,77 @@ nonisolated struct TemplateNarrator: EraNarrator {
     }
 
     /// Wordings for a home era, best first.
+    ///
+    /// Where the photos were taken comes first, when that's somewhere
+    /// particular: a place the user kept going to, or the one spot most photos
+    /// are from. The area around home isn't, so the era's music goes with it.
     private func homeTitles(for facts: EraFacts) -> [String] {
-        let place = facts.placeNames.first
-
         if isOneDay(facts) { return dayTitles(for: facts) }
-        if isFewDays(facts) { return ["A few days in \(month(of: facts))"] }
-        if let place, let change = facts.homeChange {
+        if isFewDays(facts) {
+            return [facts.titlePlace, month(of: facts)].compactMap { $0 }.map { "A few days in \($0)" }
+        }
+        let area = facts.placeNames.first
+        if let area, let change = facts.homeChange {
             switch change {
-            case .newHome: return ["New in \(place)", "A new home"]
-            case .backHome: return ["Back in \(place)", "Back home"]
+            case .newHome: return ["New in \(area)", "A new home"]
+            case .backHome: return ["Back in \(area)", "Back home"]
             }
         }
-        return clueTitles(for: facts) + plainTitles(for: facts)
+        let clues = standoutClues(of: facts)
+        var titles = visitTitles(for: facts)
+        if let spot = facts.season?.spot { titles += plainTitles(for: facts, in: spot) }
+        if let area { titles += musicTitles(for: facts, clues, in: area) + plainTitles(for: facts, in: area) }
+        return titles + musicTitles(for: facts, clues) + [atHome(facts)]
     }
 
+    /// Its place with its music, then other places, then its music.
     private func homeAlternatives(for facts: EraFacts) -> [String] {
-        let place = facts.placeNames.first
-        let spare = facts.spare ?? SpareClues()
+        let clues = allClues(of: facts)
+        let firstMonth = month(of: facts)
 
         if isOneDay(facts) {
             let weekday = facts.day?.weekday.map { Self.weekdayNames[$0 - 1] } ?? "A day"
-            var titles = dayTitles(for: facts)
-            if let place = facts.day?.place { titles += spare.artists.map { place + Self.with + $0 } }
-            titles += spare.artists.map { weekday + Self.with + $0 }
-            if let place = facts.day?.place { titles.append("\(place) in \(month(of: facts))") }
-            return titles
+            let artists = Self.unique([facts.day?.artist].compactMap { $0 } + (facts.spare?.artists ?? []))
+            var titles: [String] = []
+            if let place = facts.day?.place { titles += artists.map { place + Self.with + $0 } }
+            titles += placedDayTitles(for: facts)
+            if let place = facts.day?.place { titles.append("\(place) in \(firstMonth)") }
+            return titles + dayTitles(for: facts) + artists.map { weekday + Self.with + $0 }
         }
         if isFewDays(facts) {
-            return spare.artists.map { "A few days" + Self.with + $0 } + [place.map { "A few days in \($0)" }].compactMap { $0 }
+            var titles: [String] = []
+            if let place = facts.titlePlace {
+                titles += clues.artists.map { place + Self.with + $0 } + ["\(place) in \(firstMonth)"]
+            }
+            return titles + ["A few days in \(firstMonth)"] + clues.artists.map { "A few days" + Self.with + $0 }
         }
 
-        var titles: [String] = []
-        if place != nil, facts.homeChange != nil {
-            let home = title(for: facts)
-            titles += spare.artists.map { home + Self.with + $0 }
-        }
+        let area = facts.placeNames.first
         let (season, across) = seasonNames(of: facts)
         let seasons = [across, season].compactMap { $0 }
-        titles += clueTitles(for: facts)
-        titles += spare.artists.flatMap { artist in seasons.map { $0 + Self.with + artist } }
-        if let genre = spare.genrePhrase, across == nil { titles.append("\(genre) \(season.lowercased())") }
-        if let visited = spare.visited, visited != place { titles += seasons.map { "\($0) and a day in \(visited)" } }
-        titles += spare.songs.flatMap { song in seasons.map { $0 + Self.of(song: song) } }
-        titles += plainTitles(for: facts)
+        let lastMonth = Self.monthNames[calendar.component(.month, from: facts.lastPhoto) - 1]
+        let months = firstMonth == lastMonth ? firstMonth : "\(firstMonth) to \(lastMonth)"
 
-        let first = month(of: facts)
-        let last = Self.monthNames[calendar.component(.month, from: facts.lastPhoto) - 1]
-        let months = first == last ? first : "\(first) to \(last)"
+        var titles: [String] = []
+        if area != nil, facts.homeChange != nil {
+            let home = title(for: facts)
+            titles += clues.artists.map { home + Self.with + $0 }
+        } else if let visited = facts.season?.visited {
+            titles += clues.artists.map { "\(visited) days" + Self.with + $0 }
+        }
+        if let place = facts.titlePlace { titles += musicTitles(for: facts, clues, in: place) }
+
+        titles += visitTitles(for: facts)
+        if let spot = facts.season?.spot { titles += plainTitles(for: facts, in: spot) }
+        if let visited = facts.spare?.visited, visited != area, visited != facts.season?.spot {
+            titles += seasons.map { "\($0) and a day in \(visited)" }
+        }
+        if let area { titles += plainTitles(for: facts, in: area) }
+        if let place = facts.titlePlace { titles.append("\(months) in \(place)") }
+
+        titles += musicTitles(for: facts, clues)
         // Two months fill a Library print without the place.
-        if first != last { titles.append(months) }
-        if let place { titles.append("\(months) in \(place)") }
-        if first == last { titles.append("\(first) at home") }
-        return titles
+        return titles + [atHome(facts), firstMonth == lastMonth ? "\(firstMonth) at home" : months]
     }
 
     /// A finished home era with photos from just one day.
@@ -218,66 +247,119 @@ nonisolated struct TemplateNarrator: EraNarrator {
     }
 
     /// A season's titles that say only when it was, and where.
-    private func plainTitles(for facts: EraFacts) -> [String] {
+    private func plainTitles(for facts: EraFacts, in place: String) -> [String] {
         let (season, across) = seasonNames(of: facts)
-        let seasons = [across, season].compactMap { $0 }
-        let inPlace = facts.placeNames.first.map { place in seasons.map { "\($0) in \(place)" } } ?? []
-        return inPlace + [across ?? "\(season) at home"]
+        return [across, season].compactMap { $0 }.map { "\($0) in \(place)" }
     }
 
-    /// A season's titles that say what stood out about it, best first.
-    private func clueTitles(for facts: EraFacts) -> [String] {
-        let place = facts.placeNames.first
+    /// The season's title that needs no names: "Spring into summer", or "Spring at home".
+    private func atHome(_ facts: EraFacts) -> String {
+        let (season, across) = seasonNames(of: facts)
+        return across ?? "\(season) at home"
+    }
+
+    /// A season's titles that say where the user kept going.
+    private func visitTitles(for facts: EraFacts) -> [String] {
+        guard let visited = facts.season?.visited, visited != facts.placeNames.first, visited != facts.season?.spot else { return [] }
+        let (season, across) = seasonNames(of: facts)
+        return [across, season].compactMap { $0 }.map { $0 + Self.days(in: visited) }
+    }
+
+    /// What a season's title can say about its music, each best first.
+    private struct MusicClues {
+        /// Has a big share of the plays Caffy saw happen (see `dominantArtist`).
+        var onRepeat: String?
+        var artists: [String]
+        var genrePhrases: [String]
+        var songs: [String]
+    }
+
+    /// Only the music that clearly stands out.
+    private func standoutClues(of facts: EraFacts) -> MusicClues {
+        let onRepeat = dominantArtist(in: facts.listening)
+        return MusicClues(
+            onRepeat: onRepeat,
+            artists: Self.unique([onRepeat, facts.season?.artist].compactMap { $0 }),
+            genrePhrases: [facts.season?.genrePhrase].compactMap { $0 },
+            songs: [facts.season?.song].compactMap { $0 }
+        )
+    }
+
+    /// The same, followed by the music that doesn't (`SpareClues`).
+    private func allClues(of facts: EraFacts) -> MusicClues {
+        var clues = standoutClues(of: facts)
+        guard let spare = facts.spare else { return clues }
+        clues.artists = Self.unique(clues.artists + spare.artists)
+        clues.genrePhrases = Self.unique(clues.genrePhrases + [spare.genrePhrase].compactMap { $0 })
+        clues.songs = Self.unique(clues.songs + spare.songs)
+        return clues
+    }
+
+    /// A season's titles that say what it sounded like, best first: with
+    /// `place`, or by themselves without one.
+    private func musicTitles(for facts: EraFacts, _ clues: MusicClues, in place: String? = nil) -> [String] {
         let (season, across) = seasonNames(of: facts)
         /// How to say when it was, best first.
         let seasons = [across, season].compactMap { $0 }
-        let clues = facts.season ?? SeasonFacts()
+        let ending = place.map { " in \($0)" } ?? ""
 
         var titles: [String] = []
-        if let artist = dominantArtist(in: facts.listening) {
-            titles.append(artist + Self.onRepeat)
-        }
-        if let artist = clues.artist {
-            titles += seasons.map { $0 + Self.with + artist }
+        if let place {
+            titles += clues.artists.map { place + Self.with + $0 }
+        } else {
+            if let artist = clues.onRepeat { titles.append(artist + Self.onRepeat) }
+            titles += clues.artists.flatMap { artist in seasons.map { $0 + Self.with + artist } }
         }
         if let pace = facts.listeningPace, pace <= config.quietPace || pace >= config.loudPace {
-            let title = "A \(pace <= config.quietPace ? "quiet" : "loud") \(season.lowercased())"
-            if let place { titles.append("\(title) in \(place)") }
-            titles.append(title)
+            titles.append("A \(pace <= config.quietPace ? "quiet" : "loud") \(season.lowercased())" + ending)
         }
-        if let genre = clues.genrePhrase, across == nil {
-            titles.append("\(genre) \(season.lowercased())")
+        if across == nil {
+            titles += clues.genrePhrases.map { "\($0) \(season.lowercased())" + ending }
         }
-        if let visited = clues.visited, visited != place {
-            titles += seasons.map { $0 + Self.days(in: visited) }
-        }
-        if let song = clues.song {
-            titles += seasons.map { $0 + Self.of(song: song) }
-        }
+        titles += clues.songs.flatMap { song in seasons.map { $0 + Self.of(song: song) + ending } }
         return titles
     }
 
     /// Wordings for a home era of just one day, best first: with its place,
     /// then without, in case it's unknown or its name is too long.
     private func dayTitles(for facts: EraFacts) -> [String] {
-        let day = facts.day ?? DayFacts(date: facts.start, coordinate: nil, calendar: calendar, config: config)
+        let day = dayFacts(of: facts)
         let weekday = day.weekday.map { Self.weekdayNames[$0 - 1] }
-        let aDay = weekday.map { "A \($0)" } ?? "A day"
         let month = month(of: facts)
 
+        var titles = placedDayTitles(for: facts)
+        if let occasion = day.occasion { titles.append(occasion) }
+        if let scene = day.scene { titles.append("\(scene.phrase) in \(month)") }
+        if let artist = day.artist { titles.append((weekday ?? "A day") + Self.with + artist) }
+        titles.append("\(Self.aDay(weekday)) in \(month)")
+        return titles
+    }
+
+    /// The ones that say where the day was, or where it followed. A day's
+    /// place is a suburb, so it doesn't need its music.
+    private func placedDayTitles(for facts: EraFacts) -> [String] {
+        let day = dayFacts(of: facts)
         var titles: [String] = []
         if let trip = day.tripName { titles.append("Home from \(trip)") }
         if let place = day.place {
             if let occasion = day.occasion { titles.append("\(occasion) in \(place)") }
             if let scene = day.scene { titles.append("\(scene.phrase) in \(place)") }
+            titles.append("\(Self.aDay(day.weekday.map { Self.weekdayNames[$0 - 1] })) in \(place)")
             if let artist = day.artist { titles.append(place + Self.with + artist) }
-            titles.append("\(aDay) in \(place)")
         }
-        if let occasion = day.occasion { titles.append(occasion) }
-        if let scene = day.scene { titles.append("\(scene.phrase) in \(month)") }
-        if let artist = day.artist { titles.append((weekday ?? "A day") + Self.with + artist) }
-        titles.append("\(aDay) in \(month)")
         return titles
+    }
+
+    private func dayFacts(of facts: EraFacts) -> DayFacts {
+        facts.day ?? DayFacts(date: facts.start, coordinate: nil, calendar: calendar, config: config)
+    }
+
+    /// "A Friday", or "A day" when the weekday isn't known.
+    private static func aDay(_ weekday: String?) -> String { weekday.map { "A \($0)" } ?? "A day" }
+
+    private static func unique(_ names: [String]) -> [String] {
+        var seen = Set<String>()
+        return names.filter { seen.insert($0).inserted }
     }
 
     private func month(of facts: EraFacts) -> String {

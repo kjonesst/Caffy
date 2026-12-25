@@ -43,7 +43,8 @@ struct EraNamingTests {
         scenario: Scenario = scenario,
         defaults: UserDefaults? = nil,
         dayNamer: (any PlaceNamer)? = nil,
-        classifier: (any SceneClassifier)? = nil
+        classifier: (any SceneClassifier)? = nil,
+        config: EraBuildConfig = .standard
     ) -> LibrarySync {
         let photos = scenario.moments.flatMap { moment in
             moment.photoIDs.enumerated().map { index, id in
@@ -54,7 +55,7 @@ struct EraNamingTests {
             context: context ?? self.context,
             reader: FixedLibrary(items: photos),
             listening: MockListeningSource(events: []),
-            pipeline: EraPipeline(namer: namer, sampler: SampleColorSampler(colors: [:]), dayNamer: dayNamer, classifier: classifier),
+            pipeline: EraPipeline(namer: namer, sampler: SampleColorSampler(colors: [:]), config: config, dayNamer: dayNamer, classifier: classifier),
             calendar: scenario.calendar,
             now: { scenario.now },
             defaults: defaults ?? Self.retitledDefaults
@@ -365,6 +366,49 @@ struct EraNamingTests {
         await online.erasNamed()
         #expect(season.title.hasSuffix(" and Wollongong days"))
         #expect(season.hasUnknownPlaces == false)
+    }
+
+    /// Names Sydney by its suburb, like the app's suburb lookups.
+    private nonisolated static let suburbs = SamplePlaceNamer(places: [
+        SamplePlace(name: "Newtown", coordinate: SamplePlace.sydney.coordinate), .wollongong
+    ])
+
+    @Test func aSeasonIsNamedAfterTheSpotMostPhotosAreFrom() async throws {
+        // Sample photos are spread over a few kilometres: all one spot here.
+        var config = EraBuildConfig.standard
+        config.seasonSpotRadius = 10_000
+        let life = Scenario().live(at: .sydney, days: 50).gap(days: 40).live(at: .sydney, days: 60)
+        let dayNamer = LookupPlaceNamer(isOnline: false, places: Self.suburbs)
+        let sync = makeSync(SamplePlaceNamer(), scenario: life, dayNamer: dayNamer, config: config)
+        await sync.sync()
+        await sync.erasNamed()
+        let season = try #require(try eras().first)
+        #expect(season.isFrozen && season.title.hasSuffix(" in Sydney"))
+        #expect(season.hasUnknownPlaces == true)
+
+        await dayNamer.goOnline()
+        sync.retryNamingEras()
+        await sync.erasNamed()
+        #expect(season.title.hasSuffix(" in Newtown"))
+        #expect(season.hasUnknownPlaces == false)
+    }
+
+    /// A season can have two suburbs to look up: where it was, and where it
+    /// went. Both are done before it counts as named.
+    @Test func aSeasonLooksUpBothItsSpotAndWhereItWent() async throws {
+        var config = EraBuildConfig.standard
+        config.seasonSpotRadius = 10_000
+        let dayNamer = LookupPlaceNamer(isOnline: true, places: Self.suburbs)
+        let sync = makeSync(SamplePlaceNamer(), scenario: Self.dayTrips, dayNamer: dayNamer, config: config)
+        await sync.sync()
+        await sync.erasNamed()
+        let season = try #require(try eras().first)
+        #expect(season.title.hasSuffix(" and Wollongong days"))
+        #expect(season.hasUnknownPlaces == false)
+        let lookups = await dayNamer.lookups
+        for place in [SamplePlace.sydney, .wollongong] {
+            #expect(lookups.contains { $0.distance(to: place.coordinate) < 25_000 })
+        }
     }
 
     @Test func onlyFrozenSeasonsAreRenamedAndOnlyOnce() async throws {

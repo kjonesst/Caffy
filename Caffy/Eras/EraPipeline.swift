@@ -80,12 +80,13 @@ nonisolated struct EraPipeline: Sendable {
     let namer: any PlaceNamer
     let sampler: any ColorSampler
     var config: EraBuildConfig = .standard
-    /// Names the suburb a one-day era was spent in. `nil` uses `namer`.
+    /// Names suburbs: where a one-day era was spent, and where a season's
+    /// photos were mostly taken or the user kept going. `nil` uses `namer`.
     var dayNamer: (any PlaceNamer)? = nil
     /// Says what a one-day era's photos show. `nil` leaves that out.
     var classifier: (any SceneClassifier)? = nil
 
-    /// The one that names the places of one-day eras.
+    /// The one that names the suburbs of one-day eras and seasons.
     var placeNamerForDays: any PlaceNamer { dayNamer ?? namer }
 
     /// `@concurrent` so the work happens off the main actor even when called
@@ -260,8 +261,14 @@ nonisolated struct EraPipeline: Sendable {
                     }
                     if known == nil || known == .failed { withUnknownPlaces.insert(draft.id) }
                 }
+                let spot = SeasonFacts.mainSpot(of: draft, byID: momentsByID, home: build.home, calendar: calendar, config: config)
+                if let spot {
+                    let known = await placeNamerForDays.known(spot)
+                    season.spot = known?.name?.locality
+                    if known == nil || known == .failed { withUnknownPlaces.insert(draft.id) }
+                }
                 factsByID[draft.id]?.season = season
-                unnamedSeasons[draft.id] = UnnamedEra.Season(visited: visited, isSpare: often == nil)
+                unnamedSeasons[draft.id] = UnnamedEra.Season(visited: visited, isSpare: often == nil, spot: spot)
             }
         }
 
@@ -358,6 +365,7 @@ nonisolated struct EraPipeline: Sendable {
         var placeless = facts
         placeless.placeNames = []
         placeless.season?.visited = nil
+        placeless.season?.spot = nil
         placeless.day?.place = nil
         placeless.day?.tripName = nil
         return era.content.title == narrator.title(for: placeless)

@@ -105,6 +105,7 @@ nonisolated struct EraTitles: Equatable, Sendable {
             guard day.isComplete || entries[index].facts.day?.hasPlaceOrTrip == true else { return }
         } else if let season {
             if let visited = season.visited { entries[index].facts.season?.visited = visited }
+            if let spot = season.spot { entries[index].facts.season?.spot = spot }
             if let visited = season.spareVisited { entries[index].facts.spare?.visited = visited }
             guard season.isComplete || (!entries[index].isSettled && !places.isEmpty) else { return }
         } else if places.isEmpty {
@@ -122,11 +123,13 @@ nonisolated struct EraTitles: Equatable, Sendable {
         var isComplete: Bool
     }
 
-    /// The name found for a season's visited place.
+    /// The names found for a season's own places.
     struct SeasonNames: Equatable, Sendable {
         var visited: String?
         /// The name, when it was only a short visit (see `SpareClues`).
         var spareVisited: String?
+        /// Where most of its photos were taken.
+        var spot: String?
         /// Whether there's nothing left to look up.
         var isComplete: Bool
     }
@@ -199,7 +202,8 @@ nonisolated struct EraTitles: Equatable, Sendable {
                 titles.append(String(title.dropLast(ending.count)))
             }
         }
-        if let place = facts.placeNames.first {
+        // A home era's title can have its spot, or the area around it.
+        for place in [facts.season?.spot, facts.placeNames.first].compactMap({ $0 }) {
             let ending = " in \(place)"
             // "Back in Sydney" is nothing without its place.
             if facts.kind == .home, facts.homeChange == nil, title.hasSuffix(ending) {

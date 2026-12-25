@@ -211,6 +211,13 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
     /// A place is in a season's title ("Spring and Wollongong days") when it
     /// has photos from at least this many days.
     var seasonVisitMinDays: Int = 2
+    /// Photos within this many metres of each other are in the same spot
+    /// (about a suburb). A season's title names it ("Spring in Newtown") when
+    /// it has at least this share of the era's located photos, from at least
+    /// this many days.
+    var seasonSpotRadius: Double = 2_000
+    var seasonSpotMinShare: Double = 0.5
+    var seasonSpotMinDays: Int = 3
     /// A song is in a season's title with at least this many plays, and this
     /// many times as many as the next song.
     var seasonSongMinPlays: Int = 10

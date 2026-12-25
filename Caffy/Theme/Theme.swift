@@ -141,7 +141,8 @@ enum Theme {
     /// "Caffy" on onboarding.
     static let wordmark = display(64, relativeTo: .largeTitle)
     /// Big screen titles.
-    static let displayXL = display(40, relativeTo: .largeTitle)
+    static let displayXL = display(displayXLSize, relativeTo: .largeTitle)
+    static let displayXLSize: CGFloat = 40
     /// Era names, section titles.
     static let displayLG = display(30, relativeTo: .title)
     /// Short card titles; the smallest Fascinate size.

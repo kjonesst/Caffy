@@ -69,15 +69,39 @@ struct EraTitlesTests {
             Self.spring("b", 2025, spare: SpareClues(artists: ["Bonobo"], genre: "Folk")),
             Self.spring("c", 2026, spare: SpareClues(artists: ["Bonobo"], genre: "Folk", visited: "Wollongong"))
         ])
-        #expect(titles == ["Spring in Hobart", "Spring with Bonobo", "A folk spring"])
+        #expect(titles == ["Spring in Hobart", "Hobart with Bonobo", "A folk spring in Hobart"])
     }
 
     @Test func eachClueIsTriedInTurn() {
         let first = Self.spring("a", 2025)
         func second(_ spare: SpareClues) -> String { Self.unique([first, Self.spring("b", 2026, spare: spare)])[1] }
-        #expect(second(SpareClues(songs: ["Loading"], visited: "Wollongong")) == "Spring and a day in Wollongong")
-        #expect(second(SpareClues(songs: ["Loading"])) == "Spring of “Loading”")
-        #expect(second(SpareClues()) == "Spring at home")
+        // Its place with its music, then other places.
+        #expect(second(SpareClues(songs: ["Loading"], visited: "Wollongong")) == "Spring of “Loading” in Hobart")
+        #expect(second(SpareClues(visited: "Wollongong")) == "Spring and a day in Wollongong")
+        #expect(second(SpareClues()) == "September to October in Hobart")
+    }
+
+    @Test func aPreciseLocationIsKeptWithItsMusic() {
+        func second(_ season: SeasonFacts, _ spare: SpareClues) -> String {
+            let facts = ["a", "b"].enumerated().map { index, id in
+                var facts = Self.spring(id, 2025 + index, spare: spare)
+                facts.season = season
+                return facts
+            }
+            return Self.unique(facts)[1]
+        }
+        #expect(second(SeasonFacts(spot: "Newtown"), SpareClues(artists: ["Air"])) == "Newtown with Air")
+        #expect(second(SeasonFacts(spot: "Newtown"), SpareClues()) == "Spring in Hobart")
+        #expect(second(SeasonFacts(visited: "Wollongong"), SpareClues(artists: ["Air"])) == "Wollongong days with Air")
+    }
+
+    @Test func aSecondTripCanSayItsMusicWasNew() {
+        let trips = [2025, 2026].map { year in
+            var facts = Self.facts("\(year)", .trip, from: Self.date(year, 2, 2), days: 7, places: ["Perth"])
+            facts.newMusicShare = 0.9
+            return facts
+        }
+        #expect(Self.unique(trips) == ["A week in Perth", "A week in Perth, all new music"])
     }
 
     @Test func tripsAndDaysAreRethoughtToo() {
@@ -96,7 +120,7 @@ struct EraTitlesTests {
             return facts
         }
         #expect(Self.unique([day("a", Self.date(2025, 7, 4), nil), day("b", Self.date(2026, 7, 3), SpareClues(artists: ["Air"]))])
-            == ["A Friday in Hobart", "A Friday in July"])
+            == ["A Friday in Hobart", "Hobart with Air"])
     }
 
     @Test func aMoveStillSaysSo() {
@@ -113,23 +137,24 @@ struct EraTitlesTests {
     @Test func aSecondChoiceIsNeverAnotherErasOwnTitle() {
         var own = Self.spring("c", 2026)
         own.season = SeasonFacts(artist: "Bonobo")
+        #expect(Self.narrator.title(for: own) == "Hobart with Bonobo")
         let titles = Self.unique([Self.spring("a", 2024), Self.spring("b", 2025, spare: SpareClues(artists: ["Bonobo", "Air"])), own])
-        #expect(titles == ["Spring in Hobart", "Spring with Air", "Spring with Bonobo"])
+        #expect(titles == ["Spring in Hobart", "Hobart with Air", "Hobart with Bonobo"])
     }
 
     @Test func settledTitlesComeFirstAndNeverChange() {
         let facts = [Self.spring("a", 2025, spare: SpareClues(artists: ["Air"])), Self.spring("b", 2026)]
-        #expect(Self.unique(facts, settled: ["b"]) == ["Spring with Air", "Spring in Hobart"])
+        #expect(Self.unique(facts, settled: ["b"]) == ["Hobart with Air", "Spring in Hobart"])
     }
 
     @Test func settledTitlesThatAreTheSameAreToldApart() {
         let facts = [Self.spring("a", 2025), Self.spring("b", 2026, spare: SpareClues(artists: ["Air"]))]
-        #expect(Self.unique(facts, settled: ["a", "b"]) == ["Spring in Hobart", "Spring with Air"])
+        #expect(Self.unique(facts, settled: ["a", "b"]) == ["Spring in Hobart", "Hobart with Air"])
     }
 
     @Test func titlesThatLookTheSameCount() {
         let facts = [Self.spring("a", 2025), Self.spring("b", 2026, spare: SpareClues(artists: ["Air"]))]
-        #expect(Self.unique(["Autumn in Orléans", "autumn in  Orleans"], facts)[1] == "Spring with Air")
+        #expect(Self.unique(["Autumn in Orléans", "autumn in  Orleans"], facts)[1] == "Hobart with Air")
         // Its playlist would be "Spring · 2025", beside "Spring 2025".
         let sameYear = [Self.spring("a", 2025), Self.spring("b", 2025, month: 11, spare: SpareClues(artists: ["Air"]))]
         #expect(Self.unique(["Spring 2025", "Spring"], sameYear)[1] != "Spring")
@@ -251,7 +276,8 @@ struct EraTitlesTests {
                                     if kind == .home, days > 0 {
                                         facts.season = SeasonFacts(
                                             artist: variant == 5 ? artist : nil, genre: variant == 0 && month % 2 == 0 ? genres[month % genres.count] : nil,
-                                            visited: variant == 0 && month % 2 == 1 ? "Launceston" : nil, song: variant == 5 && artist == nil ? "Roygbiv" : nil
+                                            visited: variant == 0 && month % 2 == 1 ? "Launceston" : nil, spot: variant == 4 && month % 2 == 0 ? "Newtown" : nil,
+                                            song: variant == 5 && artist == nil ? "Roygbiv" : nil
                                         )
                                     }
                                     if kind == .home, days == 0 {
@@ -274,7 +300,7 @@ struct EraTitlesTests {
                                     let title = Self.narrator.title(for: facts)
                                     let dated = Self.unique([title, title], [facts, later])
                                     for text in [title] + dated + Self.narrator.alternatives(for: facts) where checked.insert("\(text)\(places)").inserted {
-                                        let problems = Self.problems(text, names: artists + ["Launceston", "Roygbiv"], places: places)
+                                        let problems = Self.problems(text, names: artists + ["Launceston", "Roygbiv", "Newtown"], places: places)
                                         #expect(problems.isEmpty, "“\(text)”: \(problems.joined(separator: ", "))")
                                     }
                                     seen.insert(title)
@@ -288,14 +314,15 @@ struct EraTitlesTests {
 
         // The loops above really did reach every wording.
         for wording in [
-            "A Wednesday in March", "A day in March", "A Wednesday in Hobart", "Hobart with Air", "Wednesday with Air", "Home from Japan",
+            "A Wednesday in March", "A day in March", "A Wednesday in Hobart", "Wednesday with Air", "Home from Japan",
             "Halloween", "Christmas Day in Hobart", "A concert in March", "A beach day in Hobart",
-            "A few days in March", "New in Hobart", "Back in Hobart", "A new home", "Back home", "Air on repeat",
+            "A few days in March", "A few days in Hobart", "New in Hobart", "Back in Hobart", "A new home", "Back home", "Air on repeat",
             "A quiet winter", "A loud autumn in Hobart", "Winter into spring", "Spring into summer in Hobart",
-            "Spring at home", "Winter in Hobart", "Spring with Air", "Winter of “Roygbiv”",
+            "Spring at home", "Winter in Hobart", "Spring with Air", "Winter of “Roygbiv”", "Hobart with Air", "Winter of “Roygbiv” in Hobart",
+            "Winter in Newtown", "Spring into summer in Newtown",
             "Spring into summer with Air", "Autumn and Launceston days",
             "Two weeks away", "Five days in Hobart", "Hobart & Sydney", "Hobart, Sydney & Perth", "Hobart, Sydney and more",
-            "Hobart to Perth", "Hobart to Bruny Island", "Five days in Japan", "A day in the United States", "A day in Hobart, all new music"
+            "Hobart to Perth", "Hobart to Bruny Island", "Five days in Japan", "A day in the United States", "A day away, all new music", "Two weeks with Air"
         ] {
             #expect(seen.contains(wording), "Never wrote “\(wording)”")
         }

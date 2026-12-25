@@ -145,6 +145,46 @@ struct SeasonFactsTests {
         #expect(place.distance(to: SamplePlace.wollongong.coordinate) < 25_000)
     }
 
+    /// The spot of an era with these moments: where, on which day, and how
+    /// many photos. Home is around Sydney.
+    private static func spot(_ moments: [(at: Coordinate?, day: Int, photos: Int)]) -> Coordinate? {
+        let scenario = Scenario()
+        // Long enough in Sydney for it to be home.
+        let life = scenario.live(at: .sydney, days: 60)
+        let home = HomeInference.infer(life.moments, calendar: life.calendar)
+        let photos = moments.enumerated().map { index, moment in
+            let start = scenario.start.addingTimeInterval(Double(moment.day) * 86_400 + 12 * 3600 + Double(index) * 60)
+            let ids = (0..<moment.photos).map { "\(index)-\($0)" }
+            return PhotoMoment(id: "\(index)", start: start, end: start, photoIDs: ids, coverID: ids[0], coverAspectRatio: 1, coordinate: moment.at)
+        }
+        let draft = EraDraft(
+            id: "0", kind: .home, momentIDs: photos.map(\.id), start: photos[0].start, end: photos.last!.end,
+            centre: SamplePlace.sydney.coordinate, startReason: .firstMoment
+        )
+        return SeasonFacts.mainSpot(of: draft, byID: Dictionary(uniqueKeysWithValues: photos.map { ($0.id, $0) }), home: home, calendar: life.calendar)
+    }
+
+    @Test func aSpotNeedsHalfThePhotosFromThreeDays() {
+        let newtown = SamplePlace.sydney.offset(north: -3_000, east: -3_000)
+        let nearby = SamplePlace.sydney.offset(north: -3_000, east: -1_500)
+        let manly = SamplePlace.sydney.offset(north: 8_000, east: 7_000)
+        let bondi = SamplePlace.sydney.offset(north: -3_000, east: 6_000)
+        let wollongong = SamplePlace.wollongong.coordinate
+
+        // Named by its moment with the most photos.
+        #expect(Self.spot([(newtown, 0, 1), (nearby, 1, 4), (newtown, 2, 1), (manly, 3, 5)]) == nearby)
+        // Under half, two days only, and spread out.
+        #expect(Self.spot([(newtown, 0, 2), (newtown, 1, 2), (newtown, 2, 1), (manly, 3, 3), (bondi, 4, 3)]) == nil)
+        #expect(Self.spot([(newtown, 0, 5), (newtown, 1, 5), (manly, 2, 1)]) == nil)
+        #expect(Self.spot([(newtown, 0, 1), (manly, 1, 1), (bondi, 2, 1)]) == nil)
+        // Day trips count towards the total, but are never the spot.
+        #expect(Self.spot([(newtown, 0, 1), (newtown, 1, 1), (newtown, 2, 1), (wollongong, 3, 4)]) == nil)
+        #expect(Self.spot([(wollongong, 0, 3), (wollongong, 1, 3), (wollongong, 2, 3)]) == nil)
+        // Photos without a location say nothing.
+        #expect(Self.spot([(newtown, 0, 1), (nil, 1, 9), (newtown, 2, 1), (newtown, 3, 1)]) == newtown)
+        #expect(Self.spot([(nil, 0, 1), (nil, 1, 1), (nil, 2, 1)]) == nil)
+    }
+
     // MARK: - Report
 
     @Test func theReportShowsTheNumbersBehindTheClues() {

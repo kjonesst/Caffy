@@ -51,7 +51,7 @@ struct EraFactsTests {
             whenLabel: "Feb 2026"
         ))
         #expect(built.content[0] == EraContent(
-            title: "Tame Impala on repeat",
+            title: "Sydney with Tame Impala",
             summary: "Hardly anything but Tame Impala.",
             whenLabel: "2026"
         ))
@@ -110,7 +110,7 @@ struct EraFactsTests {
 
         #expect(built.facts.count == 2)
         #expect(built.facts[1].previousListening == built.facts[0].listening)
-        #expect(built.titles == ["Tame Impala on repeat", "Fred again.. on repeat"])
+        #expect(built.titles == ["Sydney with Tame Impala", "Sydney with Fred again.."])
         #expect(built.content[1].summary == "Electronic takes over from Psychedelic.")
     }
 
@@ -244,7 +244,7 @@ struct EraFactsTests {
     @Test func withoutPlaceNamesTitlesLeavePlacesOut() async {
         let built = await Self.build(Self.weekendAway, namer: OfflinePlaceNamer())
         #expect(built.facts.allSatisfy { $0.placeNames.isEmpty })
-        #expect(built.titles[1] == "A weekend away")
+        #expect(built.titles[1] == "A weekend with Fred again..")
         #expect(built.titles.allSatisfy { !$0.contains("Sydney") && !$0.contains("Melbourne") })
     }
 
