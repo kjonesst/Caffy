@@ -37,11 +37,31 @@ nonisolated struct EraTitles: Equatable, Sendable {
 
     /// Writes an era's title again now that its places have been looked up.
     /// The era keeps the title it has when none of them has a name.
-    mutating func setPlaces(of eraID: String, to places: [PlaceName], home: PlaceName?, narrator: TemplateNarrator) {
-        guard !places.isEmpty, let index = entries.firstIndex(where: { $0.facts.id == eraID }) else { return }
-        entries[index].facts.setPlaces(places, home: home)
+    ///
+    /// `day` is what was found for a one-day era. Its title doesn't depend on
+    /// a place, so once everything has been looked up it's written either way.
+    mutating func setPlaces(
+        of eraID: String, to places: [PlaceName], home: PlaceName?, day: DayNames? = nil, narrator: TemplateNarrator
+    ) {
+        guard let index = entries.firstIndex(where: { $0.facts.id == eraID }) else { return }
+        if !places.isEmpty { entries[index].facts.setPlaces(places, home: home) }
+        if let day {
+            if let place = day.place { entries[index].facts.day?.place = place }
+            if let trip = day.tripName { entries[index].facts.day?.tripName = trip }
+            guard day.isComplete || entries[index].facts.day?.hasPlaceOrTrip == true else { return }
+        } else if places.isEmpty {
+            return
+        }
         entries[index].title = narrator.title(for: entries[index].facts)
         entries[index].isSettled = false
+    }
+
+    /// The names found for a one-day era.
+    struct DayNames: Equatable, Sendable {
+        var place: String?
+        var tripName: String?
+        /// Whether there's nothing left to look up.
+        var isComplete: Bool
     }
 
     // MARK: - Telling titles apart
@@ -101,7 +121,10 @@ nonisolated struct EraTitles: Equatable, Sendable {
         let suffix = suffix(detail, facts: facts, calendar: calendar)
         // "Spring 2025" already has its year.
         let year = self.suffix(.year, facts: facts, calendar: calendar)
-        let base = title.hasSuffix(year) ? String(title.dropLast(year.count)) : title
+        var base = title.hasSuffix(year) ? String(title.dropLast(year.count)) : title
+        // "A Friday, 4 Jul 2025" rather than "A Friday in July, 4 Jul 2025".
+        let month = " in \(TemplateNarrator.monthNames[calendar.component(.month, from: facts.start) - 1])"
+        if facts.day != nil, detail != .year, base.hasSuffix(month) { base = String(base.dropLast(month.count)) }
         let candidates = shorter(base, facts: facts).map { $0 + suffix }
         return candidates.first { $0.count <= config.maxTitleLength } ?? candidates[candidates.count - 1]
     }
@@ -123,6 +146,13 @@ nonisolated struct EraTitles: Equatable, Sendable {
     /// has no names in it, so it always fits.
     private static func shorter(_ title: String, facts: EraFacts) -> [String] {
         var titles = [title]
+        if let day = facts.day {
+            if let place = day.place {
+                if title.hasSuffix(" in \(place)") { titles.append(String(title.dropLast(" in \(place)".count))) }
+                titles.append(place)
+            }
+            return titles + ["A day"]
+        }
         for ending in [TemplateNarrator.allNewMusic, TemplateNarrator.onRepeat] where title.hasSuffix(ending) {
             titles.append(String(title.dropLast(ending.count)))
         }

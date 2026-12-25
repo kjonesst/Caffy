@@ -49,6 +49,8 @@ nonisolated struct EraFacts: Equatable, Sendable {
     /// just before it or during it. Also counts only plays Caffy saw happen.
     /// `nil` with too few.
     var newMusicShare: Double? = nil
+    /// Set for a finished home era whose photos are all from one day.
+    var day: DayFacts? = nil
 
     var isCurrent: Bool { end == nil }
 }
@@ -151,12 +153,20 @@ nonisolated extension EraFacts {
         var seen = Set<String>()
         placeNames = places.map(\.locality).filter { seen.insert($0).inserted }
 
+        countryAbroad = kind == .trip ? Self.countryAbroad(of: places, home: home) : nil
+    }
+
+    /// The country all of `places` are in, when `home` is in another one.
+    private static func countryAbroad(of places: [PlaceName], home: PlaceName?) -> String? {
         let countries = Set(places.map(\.country))
-        if kind == .trip, countries.count == 1, let country = countries.first ?? nil, let homeCountry = home?.country, homeCountry != country {
-            countryAbroad = country
-        } else {
-            countryAbroad = nil
-        }
+        guard countries.count == 1, let country = countries.first ?? nil, let homeCountry = home?.country, homeCountry != country else { return nil }
+        return country
+    }
+
+    /// What to call a trip after coming home from it: its country when that's
+    /// abroad, or else its first place.
+    static func tripName(places: [PlaceName], home: PlaceName?) -> String? {
+        countryAbroad(of: places, home: home).map(TemplateNarrator.inSentence(country:)) ?? places.first?.locality
     }
 
     /// The place clusters whose names the eras need, lowest id first: each

@@ -111,6 +111,20 @@ struct EraTitlesTests {
         #expect(dated("Bill Callahan & Friends on repeat") { Self.facts($0, from: $1) } == "Bill Callahan & Friends 2025")
     }
 
+    @Test func daysThatMatchAreToldApart() {
+        func day(_ id: String, _ date: Date) -> EraFacts {
+            var facts = Self.facts(id, from: date, days: 0)
+            facts.day = DayFacts(weekday: 6)
+            return facts
+        }
+        let title = "A Friday in July"
+        #expect(Self.unique([title, title], [day("a", Self.date(2025, 7, 4)), day("b", Self.date(2026, 7, 3))])
+            == ["A Friday in July 2025", "A Friday in July 2026"])
+        // The date has the month already.
+        #expect(Self.unique([title, title], [day("a", Self.date(2025, 7, 4)), day("b", Self.date(2025, 7, 25))])
+            == ["A Friday, 4 Jul 2025", "A Friday, 25 Jul 2025"])
+    }
+
     // MARK: - Playlist names
 
     @Test(arguments: [
@@ -148,7 +162,7 @@ struct EraTitlesTests {
         }
         // Sentence case: past the first word, only names and months are capitalised.
         var rest = words
-        for name in places + ["Artist", "Japan", "United States"] + TemplateNarrator.monthNames + TemplateNarrator.shortMonthNames {
+        for name in places + ["Artist", "Japan", "United States"] + DayFacts.allOccasions + TemplateNarrator.weekdayNames + TemplateNarrator.monthNames + TemplateNarrator.shortMonthNames {
             rest = rest.replacing(name, with: "")
         }
         if rest.dropFirst().contains(where: \.isUppercase) { problems.append("not sentence case") }
@@ -181,12 +195,20 @@ struct EraTitlesTests {
                                     facts.newMusicShare = variant == 3 ? 1 : nil
                                     facts.countryAbroad = variant == 4 ? "Japan" : variant == 5 ? "United States" : nil
                                     facts.longestLeg = variant == 2 ? 100_000 : 900_000
+                                    if kind == .home, days == 0 {
+                                        facts.day = DayFacts(
+                                            weekday: variant == 5 ? nil : month % 7 + 1, occasion: variant == 1 ? DayFacts.allOccasions[month % 7] : nil,
+                                            place: places.first, scene: variant == 2 ? PhotoScene.allCases[month] : nil,
+                                            artist: artist, tripName: variant == 3 ? "Japan" : nil
+                                        )
+                                    }
 
-                                    let later = EraFacts(
+                                    var later = EraFacts(
                                         id: "later", kind: facts.kind, start: facts.start.addingTimeInterval(86_400), end: facts.end,
                                         lastPhoto: facts.lastPhoto, momentCount: facts.momentCount, homeChange: facts.homeChange,
                                         placeNames: places, latitude: facts.latitude, listening: facts.listening, previousListening: nil
                                     )
+                                    later.day = facts.day
                                     let title = Self.narrator.title(for: facts)
                                     let dated = Self.unique([title, title], [facts, later])[0]
                                     for text in [title, dated] where checked.insert("\(text)\(places)").inserted {
@@ -204,7 +226,9 @@ struct EraTitlesTests {
 
         // The loops above really did reach every wording.
         for wording in [
-            "One day in March", "A few days in March", "New in Hobart", "Back in Hobart", "A new home", "Back home", "Air on repeat",
+            "A Wednesday in March", "A day in March", "A Wednesday in Hobart", "Hobart with Air", "Wednesday with Air", "Home from Japan",
+            "Halloween", "Christmas Day in Hobart", "A concert in March", "A beach day in Hobart",
+            "A few days in March", "New in Hobart", "Back in Hobart", "A new home", "Back home", "Air on repeat",
             "A quiet winter", "A loud autumn in Hobart", "Winter into spring", "Spring into summer in Hobart",
             "Spring at home", "Autumn 2026", "Winter in Hobart",
             "Two weeks away", "Five days in Hobart", "Hobart & Sydney", "Hobart, Sydney & Perth", "Hobart, Sydney and more",

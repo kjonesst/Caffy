@@ -180,14 +180,54 @@ struct TemplateNarratorTests {
         #expect(Self.narrator.title(for: facts).hasPrefix("Winter"))
     }
 
-    @Test func singleDayEra() {
-        let facts = Self.facts(from: Self.date(2026, 3, 14, hour: 10), to: Self.date(2026, 3, 14, hour: 16), places: ["Sydney"])
-        #expect(Self.narrator.title(for: facts) == "One day in March")
+    /// The title of a day in March 2026, a Saturday unless `day` says otherwise.
+    private static func dayTitle(_ day: DayFacts?) -> String {
+        var facts = facts(from: date(2026, 3, 14, hour: 10), to: date(2026, 3, 14, hour: 16), places: ["Sydney"])
+        facts.day = day
+        return narrator.title(for: facts)
+    }
+
+    @Test func aDayIsNamedAfterItsPlaceAndBestClue() {
+        var day = DayFacts(
+            weekday: 6, occasion: "Christmas Day", place: "Hobart", scene: .beach, artist: "Overmono", tripName: "Japan"
+        )
+        #expect(Self.dayTitle(day) == "Home from Japan")
+        day.tripName = nil
+        #expect(Self.dayTitle(day) == "Christmas Day in Hobart")
+        day.occasion = nil
+        #expect(Self.dayTitle(day) == "A beach day in Hobart")
+        day.scene = nil
+        #expect(Self.dayTitle(day) == "Hobart with Overmono")
+        day.artist = nil
+        #expect(Self.dayTitle(day) == "A Friday in Hobart")
+        day.weekday = nil
+        #expect(Self.dayTitle(day) == "A day in Hobart")
+    }
+
+    @Test func aDayWithoutAPlaceUsesItsMonthOrWeekday() {
+        var day = DayFacts(weekday: 6, occasion: "Christmas Day", scene: .beach, artist: "Overmono")
+        #expect(Self.dayTitle(day) == "Christmas Day")
+        day.occasion = nil
+        #expect(Self.dayTitle(day) == "A beach day in March")
+        day.scene = nil
+        #expect(Self.dayTitle(day) == "Friday with Overmono")
+        day.weekday = nil
+        #expect(Self.dayTitle(day) == "A day with Overmono")
+        day.artist = nil
+        #expect(Self.dayTitle(day) == "A day in March")
+        // Nothing gathered: the date alone.
+        #expect(Self.dayTitle(nil) == "A Saturday in March")
+    }
+
+    @Test func aDaysLongNamesGiveWayToShorterOnes() {
+        let artist = "King Gizzard & The Lizard Wizard"
+        #expect(Self.dayTitle(DayFacts(weekday: 6, place: "Hobart", artist: artist)) == "A Friday in Hobart")
+        #expect(Self.dayTitle(DayFacts(weekday: 6, place: "North Wollongong Bay Heights", artist: "Air")) == "Friday with Air")
     }
 
     @Test func currentEraIsNeverJustOneDay() {
         let facts = Self.facts(from: Self.date(2026, 3, 14, hour: 10), to: Self.date(2026, 3, 14, hour: 16), isCurrent: true)
-        #expect(Self.narrator.title(for: facts) != "One day in March")
+        #expect(Self.narrator.title(for: facts) != "A Saturday in March")
     }
 
     @Test func movingSomewhereNew() {

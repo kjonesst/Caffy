@@ -112,14 +112,12 @@ nonisolated struct TemplateNarrator: EraNarrator {
     private func homeTitles(for facts: EraFacts) -> [String] {
         let place = facts.placeNames.first
 
-        if !facts.isCurrent, calendar.isDate(facts.start, equalTo: facts.lastPhoto, toGranularity: .month) {
-            let month = Self.monthNames[calendar.component(.month, from: facts.start) - 1]
-            if calendar.isDate(facts.start, inSameDayAs: facts.lastPhoto) {
-                return ["One day in \(month)"]
-            }
-            if facts.momentCount <= config.fewMoments {
-                return ["A few days in \(month)"]
-            }
+        if !facts.isCurrent, calendar.isDate(facts.start, inSameDayAs: facts.lastPhoto) {
+            return dayTitles(for: facts)
+        }
+        if !facts.isCurrent, facts.momentCount <= config.fewMoments,
+           calendar.isDate(facts.start, equalTo: facts.lastPhoto, toGranularity: .month) {
+            return ["A few days in \(month(of: facts))"]
         }
         if let place, let change = facts.homeChange {
             switch change {
@@ -155,6 +153,33 @@ nonisolated struct TemplateNarrator: EraNarrator {
         return titles
     }
 
+    /// Wordings for a home era of just one day, best first: with its place,
+    /// then without, in case it's unknown or its name is too long.
+    private func dayTitles(for facts: EraFacts) -> [String] {
+        let day = facts.day ?? DayFacts(date: facts.start, coordinate: nil, calendar: calendar, config: config)
+        let weekday = day.weekday.map { Self.weekdayNames[$0 - 1] }
+        let aDay = weekday.map { "A \($0)" } ?? "A day"
+        let month = month(of: facts)
+
+        var titles: [String] = []
+        if let trip = day.tripName { titles.append("Home from \(trip)") }
+        if let place = day.place {
+            if let occasion = day.occasion { titles.append("\(occasion) in \(place)") }
+            if let scene = day.scene { titles.append("\(scene.phrase) in \(place)") }
+            if let artist = day.artist { titles.append(place + Self.with + artist) }
+            titles.append("\(aDay) in \(place)")
+        }
+        if let occasion = day.occasion { titles.append(occasion) }
+        if let scene = day.scene { titles.append("\(scene.phrase) in \(month)") }
+        if let artist = day.artist { titles.append((weekday ?? "A day") + Self.with + artist) }
+        titles.append("\(aDay) in \(month)")
+        return titles
+    }
+
+    private func month(of facts: EraFacts) -> String {
+        Self.monthNames[calendar.component(.month, from: facts.start) - 1]
+    }
+
     /// The seasons a long era starts and ends in, when they differ.
     private func seasonsAcross(_ facts: EraFacts) -> (first: String, last: String)? {
         guard facts.lastPhoto.timeIntervalSince(facts.start) >= config.longEraLength else { return nil }
@@ -169,6 +194,7 @@ nonisolated struct TemplateNarrator: EraNarrator {
     }
 
     static let onRepeat = " on repeat"
+    static let with = " with "
     static let allNewMusic = ", all new music"
 
     /// Countries that take "the" in a sentence, as in "Ten days in the Maldives".
@@ -178,7 +204,7 @@ nonisolated struct TemplateNarrator: EraNarrator {
         "Solomon Islands", "United Arab Emirates", "United Kingdom", "United States"
     ]
 
-    private static func inSentence(country: String) -> String {
+    static func inSentence(country: String) -> String {
         countriesWithThe.contains(country) ? "the \(country)" : country
     }
 
@@ -312,6 +338,9 @@ nonisolated struct TemplateNarrator: EraNarrator {
         "January", "February", "March", "April", "May", "June",
         "July", "August", "September", "October", "November", "December"
     ]
+
+    /// Sunday first, like `Calendar`'s weekdays.
+    static let weekdayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
     static let shortMonthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 

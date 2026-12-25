@@ -180,6 +180,20 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
     /// A trip's music is "all new" when at least this share of its plays are
     /// songs added to the library for it or during it.
     var newMusicShare: Double = 0.8
+    /// A one-day era this soon after a trip's last photo is "Home from" it.
+    var afterTripWindow: TimeInterval = 2 * 24 * 60 * 60
+    /// An artist needs at least this many of a one-day era's songs, and
+    /// `dayArtistShare` of them, to be in its title. Two of five songs isn't
+    /// a day "with" someone.
+    var dayArtistMinSongs: Int = 3
+    var dayArtistShare: Double = 0.5
+    /// How many of a one-day era's photos are looked at to see what they show.
+    var dayPhotoSample: Int = 6
+    /// The share of those that must show the same scene to title the era.
+    var daySceneShare: Double = 0.5
+    /// When photos were taken more than this many hours from the iPhone's time
+    /// zone, their weekday may be wrong, so a title leaves it out.
+    var dayTimeZoneSlack: Double = 3
 
     static let standard = EraBuildConfig()
 }

@@ -9,6 +9,10 @@ nonisolated enum PlaceLookupResult: Equatable, Sendable {
     /// The lookup didn't work (offline, rate-limited). Not remembered, so
     /// it's tried again later.
     case failed
+
+    var name: PlaceName? {
+        if case .found(let name) = self { name } else { nil }
+    }
 }
 
 /// Looks up one place, without any caching. `MapKitPlaceLookup` is the real one.
@@ -40,6 +44,13 @@ actor PlaceNameCache {
     /// The app's cache file, in Application Support.
     nonisolated static var standardFileURL: URL {
         URL.applicationSupportDirectory.appending(path: "PlaceNames.json")
+    }
+
+    /// Where the places of one-day eras are kept: the suburb a day was spent
+    /// in, not the city around it. Apart from the others, so those suburbs
+    /// don't count as more places the user has been (see `PlaceNames`).
+    nonisolated static var dayFileURL: URL {
+        URL.applicationSupportDirectory.appending(path: "DayPlaceNames.json")
     }
 
     /// The cache key for a coordinate, such as "-33.87,151.21".

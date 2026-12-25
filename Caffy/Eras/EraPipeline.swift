@@ -79,12 +79,19 @@ nonisolated struct EraPipeline: Sendable {
     let namer: any PlaceNamer
     let sampler: any ColorSampler
     var config: EraBuildConfig = .standard
+    /// Names the suburb a one-day era was spent in. `nil` uses `namer`.
+    var dayNamer: (any PlaceNamer)? = nil
+    /// Says what a one-day era's photos show. `nil` leaves that out.
+    var classifier: (any SceneClassifier)? = nil
+
+    /// The one that names the places of one-day eras.
+    var placeNamerForDays: any PlaceNamer { dayNamer ?? namer }
 
     /// `@concurrent` so the work happens off the main actor even when called
     /// from it (this project runs plain `async` functions on the caller's actor).
     ///
     /// `retitlesFrozen` writes the titles of `frozen` eras again too, and
-    /// nothing else about them.
+    /// nothing else about them. `retitlesFrozenDays` does so for one-day eras.
     @concurrent
     func run(
         moments: [PhotoMoment],
@@ -92,6 +99,7 @@ nonisolated struct EraPipeline: Sendable {
         library: [LibrarySongSnapshot] = [],
         frozen: [FrozenEra] = [],
         retitlesFrozen: Bool = false,
+        retitlesFrozenDays: Bool = false,
         now: Date,
         calendar: Calendar
     ) async -> EraPipelineResult {
@@ -123,9 +131,19 @@ nonisolated struct EraPipeline: Sendable {
         // now are included: they get their final words and colours here.
         let open = build.drafts.filter { saved[$0.id] == nil }
 
+        let momentsByID = Dictionary(moments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // One-day eras are titled from the day itself.
+        let oneDay = build.drafts.filter { DayFacts.isOneDay($0, byID: momentsByID, calendar: calendar) }
+        let oneDayIDs = Set(oneDay.map(\.id))
+        func rewritesTitle(_ id: String) -> Bool { retitlesFrozen || (retitlesFrozenDays && oneDayIDs.contains(id)) }
+        let daysToTitle = oneDay.filter { saved[$0.id] == nil || rewritesTitle($0.id) || saved[$0.id]?.hasUnknownPlaces == true }
+        let tripBefore = Dictionary(uniqueKeysWithValues: daysToTitle.compactMap { day in
+            DayFacts.tripBefore(day, in: build.drafts, config: config).map { (day.id, $0) }
+        })
+
         // Frozen eras that froze before their places were looked up still
         // need them. (`nil`: saved before that was kept, so it's worked out.)
-        let toName = build.drafts.filter { retitlesFrozen || saved[$0.id]?.hasUnknownPlaces != false }
+        let toName = build.drafts.filter { rewritesTitle($0.id) || saved[$0.id]?.hasUnknownPlaces != false }
         let places = await EraFacts.knownPlaces(for: toName, moments: moments, home: build.home, namer: namer)
         // Facts for every era, so the first open one can compare its music
         // with the frozen era before it.
@@ -133,7 +151,53 @@ nonisolated struct EraPipeline: Sendable {
             for: build.drafts, moments: moments, plays: plays, library: library,
             home: build.home, names: places.names, now: now, calendar: calendar, config: config
         )
-        let factsByID = Dictionary(facts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var factsByID = Dictionary(facts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+
+        let credits = Set(library.map(\.artist))
+        var unnamedDays: [String: UnnamedEra.Day] = [:]
+        var daysWithUnknownPlaces = Set<String>()
+        for draft in daysToTitle {
+            let coordinate = DayFacts.coordinate(of: draft, byID: momentsByID)
+            var day = DayFacts(date: draft.start, coordinate: coordinate, calendar: calendar, config: config)
+            var unnamedDay = UnnamedEra.Day(place: coordinate)
+            if let coordinate {
+                let known = await placeNamerForDays.known(coordinate)
+                day.place = known?.name?.locality
+                if known == nil || known == .failed { daysWithUnknownPlaces.insert(draft.id) }
+            }
+            if let trip = tripBefore[draft.id] {
+                var stops = EraFacts.placeClusters(of: trip, byID: momentsByID, home: build.home).map { build.home.clusters[$0].centre }
+                // None of the photos it has now is near a known stop.
+                if stops.isEmpty { stops = [trip.centre].compactMap { $0 } }
+                // Home tells whether the trip was abroad, however many stops it had.
+                let home = build.home.home(on: trip.start)?.centre
+                var names: [Coordinate: PlaceName] = [:]
+                for place in stops + [home].compactMap({ $0 }) {
+                    let known = await namer.known(place)
+                    names[place] = known?.name
+                    if known == nil || known == .failed { daysWithUnknownPlaces.insert(draft.id) }
+                }
+                day.tripName = EraFacts.tripName(places: stops.compactMap { names[$0] }, home: home.flatMap { names[$0] })
+                unnamedDay.tripPlaces = stops
+                unnamedDay.tripHome = home
+            }
+            if let classifier {
+                var scenes: [Set<PhotoScene>?] = []
+                for photo in DayFacts.photosToClassify(of: draft, byID: momentsByID, limit: config.dayPhotoSample) {
+                    scenes.append(await classifier.scenes(ofPhoto: photo))
+                }
+                day.scene = PhotoScene.scene(of: scenes, minShare: config.daySceneShare)
+            }
+            let songs = EraPlaylist.build(
+                momentSongs: draft.momentIDs.reversed().map { matches[$0] ?? [] },
+                added: Self.additions(to: draft.id, from: additions, frozen: saved[draft.id], library: library),
+                includeLoose: config.includeLoosePlaysInEraPlaylist,
+                returned: returned[draft.id] ?? []
+            ).map(\.song)
+            day.artist = DayFacts.artist(of: songs, credits: credits.union(songs.map(\.artist)), config: config)
+            factsByID[draft.id]?.day = day
+            unnamedDays[draft.id] = unnamedDay
+        }
 
         let lastSavedPalette = open.first.flatMap { first in
             build.drafts
@@ -145,28 +209,35 @@ nonisolated struct EraPipeline: Sendable {
             for: open, moments: moments, sampler: sampler, after: lastSavedPalette, config: config
         )
         let narrator = TemplateNarrator(calendar: calendar, now: now, config: config)
-        let momentsByID = Dictionary(moments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var unnamed: [UnnamedEra] = []
         var titles = EraTitles()
         for draft in build.drafts {
             let facts = factsByID[draft.id]!
             let saved = saved[draft.id]
-            let canRename = saved.map { retitlesFrozen || Self.canRename($0, facts: facts, narrator: narrator) } ?? true
+            let canRename = saved.map { rewritesTitle(draft.id) || Self.canRename($0, facts: facts, narrator: narrator) } ?? true
             var hasUnknownPlaces = false
             if canRename {
                 let clusters = EraFacts.placeClusters(of: draft, byID: momentsByID, home: build.home)
                 let homeCluster = EraFacts.homeCluster(ofTrip: draft, to: clusters, home: build.home)
                 hasUnknownPlaces = (clusters + [homeCluster].compactMap { $0 }).contains(where: places.unknown.contains)
+                    || daysWithUnknownPlaces.contains(draft.id)
                 if hasUnknownPlaces {
                     unnamed.append(UnnamedEra(
                         id: draft.id, places: clusters.map { build.home.clusters[$0].centre },
-                        home: homeCluster.map { build.home.clusters[$0].centre }
+                        home: homeCluster.map { build.home.clusters[$0].centre },
+                        day: unnamedDays[draft.id]
                     ))
                 }
             }
             // A frozen era keeps its title until there are places to put in
             // it, or, when all titles are written again, none left to find.
-            if let saved, !canRename || (facts.placeNames.isEmpty && (hasUnknownPlaces || !retitlesFrozen)) {
+            // A one-day era's title says something either way.
+            let isWaiting = if let day = facts.day {
+                !day.hasPlaceOrTrip && hasUnknownPlaces
+            } else {
+                facts.placeNames.isEmpty && (hasUnknownPlaces || !retitlesFrozen)
+            }
+            if let saved, !canRename || isWaiting {
                 titles.add(.init(facts: facts, title: saved.content.title, isSettled: true))
             } else {
                 titles.add(.init(facts: facts, title: narrator.title(for: facts), isSettled: false))
@@ -195,6 +266,18 @@ nonisolated struct EraPipeline: Sendable {
         return EraPipelineResult(eras: eras, matches: matches, unnamed: unnamed, titles: titles)
     }
 
+    /// The library additions an era will have once saved: a frozen one keeps
+    /// those it has.
+    private static func additions(
+        to id: String, from additions: [String: [EraSong]], frozen: FrozenEra?, library: [LibrarySongSnapshot]
+    ) -> [EraSong] {
+        guard let frozen, !frozen.addedSongIDs.isEmpty else { return additions[id] ?? [] }
+        return library
+            .filter { frozen.addedSongIDs.contains($0.song.id) }
+            .sorted { ($1.playCount, $0.song.id) < ($0.playCount, $1.song.id) }
+            .map { EraSong(song: $0.song, evidence: .libraryAdded, score: Double($0.playCount)) }
+    }
+
     /// Whether a frozen era's title may still change, because it was written
     /// before its places had been looked up.
     ///
@@ -205,6 +288,8 @@ nonisolated struct EraPipeline: Sendable {
         if let hasUnknownPlaces = era.hasUnknownPlaces { return hasUnknownPlaces }
         var placeless = facts
         placeless.placeNames = []
+        placeless.day?.place = nil
+        placeless.day?.tripName = nil
         return era.content.title == narrator.title(for: placeless)
     }
 

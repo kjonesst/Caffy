@@ -215,6 +215,10 @@ nonisolated struct EraStore {
     /// once, by the first sync that doesn't find it (see `LibrarySync`).
     static let retitledFrozenErasKey = "didRetitleFrozenEras"
 
+    /// The same, for one-day eras only, which used to be "One day in March".
+    /// A new key writes them once more, for when the wording rules change.
+    static let retitledFrozenDaysKey = "didRetitleFrozenDays2"
+
     /// The `UserDefaults` key (shared with `@AppStorage`) recording that
     /// `resetEmptyFrozenMomentSongs()` has run.
     static let resetEmptyFrozenMomentSongsKey = "didResetEmptyFrozenMomentSongs"

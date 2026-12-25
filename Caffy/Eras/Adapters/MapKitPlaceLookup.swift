@@ -5,7 +5,8 @@ import MapKit
 /// Names places with Apple's reverse geocoding (`MKReverseGeocodingRequest`).
 ///
 /// This sends the coordinate to Apple, never to a Caffy server. The pipeline
-/// only asks about home and trip destinations (a handful of places), and
+/// only asks about home, trip destinations and where one-day eras were spent
+/// (a handful of places), and
 /// `CachedPlaceNamer` makes sure each is asked about once.
 ///
 /// Apple limits how often an app may geocode, so lookups are spaced at least

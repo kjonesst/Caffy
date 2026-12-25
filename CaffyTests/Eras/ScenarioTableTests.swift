@@ -168,7 +168,7 @@ struct ScenarioTableTests {
         #expect(result.eras.count == 3)
         let single = result.eras[1]
         #expect(single.draft.momentIDs.count == 1)
-        #expect(single.content.title.hasPrefix("One day in "))
+        #expect(single.content.title.hasSuffix("day in Sydney"))
     }
 
     // MARK: - Always the same

@@ -147,7 +147,11 @@ final class LibrarySync {
             reader: PhotoKitLibraryReader(),
             listening: RecordedListeningSource(container: context.container),
             recorder: recorder ?? ListeningRecorder(modelContainer: context.container, reader: MediaPlayerLibraryReader()),
-            pipeline: EraPipeline(namer: MapKitPlaceLookup.cachedNamer(), sampler: PhotoKitColorSampler()),
+            pipeline: EraPipeline(
+                namer: MapKitPlaceLookup.cachedNamer(), sampler: PhotoKitColorSampler(),
+                dayNamer: MapKitPlaceLookup.cachedNamer(cacheFile: PlaceNameCache.dayFileURL),
+                classifier: VisionSceneClassifier()
+            ),
             relinksPlaylists: true,
             artworkLookup: LiveCatalogSongLookup(),
             skipsUnchanged: true
@@ -247,9 +251,15 @@ final class LibrarySync {
                 guard !Task.isCancelled else { return }
                 results[place] = result
             }
-            let hasUnknownPlaces = era.hasUnknownPlaces(in: results)
+            // Looked up apart from the rest, so it's remembered apart too.
+            var dayPlace: PlaceLookupResult?
+            if let place = era.day?.place {
+                dayPlace = await pipeline.placeNamerForDays.lookUp(place)
+                guard !Task.isCancelled else { return }
+            }
+            let hasUnknownPlaces = era.hasUnknownPlaces(in: results, dayPlace: dayPlace)
             var titles = eraTitles
-            era.name(in: &titles, from: results, narrator: narrator)
+            era.name(in: &titles, from: results, dayPlace: dayPlace, narrator: narrator)
             let before = eraTitles.unique(narrator: narrator)
             let changed = titles.unique(narrator: narrator).filter { before[$0.key] != $0.value }
             do {
@@ -367,8 +377,10 @@ final class LibrarySync {
             try EraStore(context: context).resetEmptyFrozenMomentSongsOnce(defaults: defaults)
             let frozen = try await Self.frozenEras(in: container)
             let retitlesFrozen = !defaults.bool(forKey: EraStore.retitledFrozenErasKey)
+            let retitlesFrozenDays = !defaults.bool(forKey: EraStore.retitledFrozenDaysKey)
             var result = await pipeline.run(
-                moments: moments, plays: plays, library: library, frozen: frozen, retitlesFrozen: retitlesFrozen,
+                moments: moments, plays: plays, library: library, frozen: frozen,
+                retitlesFrozen: retitlesFrozen, retitlesFrozenDays: retitlesFrozenDays,
                 now: now, calendar: calendar
             )
             if artworkLookup != nil {
@@ -380,6 +392,7 @@ final class LibrarySync {
             unnamedEras = result.unnamed
             eraTitles = result.titles
             if retitlesFrozen { defaults.set(true, forKey: EraStore.retitledFrozenErasKey) }
+            if retitlesFrozenDays { defaults.set(true, forKey: EraStore.retitledFrozenDaysKey) }
             if relinksPlaylists {
                 try PlaylistLedger(context: context).relinkPlaylists()
             }

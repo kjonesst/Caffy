@@ -24,7 +24,8 @@ nonisolated final class Era {
 
     /// Frozen eras are never re-cut, renamed or recoloured again, except that
     /// the title gets its places once they're known (see `hasUnknownPlaces`),
-    /// and was written again once (see `EraStore.retitledFrozenErasKey`).
+    /// and was written again once (see `EraStore.retitledFrozenErasKey`
+    /// and `retitledFrozenDaysKey`).
     var isFrozen: Bool = false
 
     /// Whether the title was written before all the era's places had been
