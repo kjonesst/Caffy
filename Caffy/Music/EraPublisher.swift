@@ -372,6 +372,13 @@ final class EraPublisher {
                 recorded.trackKeys = keys
                 try? ledger.save(recorded, forEraID: eraID)
             }
+            // Apple Music gave no link when it was published, but has one now.
+            // Read again first: a tap may have saved a newer link meanwhile.
+            if let url = playlist.url, var current = try? ledger.link(forEraID: eraID),
+               current.playlistID == link.playlistID, current.url == nil {
+                current.url = url
+                try? ledger.save(current, forEraID: eraID)
+            }
             let addedTracks = PlaylistSync.addedByUser(playlist, since: link)
             let added = addedTracks.map {
                 Song(id: $0.id, title: $0.title, artist: $0.artist, artworkURL: $0.artworkURL)

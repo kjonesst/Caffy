@@ -462,6 +462,58 @@ struct EraPublisherTests {
         #expect(era.playlist?.isInAppleMusic == true)
     }
 
+    // MARK: - The profile's list
+
+    private func listed() throws -> [String] {
+        let newestFirst = FetchDescriptor<PublishedPlaylistRecord>(sortBy: [SortDescriptor(\.publishedAt, order: .reverse)])
+        return PublishedPlaylists.listed(try context.fetch(newestFirst)).map(\.playlistID)
+    }
+
+    @Test func aDeletedPlaylistLeavesTheProfileUntilRemade() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        #expect(try listed().isEmpty)
+        _ = await listen(publisher, to: era)
+        #expect(try listed() == ["p.1"])
+
+        await library.delete("p.1")
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(try listed().isEmpty)
+
+        _ = await listen(publisher, to: era)
+        #expect(try listed() == ["p.2"])
+    }
+
+    @Test func anUnreadablePlaylistStaysOnTheProfile() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.failFetches(true)
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(try listed() == ["p.1"])
+    }
+
+    /// A tap has nothing to open without a link, so the playlist is listed
+    /// once Apple Music gives one.
+    @Test func aPlaylistWithoutALinkIsListedOnceItHasOne() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let ledger = PlaylistLedger(context: context)
+        var link = try #require(try ledger.link(forEraID: "e1"))
+        let url = link.url
+        link.url = nil
+        try ledger.save(link, forEraID: "e1")
+        #expect(try listed().isEmpty)
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(try listed() == ["p.1"])
+        #expect(era.playlist?.appleMusicURL == url)
+    }
+
     @Test func anEraWithNoSongsAndADeletedPlaylistOffersNothing() async throws {
         let era = try insertEra()
         let (publisher, _) = publisher()

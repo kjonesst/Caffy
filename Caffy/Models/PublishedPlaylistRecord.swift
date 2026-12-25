@@ -32,6 +32,11 @@ final class PublishedPlaylistRecord {
     /// button has already announced, as `PublishedTrack.key`s. Optional, so
     /// existing records gain it on their own; `nil` means none yet.
     var announcedAdditionKeys: [String]?
+    /// Like `CaffyPlaylist.isMissingFromAppleMusic`: the playlist was gone
+    /// from the Apple Music library when Caffy last looked. Kept here too, so
+    /// the profile's list can leave out a playlist whose era is gone as well.
+    /// Optional, so existing records gain it on their own.
+    var isMissingFromAppleMusic: Bool?
 
     init(eraID: String, link: PlaylistLink) {
         self.eraID = eraID
@@ -49,7 +54,10 @@ final class PublishedPlaylistRecord {
         )
     }
 
+    /// Takes a link to a playlist that was just made or seen, so it's no
+    /// longer missing.
     func update(from link: PlaylistLink) {
+        assign(nil, to: \.isMissingFromAppleMusic)
         assign(link.playlistID, to: \.playlistID)
         assign(link.url, to: \.url)
         assign(link.name, to: \.name)

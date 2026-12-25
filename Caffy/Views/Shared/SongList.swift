@@ -193,7 +193,7 @@ struct SongRow: View {
                 row
                     .contentShape(.rect)
             }
-            .buttonStyle(SongRowButtonStyle())
+            .buttonStyle(DimmingRowButtonStyle())
             .accessibilityHint("Opens in Apple Music")
         } else {
             row
@@ -239,8 +239,8 @@ struct SongRow: View {
     }
 }
 
-/// A song row that dims while pressed, and otherwise looks like any other.
-private struct SongRowButtonStyle: ButtonStyle {
+/// A list row that dims while pressed, and otherwise looks like any other.
+struct DimmingRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.55 : 1)

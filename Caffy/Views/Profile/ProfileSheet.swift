@@ -2,7 +2,8 @@ import SwiftData
 import SwiftUI
 
 /// The profile: what Caffy has kept for the user, printed like a ticket
-/// stub, why it matters, and its iCloud Drive backup. Opened by the round
+/// stub, the playlists it has made, why it matters, and its iCloud Drive
+/// backup. Opened by the round
 /// button in the top corner.
 struct ProfileSheet: View {
     @Environment(\.modelContext) private var modelContext
@@ -24,6 +25,7 @@ struct ProfileSheet: View {
             VStack(alignment: .leading, spacing: 28) {
                 header
                 ProfileTicket(stats: stats ?? ProfileStats(), isLoading: stats == nil)
+                PublishedPlaylists()
                 why
                 backup
                 #if DEBUG
@@ -65,7 +67,7 @@ struct ProfileSheet: View {
 
     private var why: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Why this matters")
+            ProfileSectionTitle("Why this matters")
             Text("Apple Music only remembers the last time you played each song. Since you installed Caffy, it has kept every play, so your eras show what you were really listening to. That history isn't kept anywhere else.")
                 .font(Theme.text(16))
                 .fixedSize(horizontal: false, vertical: true)
@@ -77,13 +79,13 @@ struct ProfileSheet: View {
     @ViewBuilder
     private var backup: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Backup")
+            ProfileSectionTitle("Backup")
             Text(backupStatus)
                 .font(Theme.text(16))
                 .fixedSize(horizontal: false, vertical: true)
             if let backups {
                 HStack(spacing: 18) {
-                    textButton(backups.isWorking ? "Backing up…" : "Back up now") {
+                    ProfileTextButton(backups.isWorking ? "Backing up…" : "Back up now") {
                         await backups.backUpIfDue(force: true)
                     }
                     .disabled(backups.isWorking || backups.status == .iCloudOff)
@@ -93,7 +95,7 @@ struct ProfileSheet: View {
                         Text("Another install backed up \(offer.observedPlays) plays\(Self.span(offer.span)).")
                             .font(Theme.caption)
                             .foregroundStyle(Theme.inkSoft)
-                        textButton("Restore them") {
+                        ProfileTextButton("Restore them") {
                             if let added = await backups.restore() {
                                 restoredMessage = added == 1 ? "Restored 1 play." : "Restored \(added) plays."
                                 stats = await ProfileStats.load(container: modelContext.container)
@@ -138,7 +140,7 @@ struct ProfileSheet: View {
     #if DEBUG
     private var developer: some View {
         VStack(alignment: .leading, spacing: 4) {
-            sectionTitle("Developer")
+            ProfileSectionTitle("Developer")
             developerButton("Replay onboarding", systemImage: "arrow.counterclockwise") {
                 dismiss()
                 withAnimation(.easeInOut(duration: 0.4)) { hasOnboarded = false }
@@ -161,18 +163,36 @@ struct ProfileSheet: View {
         .buttonStyle(.plain)
     }
     #endif
+}
 
-    // MARK: - Pieces
+/// The small capitals over each of the profile's sections.
+struct ProfileSectionTitle: View {
+    private let title: String
 
-    private func sectionTitle(_ title: String) -> some View {
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
         Text(title.uppercased())
             .font(Theme.label)
             .tracking(Theme.labelTracking * 2)
             .foregroundStyle(Theme.inkSoft)
             .accessibilityAddTraits(.isHeader)
     }
+}
 
-    private func textButton(_ title: String, action: @escaping () async -> Void) -> some View {
+/// An underlined text button, for the profile's quieter actions.
+struct ProfileTextButton: View {
+    private let title: String
+    private let action: () async -> Void
+
+    init(_ title: String, action: @escaping () async -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
         Button {
             Task { await action() }
         } label: {

@@ -53,7 +53,8 @@ enum Theme {
         static let shadow = Color(hex: 0x000000)
     }
 
-    /// The song lists on era cards are drawn as a piece of Apple Music: its
+    /// The song lists on era cards, and the playlists on the profile, are
+    /// drawn as a piece of Apple Music: its
     /// font (SF Pro) and its colours, which follow the phone's light and dark
     /// mode. This is the one deliberate exception to Shantell Sans and to the
     /// paper palette, so the list reads as Apple Music placed in the app.

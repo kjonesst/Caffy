@@ -74,12 +74,17 @@ struct PlaylistLedger {
     }
 
     /// Records whether the era's playlist is gone from the Apple Music
-    /// library. A missing playlist has no songs added in Apple Music either.
+    /// library, on its record and on the era's playlist (if the era is in the
+    /// database). A missing playlist has no songs added in Apple Music either.
     /// The link itself is kept. Saves only when something changed.
     func setMissingFromAppleMusic(_ missing: Bool, forEraID eraID: String) throws {
         let eras = try context.fetch(FetchDescriptor<Era>(predicate: #Predicate { $0.eraID == eraID }))
         let flag: Bool? = missing ? true : nil
         var changed = false
+        if let record = try record(forEraID: eraID), record.isMissingFromAppleMusic != flag {
+            record.isMissingFromAppleMusic = flag
+            changed = true
+        }
         for playlist in eras.compactMap(\.playlist) {
             if playlist.isMissingFromAppleMusic != flag {
                 playlist.isMissingFromAppleMusic = flag
