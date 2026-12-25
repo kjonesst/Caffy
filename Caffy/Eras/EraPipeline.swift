@@ -197,6 +197,11 @@ nonisolated struct EraPipeline: Sendable {
         let credits = Set(library.map(\.artist))
         var unnamedDays: [String: UnnamedEra.Day] = [:]
         var withUnknownPlaces = Set<String>()
+        // Every day's photos together, so a few can be looked at at once.
+        let dayPhotos = classifier == nil ? [:] : Dictionary(uniqueKeysWithValues: daysToTitle.map { day in
+            (day.id, DayFacts.photosToClassify(of: day, byID: momentsByID, limit: config.dayPhotoSample))
+        })
+        let scenes = await classifier?.scenes(ofPhotos: daysToTitle.flatMap { dayPhotos[$0.id] ?? [] }) ?? [:]
         for draft in daysToTitle {
             let coordinate = DayFacts.coordinate(of: draft, byID: momentsByID)
             var day = DayFacts(date: draft.start, coordinate: coordinate, calendar: calendar, config: config)
@@ -222,13 +227,7 @@ nonisolated struct EraPipeline: Sendable {
                 unnamedDay.tripPlaces = stops
                 unnamedDay.tripHome = home
             }
-            if let classifier {
-                var scenes: [Set<PhotoScene>?] = []
-                for photo in DayFacts.photosToClassify(of: draft, byID: momentsByID, limit: config.dayPhotoSample) {
-                    scenes.append(await classifier.scenes(ofPhoto: photo))
-                }
-                day.scene = PhotoScene.scene(of: scenes, minShare: config.daySceneShare)
-            }
+            day.scene = PhotoScene.scene(of: (dayPhotos[draft.id] ?? []).map { scenes[$0] }, minShare: config.daySceneShare)
             let songs = playlist(of: draft)
             day.artist = DayFacts.artist(of: songs, credits: credits.union(songs.map(\.artist)), config: config)
             factsByID[draft.id]?.day = day

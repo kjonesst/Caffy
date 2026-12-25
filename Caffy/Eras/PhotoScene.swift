@@ -66,6 +66,7 @@ nonisolated enum PhotoScene: String, CaseIterable, Sendable {
 /// The app's version uses Apple's image recognition on the device; tests hand
 /// back fixed scenes.
 nonisolated protocol SceneClassifier: Sendable {
-    /// The scenes a photo shows, often none, or `nil` if it can't be read.
-    func scenes(ofPhoto id: String) async -> Set<PhotoScene>?
+    /// The scenes each photo shows, often none, by photo id. Photos that
+    /// can't be read are left out.
+    func scenes(ofPhotos ids: [String]) async -> [String: Set<PhotoScene>]
 }

@@ -259,7 +259,9 @@ struct EraNamingTests {
 
     private struct FixedClassifier: SceneClassifier {
         let scenes: Set<PhotoScene>?
-        func scenes(ofPhoto id: String) async -> Set<PhotoScene>? { scenes }
+        func scenes(ofPhotos ids: [String]) async -> [String: Set<PhotoScene>] {
+            scenes.map { scenes in Dictionary(ids.map { ($0, scenes) }, uniquingKeysWith: { first, _ in first }) } ?? [:]
+        }
     }
 
     private func oneDayEras() throws -> [Era] {
