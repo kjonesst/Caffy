@@ -54,6 +54,14 @@ struct LiveAdapterTests {
         }
     }
 
+    /// The one place found so far where Apple Maps gives an error rather than
+    /// an empty name. It mustn't be looked up again on every sync.
+    @Test func mapKitFindsNothingAtTheSouthPole() async {
+        let result = await MapKitPlaceLookup().lookUp(Coordinate(latitude: -90, longitude: 0))
+        Self.note("MapKit South Pole: \(result)")
+        #expect(result == .notFound)
+    }
+
     @Test func photoKitThumbnailsGiveReadablePalettes() async throws {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         Self.note("Photos access: \(status.rawValue)")

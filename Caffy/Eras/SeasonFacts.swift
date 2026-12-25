@@ -55,12 +55,13 @@ nonisolated struct SeasonFacts: Equatable, Sendable {
     ]
 
     /// The playlist's biggest genre, when it's big enough and much bigger than
-    /// in the `others`, the playlists of the user's other eras.
-    static func genre(of songs: [Song], others: [[Song]], config: EraBuildConfig = .standard) -> String? {
+    /// in the `others`, the playlists of the user's other eras. Those are only
+    /// worked out once the genre is big enough to compare.
+    static func genre(of songs: [Song], others: @autoclosure () -> [[Song]], config: EraBuildConfig = .standard) -> String? {
         guard let top = genres(of: songs).first, genrePhrases[top.name.lowercased()] != nil,
               top.count >= config.seasonMinSongs,
               Double(top.count) / Double(songs.count) >= config.seasonGenreShare,
-              let usual = usualShare(of: top.name, in: others, config: config),
+              let usual = usualShare(of: top.name, in: others(), config: config),
               Double(top.count) / Double(songs.count) >= usual * config.seasonGenreLead
         else { return nil }
         return top.name

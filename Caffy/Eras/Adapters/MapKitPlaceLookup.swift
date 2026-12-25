@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import MapKit
+import Network
 
 /// Names places with Apple's reverse geocoding (`MKReverseGeocodingRequest`).
 ///
@@ -11,7 +12,8 @@ import MapKit
 ///
 /// Apple limits how often an app may geocode, so lookups are spaced at least
 /// `minimumInterval` apart. A rate-limited or offline lookup reports
-/// `.failed`, so it isn't cached and the next sync tries again.
+/// `.failed`, so it isn't cached and the next sync tries again. A place Apple
+/// says it can't name reports `.notFound`, so it's asked about only once.
 nonisolated struct MapKitPlaceLookup: PlaceLookup {
     var minimumInterval: Duration = .seconds(1)
 
@@ -39,8 +41,9 @@ nonisolated struct MapKitPlaceLookup: PlaceLookup {
     /// comes back.
     @MainActor
     private static func lookUpOnMain(latitude: Double, longitude: Double) async -> PlaceLookupResult {
+        // No request can be made for a location that isn't on the map, now or later.
         guard let request = MKReverseGeocodingRequest(location: CLLocation(latitude: latitude, longitude: longitude)) else {
-            return .failed
+            return .notFound
         }
         // Titles are written in English for now, so names match them.
         request.preferredLocale = Locale(identifier: "en")
@@ -57,8 +60,28 @@ nonisolated struct MapKitPlaceLookup: PlaceLookup {
             else { return .notFound }
             return .found(PlaceName(locality: name, country: representations.regionName))
         } catch {
-            return .failed
+            guard isNowhere(error) else { return .failed }
+            return result(for: error, isOnline: await isOnline())
         }
+    }
+
+    /// What a failed lookup says about the place. "No such place" is only
+    /// believed online: it's remembered for good, so taking it from a phone
+    /// with no connection could cost a real town its name.
+    nonisolated static func result(for error: any Error, isOnline: Bool) -> PlaceLookupResult {
+        isNowhere(error) && isOnline ? .notFound : .failed
+    }
+
+    /// Apple has nothing at the location (seen at the South Pole). Being
+    /// rate-limited or unable to reach the server are other errors.
+    private nonisolated static func isNowhere(_ error: any Error) -> Bool {
+        (error as? MKError)?.code == .placemarkNotFound
+    }
+
+    private nonisolated static func isOnline() async -> Bool {
+        // The monitor's first answer is the connection as it is now.
+        for await path in NWPathMonitor() { return path.status == .satisfied }
+        return false
     }
 
     /// The cache-backed namer the app uses.

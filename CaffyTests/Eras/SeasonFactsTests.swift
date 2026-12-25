@@ -52,6 +52,15 @@ struct SeasonFactsTests {
         #expect(SeasonFacts.genre(of: mix("Folk", 5, of: 10), others: Array(others.prefix(2)) + [mix("Folk", 0, of: 4)]) == nil)
         // No good way to say it.
         #expect(SeasonFacts.genre(of: mix("Worldwide", 5, of: 10), others: others) == nil)
+
+        // The other eras' playlists take work to build, so they're only asked
+        // for once there's a genre big enough to compare.
+        var asked = 0
+        func counted() -> [[Song]] { asked += 1; return others }
+        _ = SeasonFacts.genre(of: mix("Folk", 7, of: 20), others: counted())
+        #expect(asked == 0)
+        #expect(SeasonFacts.genre(of: mix("Folk", 5, of: 10), others: counted()) == "Folk")
+        #expect(asked == 1)
     }
 
     @Test func genrePhrasesHaveTheRightArticle() {

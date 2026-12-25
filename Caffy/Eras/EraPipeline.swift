@@ -177,14 +177,22 @@ nonisolated struct EraPipeline: Sendable {
         )
         var factsByID = Dictionary(facts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
-        /// The songs an era's playlist will have once saved.
+        // Where each song is in the library, so a frozen era's additions are
+        // found without going through the whole library for every era.
+        let libraryIndex = Dictionary(grouping: library.indices, by: { library[$0].song.id })
+        var playlists: [String: [Song]] = [:]
+        /// The songs an era's playlist will have once saved. Built the first
+        /// time it's asked for, since several clues below use the same one.
         func playlist(of draft: EraDraft) -> [Song] {
-            EraPlaylist.build(
+            if let built = playlists[draft.id] { return built }
+            let songs = EraPlaylist.build(
                 momentSongs: draft.momentIDs.reversed().map { matches[$0] ?? [] },
-                added: Self.additions(to: draft.id, from: additions, frozen: saved[draft.id], library: library),
+                added: Self.additions(to: draft.id, from: additions, frozen: saved[draft.id], library: library, index: libraryIndex),
                 includeLoose: config.includeLoosePlaysInEraPlaylist,
                 returned: returned[draft.id] ?? []
             ).map(\.song)
+            playlists[draft.id] = songs
+            return songs
         }
         let credits = Set(library.map(\.artist))
         var unnamedDays: [String: UnnamedEra.Day] = [:]
@@ -237,13 +245,15 @@ nonisolated struct EraPipeline: Sendable {
 
         var unnamedSeasons: [String: UnnamedEra.Season] = [:]
         if !seasonsToTitle.isEmpty {
-            // Every era's, to tell what's usual.
-            let playlists = build.drafts.map { (id: $0.id, songs: playlist(of: $0)) }
             for draft in seasonsToTitle {
-                let songs = playlists.first { $0.id == draft.id }?.songs ?? []
+                let songs = playlist(of: draft)
                 var season = SeasonFacts()
                 season.artist = SeasonFacts.artist(of: songs, credits: credits.union(songs.map(\.artist)), config: config)
-                season.genre = SeasonFacts.genre(of: songs, others: playlists.filter { $0.id != draft.id }.map(\.songs), config: config)
+                // Every other era's, to tell what's usual. Only built when the
+                // era has a genre that could stand out.
+                season.genre = SeasonFacts.genre(
+                    of: songs, others: build.drafts.filter { $0.id != draft.id }.map { playlist(of: $0) }, config: config
+                )
                 season.song = SeasonFacts.song(of: songs, playCounts: playCounts, config: config)
                 func visitedPlace(minDays: Int) -> Coordinate? {
                     SeasonFacts.visitedPlace(
@@ -343,13 +353,14 @@ nonisolated struct EraPipeline: Sendable {
     }
 
     /// The library additions an era will have once saved: a frozen one keeps
-    /// those it has.
+    /// those it has. `index` says where each song id is in `library`.
     private static func additions(
-        to id: String, from additions: [String: [EraSong]], frozen: FrozenEra?, library: [LibrarySongSnapshot]
+        to id: String, from additions: [String: [EraSong]], frozen: FrozenEra?,
+        library: [LibrarySongSnapshot], index: [String: [Int]]
     ) -> [EraSong] {
         guard let frozen, !frozen.addedSongIDs.isEmpty else { return additions[id] ?? [] }
-        return library
-            .filter { frozen.addedSongIDs.contains($0.song.id) }
+        // In library order, so copies of a song always sort the same way.
+        return frozen.addedSongIDs.flatMap { index[$0] ?? [] }.sorted().map { library[$0] }
             .sorted { ($1.playCount, $0.song.id) < ($0.playCount, $1.song.id) }
             .map { EraSong(song: $0.song, evidence: .libraryAdded, score: Double($0.playCount)) }
     }
