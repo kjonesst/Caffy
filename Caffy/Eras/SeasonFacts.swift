@@ -79,11 +79,13 @@ nonisolated struct SeasonFacts: Equatable, Sendable {
 
     // MARK: - Song
 
-    /// The song played clearly more than any other. `playCounts` is by song id.
+    /// The song played clearly more than any other, if its name is short. A
+    /// long one isn't swapped for the next song, which stands out less.
+    /// `playCounts` is by song id.
     static func song(of songs: [Song], playCounts: [String: Int], config: EraBuildConfig = .standard) -> String? {
         guard songs.count >= config.seasonMinSongs else { return nil }
         let ranked = songsByPlays(songs, playCounts: playCounts)
-        guard let top = ranked.first, top.plays >= config.seasonSongMinPlays,
+        guard let top = ranked.first, top.plays >= config.seasonSongMinPlays, top.name.count <= config.seasonSongMaxLength,
               Double(top.plays) >= Double(ranked.dropFirst().first?.plays ?? 0) * config.seasonSongLead
         else { return nil }
         return top.name

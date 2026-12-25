@@ -77,6 +77,18 @@ struct SeasonFactsTests {
         #expect(song([3, 50, 40, 1]) == nil)
     }
 
+    @Test func aLongSongNameIsNeverUsed() {
+        func song(_ title: String) -> String? {
+            let songs = [Song(id: "top", title: title, artist: "A")] + (0..<4).map { Song(id: "\($0)", title: "B\($0)", artist: "A") }
+            return SeasonFacts.song(of: songs, playCounts: ["top": 50, "0": 20])
+        }
+        #expect(song("Flaming June") == "Flaming June")
+        // Not the next song instead, either.
+        #expect(song("Flaming Junes") == nil)
+        // Only what the title would show counts.
+        #expect(song("Loading (Extended Chill Mix)") == "Loading")
+    }
+
     @Test func versionsOfASongCountAsOne() {
         let songs = [
             Song(id: "1", title: "Teardrop (Live) [Mixed]", artist: "Massive Attack"), Song(id: "2", title: "Teardrop", artist: "Massive Attack"),

@@ -215,6 +215,9 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
     /// many times as many as the next song.
     var seasonSongMinPlays: Int = 10
     var seasonSongLead: Double = 1.25
+    /// A song with a longer name than this is never in a title: it would take
+    /// the title over.
+    var seasonSongMaxLength: Int = 12
 
     static let standard = EraBuildConfig()
 }
