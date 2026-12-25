@@ -314,6 +314,10 @@ extension ListeningCoverage {
             now: now
         )
 
+        let songsByEra = saved.map { (id: $0.eraID, songs: $0.songs(in: $0.momentsNewestFirst).map(\.song)) }
+        let credits = Set(songs.map(\.artist)).union(songsByEra.flatMap { $0.songs.map(\.artist) })
+        let playCounts = Dictionary(songs.map { ($0.song.id, $0.playCount) }, uniquingKeysWith: max)
+
         var eras: [LibraryAdditions.EraWindow] = []
         var playlists: [String: LibraryAdditionsReport.PlaylistSplit] = [:]
         for era in saved {
@@ -326,6 +330,11 @@ extension ListeningCoverage {
                 isTrip: era.kind == .trip
             ))
             playlists[id] = LibraryAdditionsReport.PlaylistSplit(era, fates: fates[id] ?? [:])
+            if era.kind == .home, let own = songsByEra.first(where: { $0.id == id })?.songs, !own.isEmpty {
+                playlists[id]?.titleClues = SeasonFacts.clueText(
+                    songs: own, others: songsByEra.filter { $0.id != id }.map(\.songs), credits: credits, playCounts: playCounts
+                )
+            }
         }
         return (eras, playlists)
     }

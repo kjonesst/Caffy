@@ -194,6 +194,27 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
     /// When photos were taken more than this many hours from the iPhone's time
     /// zone, their weekday may be wrong, so a title leaves it out.
     var dayTimeZoneSlack: Double = 3
+    /// An artist is in a season's title ("Spring with Bonobo") with at least
+    /// this many of its playlist's songs, this share of them, and this many
+    /// times as many as the next artist.
+    var seasonArtistMinSongs: Int = 5
+    var seasonArtistShare: Double = 1.0 / 3
+    var seasonArtistLead: Double = 2
+    /// A playlist needs this many songs to say anything about genres or songs.
+    var seasonMinSongs: Int = 5
+    /// A genre is in a season's title ("A folk winter") with at least this
+    /// share of its playlist, and this many times its usual share, given this
+    /// many other eras to tell what's usual.
+    var seasonGenreShare: Double = 0.4
+    var seasonGenreLead: Double = 1.75
+    var seasonGenreMinEras: Int = 3
+    /// A place is in a season's title ("Spring and Wollongong days") when it
+    /// has photos from at least this many days.
+    var seasonVisitMinDays: Int = 2
+    /// A song is in a season's title with at least this many plays, and this
+    /// many times as many as the next song.
+    var seasonSongMinPlays: Int = 10
+    var seasonSongLead: Double = 1.25
 
     static let standard = EraBuildConfig()
 }

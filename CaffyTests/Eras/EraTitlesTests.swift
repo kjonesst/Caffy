@@ -125,6 +125,19 @@ struct EraTitlesTests {
             == ["A Friday, 4 Jul 2025", "A Friday, 25 Jul 2025"])
     }
 
+    @Test func seasonsDropTheirClueToMakeRoomForTheDate() {
+        func dated(_ title: String, _ season: SeasonFacts) -> String {
+            var a = Self.facts("a", from: Self.date(2025, 9, 1))
+            var b = Self.facts("b", from: Self.date(2026, 9, 1))
+            a.season = season
+            b.season = season
+            return Self.unique([title, title], [a, b])[0]
+        }
+        #expect(dated("Spring with Bonobo", SeasonFacts(artist: "Bonobo")) == "Spring with Bonobo 2025")
+        #expect(dated("Spring with The Chemical Brothers", SeasonFacts(artist: "The Chemical Brothers")) == "Spring 2025")
+        #expect(dated("Spring of “Flaming June Again”", SeasonFacts(song: "Flaming June Again")) == "Spring 2025")
+    }
+
     // MARK: - Playlist names
 
     @Test(arguments: [
@@ -175,6 +188,7 @@ struct EraTitlesTests {
         let short = ["Hobart", "Sydney", "Perth", "Bruny Island"]
         let long = ["North Wollongong Bay Heights", "Saint Kilda upon the Yarra River", "Launceston and Surrounds", "Cradle Mountain Valley"]
         let artists = ["Air", "Earth, Wind & Fire", "Sunn O))): Live", "King Gizzard & The Lizard Wizard and Friends"]
+        let genres = SeasonFacts.genrePhrases.keys.sorted().filter { !["afrobeats", "latin", "k-pop"].contains($0) }
         var seen = Set<String>()
         var checked = Set<String>()
 
@@ -189,12 +203,19 @@ struct EraTitlesTests {
                                     var facts = Self.facts(
                                         "\(kind)\(days)\(month)\(variant)", kind, from: Self.date(2026, month, 1), days: days, moments: variant == 0 ? 3 : 10,
                                         places: places, homeChange: kind == .trip ? nil : variant == 1 ? .newHome : variant == 2 ? .backHome : nil,
-                                        artist: artist
+                                        // The playlist's artist then, not the recorded plays'.
+                                        artist: kind == .home && days > 0 && variant == 5 ? nil : artist
                                     )
                                     facts.listeningPace = variant == 3 ? 0.2 : variant == 4 ? 3 : nil
                                     facts.newMusicShare = variant == 3 ? 1 : nil
                                     facts.countryAbroad = variant == 4 ? "Japan" : variant == 5 ? "United States" : nil
                                     facts.longestLeg = variant == 2 ? 100_000 : 900_000
+                                    if kind == .home, days > 0 {
+                                        facts.season = SeasonFacts(
+                                            artist: variant == 5 ? artist : nil, genre: variant == 0 && month % 2 == 0 ? genres[month % genres.count] : nil,
+                                            visited: variant == 0 && month % 2 == 1 ? "Launceston" : nil, song: variant == 5 && artist == nil ? "Roygbiv" : nil
+                                        )
+                                    }
                                     if kind == .home, days == 0 {
                                         facts.day = DayFacts(
                                             weekday: variant == 5 ? nil : month % 7 + 1, occasion: variant == 1 ? DayFacts.allOccasions[month % 7] : nil,
@@ -209,10 +230,11 @@ struct EraTitlesTests {
                                         placeNames: places, latitude: facts.latitude, listening: facts.listening, previousListening: nil
                                     )
                                     later.day = facts.day
+                                    later.season = facts.season
                                     let title = Self.narrator.title(for: facts)
                                     let dated = Self.unique([title, title], [facts, later])[0]
                                     for text in [title, dated] where checked.insert("\(text)\(places)").inserted {
-                                        let problems = Self.problems(text, names: artists, places: places)
+                                        let problems = Self.problems(text, names: artists + ["Launceston", "Roygbiv"], places: places)
                                         #expect(problems.isEmpty, "“\(text)”: \(problems.joined(separator: ", "))")
                                     }
                                     seen.insert(title)
@@ -230,7 +252,8 @@ struct EraTitlesTests {
             "Halloween", "Christmas Day in Hobart", "A concert in March", "A beach day in Hobart",
             "A few days in March", "New in Hobart", "Back in Hobart", "A new home", "Back home", "Air on repeat",
             "A quiet winter", "A loud autumn in Hobart", "Winter into spring", "Spring into summer in Hobart",
-            "Spring at home", "Autumn 2026", "Winter in Hobart",
+            "Spring at home", "Winter in Hobart", "Spring with Air", "Winter of “Roygbiv”",
+            "Spring into summer with Air", "Autumn and Launceston days",
             "Two weeks away", "Five days in Hobart", "Hobart & Sydney", "Hobart, Sydney & Perth", "Hobart, Sydney and more",
             "Hobart to Perth", "Hobart to Bruny Island", "Five days in Japan", "A day in the United States", "A day in Hobart, all new music"
         ] {

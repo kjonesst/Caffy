@@ -1,0 +1,115 @@
+import Foundation
+import Testing
+@testable import Caffy
+
+/// Tests for `SeasonFacts`: what clearly stands out about a season, and what
+/// doesn't quite.
+struct SeasonFactsTests {
+    /// Songs by artist and how many, each with its own id.
+    private static func songs(_ counts: KeyValuePairs<String, Int>, genre: String? = nil) -> [Song] {
+        counts.flatMap { artist, count in
+            (0..<count).map { Song(id: "\(artist)-\(genre ?? "")-\($0)", title: "Track \($0)", artist: artist, genre: genre) }
+        }
+    }
+
+    // MARK: - Artist
+
+    @Test func anArtistNeedsAThirdOfThePlaylistAndAClearLead() {
+        func artist(_ counts: KeyValuePairs<String, Int>) -> String? { SeasonFacts.artist(of: Self.songs(counts), credits: []) }
+        #expect(artist(["Bonobo": 6, "Air": 3, "Moby": 3, "BT": 3, "Tycho": 3]) == "Bonobo")
+        // Just under a third.
+        #expect(artist(["Bonobo": 6, "Air": 3, "Moby": 3, "BT": 3, "Tycho": 3, "Rhye": 1]) == nil)
+        // Not twice as many as the next.
+        #expect(artist(["Bonobo": 7, "Air": 4]) == nil)
+        // Two of five, and all of four: too few songs to say.
+        #expect(artist(["Bonobo": 2, "Air": 1, "Moby": 1, "BT": 1]) == nil)
+        #expect(artist(["Bonobo": 4]) == nil)
+        #expect(artist([:]) == nil)
+    }
+
+    @Test func guestsCountForTheArtistButDuosStayWhole() {
+        let songs = Self.songs(["Bonobo": 3, "Bonobo & Rhye": 2, "Above & Beyond": 2])
+        #expect(SeasonFacts.artist(of: songs, credits: ["Bonobo", "Above & Beyond"]) == "Bonobo")
+        #expect(SeasonFacts.artist(of: Self.songs(["Above & Beyond": 5]), credits: ["Above & Beyond"]) == "Above & Beyond")
+    }
+
+    // MARK: - Genre
+
+    @Test func aGenreHasToBeMuchBiggerThanUsual() {
+        func mix(_ genre: String, _ count: Int, of total: Int) -> [Song] {
+            Self.songs(["A": count], genre: genre) + Self.songs(["B": total - count], genre: nil)
+        }
+        let electronic = mix("Electronic", 10, of: 10)
+        // Folk is a tenth of the others on average.
+        let others = [mix("Folk", 3, of: 10), electronic, electronic]
+        #expect(SeasonFacts.genre(of: mix("Folk", 5, of: 10), others: others) == "Folk")
+        // Under two fifths of the playlist, or too few songs.
+        #expect(SeasonFacts.genre(of: mix("Folk", 7, of: 20), others: others) == nil)
+        #expect(SeasonFacts.genre(of: mix("Folk", 4, of: 5), others: others) == nil)
+        // The usual, however much of it there is.
+        #expect(SeasonFacts.genre(of: electronic, others: others) == nil)
+        // Too few other eras to say, small ones not counted.
+        #expect(SeasonFacts.genre(of: mix("Folk", 5, of: 10), others: Array(others.prefix(2)) + [mix("Folk", 0, of: 4)]) == nil)
+        // No good way to say it.
+        #expect(SeasonFacts.genre(of: mix("Worldwide", 5, of: 10), others: others) == nil)
+    }
+
+    @Test func genrePhrasesHaveTheRightArticle() {
+        for (genre, phrase) in SeasonFacts.genrePhrases {
+            #expect(genre == genre.lowercased())
+            let words = phrase.split(separator: " ", maxSplits: 1)
+            let startsWithVowel = "aeiou".contains(words[1].lowercased().prefix(1))
+            #expect(words[0] == (startsWithVowel ? "An" : "A"), "\(phrase)")
+        }
+        #expect(SeasonFacts(genre: "Hip-Hop/Rap").genrePhrase == "A hip-hop")
+    }
+
+    // MARK: - Song
+
+    @Test func aSongNeedsClearlyTheMostPlays() {
+        func song(_ plays: [Int]) -> String? {
+            let songs = plays.indices.map { Song(id: "\($0)", title: "Song \($0)", artist: "A") }
+            return SeasonFacts.song(of: songs, playCounts: Dictionary(uniqueKeysWithValues: plays.enumerated().map { ("\($0)", $1) }))
+        }
+        #expect(song([3, 50, 40, 1, 1]) == "Song 1")
+        #expect(song([3, 49, 40, 1, 1]) == nil)
+        #expect(song([1, 9, 1, 1, 1]) == nil)
+        #expect(song([3, 50, 40, 1]) == nil)
+    }
+
+    @Test func versionsOfASongCountAsOne() {
+        let songs = [
+            Song(id: "1", title: "Teardrop (Live) [Mixed]", artist: "Massive Attack"), Song(id: "2", title: "Teardrop", artist: "Massive Attack"),
+            Song(id: "3", title: "(Untitled)", artist: "Air"), Song(id: "4", title: "B", artist: "Air"), Song(id: "5", title: "C", artist: "Air")
+        ]
+        #expect(SeasonFacts.song(of: songs, playCounts: ["1": 30, "2": 28, "3": 90, "4": 5, "5": 5]) == "Teardrop")
+        #expect(SeasonFacts.plainName(of: "Roygbiv") == "Roygbiv")
+    }
+
+    // MARK: - Place
+
+    private static func visited(_ scenario: Scenario) throws -> Coordinate? {
+        let moments = scenario.moments
+        let home = HomeInference.infer(moments, calendar: scenario.calendar)
+        let draft = try #require(EraSegmenter.segment(moments, home: home, now: scenario.now, calendar: scenario.calendar).first { $0.kind == .home })
+        return SeasonFacts.visitedPlace(
+            of: draft, byID: Dictionary(uniqueKeysWithValues: moments.map { ($0.id, $0) }), home: home, calendar: scenario.calendar
+        )
+    }
+
+    @Test func aPlaceNeedsTwoDays() throws {
+        let once = Scenario().live(at: .sydney, days: 20).dayTrip(to: .wollongong).live(at: .sydney, days: 20)
+        let twice = once.dayTrip(to: .wollongong).live(at: .sydney, days: 10)
+        #expect(try Self.visited(once) == nil)
+        let place = try #require(try Self.visited(twice))
+        #expect(place.distance(to: SamplePlace.wollongong.coordinate) < 25_000)
+    }
+
+    // MARK: - Report
+
+    @Test func theReportShowsTheNumbersBehindTheClues() {
+        let songs = Self.songs(["Bonobo": 3], genre: "Folk")
+        let text = SeasonFacts.clueText(songs: songs, others: [], credits: [], playCounts: ["Bonobo-Folk-0": 7])
+        #expect(text == "title clues: artists Bonobo 100% · genre Folk 100% (usually unknown) · plays Track 0 7, Track 1 0")
+    }
+}

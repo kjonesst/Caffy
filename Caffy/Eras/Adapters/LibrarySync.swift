@@ -252,14 +252,14 @@ final class LibrarySync {
                 results[place] = result
             }
             // Looked up apart from the rest, so it's remembered apart too.
-            var dayPlace: PlaceLookupResult?
-            if let place = era.day?.place {
-                dayPlace = await pipeline.placeNamerForDays.lookUp(place)
+            var ownPlace: PlaceLookupResult?
+            if let place = era.ownPlace {
+                ownPlace = await pipeline.placeNamerForDays.lookUp(place)
                 guard !Task.isCancelled else { return }
             }
-            let hasUnknownPlaces = era.hasUnknownPlaces(in: results, dayPlace: dayPlace)
+            let hasUnknownPlaces = era.hasUnknownPlaces(in: results, ownPlace: ownPlace)
             var titles = eraTitles
-            era.name(in: &titles, from: results, dayPlace: dayPlace, narrator: narrator)
+            era.name(in: &titles, from: results, ownPlace: ownPlace, narrator: narrator)
             let before = eraTitles.unique(narrator: narrator)
             let changed = titles.unique(narrator: narrator).filter { before[$0.key] != $0.value }
             do {
@@ -378,9 +378,11 @@ final class LibrarySync {
             let frozen = try await Self.frozenEras(in: container)
             let retitlesFrozen = !defaults.bool(forKey: EraStore.retitledFrozenErasKey)
             let retitlesFrozenDays = !defaults.bool(forKey: EraStore.retitledFrozenDaysKey)
+            let retitlesFrozenSeasons = !defaults.bool(forKey: EraStore.retitledFrozenSeasonsKey)
             var result = await pipeline.run(
                 moments: moments, plays: plays, library: library, frozen: frozen,
                 retitlesFrozen: retitlesFrozen, retitlesFrozenDays: retitlesFrozenDays,
+                retitlesFrozenSeasons: retitlesFrozenSeasons,
                 now: now, calendar: calendar
             )
             if artworkLookup != nil {
@@ -393,6 +395,7 @@ final class LibrarySync {
             eraTitles = result.titles
             if retitlesFrozen { defaults.set(true, forKey: EraStore.retitledFrozenErasKey) }
             if retitlesFrozenDays { defaults.set(true, forKey: EraStore.retitledFrozenDaysKey) }
+            if retitlesFrozenSeasons { defaults.set(true, forKey: EraStore.retitledFrozenSeasonsKey) }
             if relinksPlaylists {
                 try PlaylistLedger(context: context).relinkPlaylists()
             }

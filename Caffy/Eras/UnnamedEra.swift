@@ -15,6 +15,16 @@ nonisolated struct UnnamedEra: Equatable, Sendable {
     var home: Coordinate? = nil
     /// What else a one-day era's title can mention.
     var day: Day? = nil
+    /// What else a season's title can mention.
+    var season: Season? = nil
+
+    struct Season: Equatable, Sendable {
+        /// Where the user kept going from home (see `SeasonFacts.visitedPlace`).
+        var visited: Coordinate?
+    }
+
+    /// The place to look up with the pipeline's `dayNamer`, apart from the others.
+    var ownPlace: Coordinate? { day?.place ?? season?.visited }
 
     struct Day: Equatable, Sendable {
         /// Where its photos were taken. Looked up with the pipeline's
@@ -25,29 +35,33 @@ nonisolated struct UnnamedEra: Equatable, Sendable {
         var tripHome: Coordinate?
     }
 
-    /// Everywhere to look up, in order, except the day's own place.
+    /// Everywhere to look up, in order, except `ownPlace`.
     var lookups: [Coordinate] { places + [home].compactMap { $0 } + (day?.tripPlaces ?? []) + [day?.tripHome].compactMap { $0 } }
 
     /// Writes the era's title again in `titles`, given what the lookups found.
-    /// `dayPlace` is what the one for the day's own place did.
+    /// `ownPlace` is what the one for `ownPlace` did.
     func name(
         in titles: inout EraTitles, from results: [Coordinate: PlaceLookupResult],
-        dayPlace: PlaceLookupResult? = nil, narrator: TemplateNarrator
+        ownPlace: PlaceLookupResult? = nil, narrator: TemplateNarrator
     ) {
         func name(_ place: Coordinate) -> PlaceName? { results[place]?.name }
+        let isComplete = !hasUnknownPlaces(in: results, ownPlace: ownPlace)
         let dayNames = day.map { day in
             EraTitles.DayNames(
-                place: dayPlace?.name?.locality,
+                place: ownPlace?.name?.locality,
                 tripName: EraFacts.tripName(places: day.tripPlaces.compactMap(name), home: day.tripHome.flatMap(name)),
-                isComplete: !hasUnknownPlaces(in: results, dayPlace: dayPlace)
+                isComplete: isComplete
             )
         }
-        titles.setPlaces(of: id, to: places.compactMap(name), home: home.flatMap(name), day: dayNames, narrator: narrator)
+        let seasonNames = season.map { _ in EraTitles.SeasonNames(visited: ownPlace?.name?.locality, isComplete: isComplete) }
+        titles.setPlaces(
+            of: id, to: places.compactMap(name), home: home.flatMap(name), day: dayNames, season: seasonNames, narrator: narrator
+        )
     }
 
     /// Whether some places still have to be looked up (again).
-    func hasUnknownPlaces(in results: [Coordinate: PlaceLookupResult], dayPlace: PlaceLookupResult? = nil) -> Bool {
-        if day?.place != nil, dayPlace == nil || dayPlace == .failed { return true }
+    func hasUnknownPlaces(in results: [Coordinate: PlaceLookupResult], ownPlace: PlaceLookupResult? = nil) -> Bool {
+        if self.ownPlace != nil, ownPlace == nil || ownPlace == .failed { return true }
         return lookups.contains { results[$0] == nil || results[$0] == .failed }
     }
 }

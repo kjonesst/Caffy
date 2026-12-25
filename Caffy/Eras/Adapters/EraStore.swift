@@ -219,6 +219,10 @@ nonisolated struct EraStore {
     /// A new key writes them once more, for when the wording rules change.
     static let retitledFrozenDaysKey = "didRetitleFrozenDays2"
 
+    /// The same, for the other home eras, when their titles began to use their
+    /// playlists (see `SeasonFacts`).
+    static let retitledFrozenSeasonsKey = "didRetitleFrozenSeasons"
+
     /// The `UserDefaults` key (shared with `@AppStorage`) recording that
     /// `resetEmptyFrozenMomentSongs()` has run.
     static let resetEmptyFrozenMomentSongsKey = "didResetEmptyFrozenMomentSongs"

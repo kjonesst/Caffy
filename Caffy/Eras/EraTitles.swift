@@ -40,8 +40,11 @@ nonisolated struct EraTitles: Equatable, Sendable {
     ///
     /// `day` is what was found for a one-day era. Its title doesn't depend on
     /// a place, so once everything has been looked up it's written either way.
+    /// `season` is the same for a season. One that froze keeps its title until
+    /// then, so it isn't renamed twice.
     mutating func setPlaces(
-        of eraID: String, to places: [PlaceName], home: PlaceName?, day: DayNames? = nil, narrator: TemplateNarrator
+        of eraID: String, to places: [PlaceName], home: PlaceName?, day: DayNames? = nil, season: SeasonNames? = nil,
+        narrator: TemplateNarrator
     ) {
         guard let index = entries.firstIndex(where: { $0.facts.id == eraID }) else { return }
         if !places.isEmpty { entries[index].facts.setPlaces(places, home: home) }
@@ -49,6 +52,9 @@ nonisolated struct EraTitles: Equatable, Sendable {
             if let place = day.place { entries[index].facts.day?.place = place }
             if let trip = day.tripName { entries[index].facts.day?.tripName = trip }
             guard day.isComplete || entries[index].facts.day?.hasPlaceOrTrip == true else { return }
+        } else if let season {
+            if let visited = season.visited { entries[index].facts.season?.visited = visited }
+            guard season.isComplete || (!entries[index].isSettled && !places.isEmpty) else { return }
         } else if places.isEmpty {
             return
         }
@@ -60,6 +66,13 @@ nonisolated struct EraTitles: Equatable, Sendable {
     struct DayNames: Equatable, Sendable {
         var place: String?
         var tripName: String?
+        /// Whether there's nothing left to look up.
+        var isComplete: Bool
+    }
+
+    /// The name found for a season's visited place.
+    struct SeasonNames: Equatable, Sendable {
+        var visited: String?
         /// Whether there's nothing left to look up.
         var isComplete: Bool
     }
@@ -155,6 +168,15 @@ nonisolated struct EraTitles: Equatable, Sendable {
         }
         for ending in [TemplateNarrator.allNewMusic, TemplateNarrator.onRepeat] where title.hasSuffix(ending) {
             titles.append(String(title.dropLast(ending.count)))
+        }
+        if let season = facts.season {
+            let endings = [
+                season.artist.map { TemplateNarrator.with + $0 }, season.visited.map(TemplateNarrator.days(in:)),
+                season.song.map(TemplateNarrator.of(song:))
+            ]
+            for ending in endings.compactMap({ $0 }) where title.hasSuffix(ending) {
+                titles.append(String(title.dropLast(ending.count)))
+            }
         }
         if let place = facts.placeNames.first {
             let ending = " in \(place)"

@@ -266,16 +266,43 @@ struct TemplateNarratorTests {
         #expect(Self.narrator.title(for: unknown).contains("Winter"))
     }
 
-    @Test func seasonWordingIsChosenByEraIDAndNeverChanges() {
-        let titles = (1...40).map { number in
-            Self.narrator.title(for: Self.facts(
-                id: "m\(number)", from: Self.date(2026, 4, 1), to: Self.date(2026, 5, 20), places: ["Sydney"]
-            ))
-        }
-        #expect(Set(titles) == ["Autumn at home", "Autumn 2026", "Autumn in Sydney"])
+    /// An autumn in Sydney, or spring into summer when `isLong`.
+    private static func seasonTitle(_ season: SeasonFacts?, isLong: Bool = false, places: [String] = ["Sydney"], pace: Double? = nil) -> String {
+        var facts = isLong
+            ? facts(from: date(2025, 9, 20), to: date(2026, 1, 10), places: places)
+            : facts(from: date(2026, 4, 1), to: date(2026, 5, 20), places: places)
+        facts.season = season
+        facts.listeningPace = pace
+        return narrator.title(for: facts)
+    }
 
-        let again = Self.narrator.title(for: Self.facts(id: "m7", from: Self.date(2026, 4, 1), to: Self.date(2026, 5, 20), places: ["Sydney"]))
-        #expect(again == titles[6])
+    @Test func aSeasonIsNamedAfterWhatStandsOutMost() {
+        var season = SeasonFacts(artist: "Bonobo", genre: "Folk", visited: "Wollongong", song: "Roygbiv")
+        #expect(Self.seasonTitle(season) == "Autumn with Bonobo")
+        season.artist = nil
+        #expect(Self.seasonTitle(season, pace: 0.2) == "A quiet autumn in Sydney")
+        #expect(Self.seasonTitle(season) == "A folk autumn")
+        season.genre = nil
+        #expect(Self.seasonTitle(season) == "Autumn and Wollongong days")
+        season.visited = nil
+        #expect(Self.seasonTitle(season) == "Autumn of “Roygbiv”")
+        season.song = nil
+        #expect(Self.seasonTitle(season) == "Autumn in Sydney")
+        #expect(Self.seasonTitle(season, places: []) == "Autumn at home")
+        #expect(Self.seasonTitle(nil) == "Autumn in Sydney")
+    }
+
+    @Test func aLongSeasonKeepsBothSeasonsWhenTheyFit() {
+        #expect(Self.seasonTitle(SeasonFacts(artist: "Bonobo", genre: "Folk"), isLong: true) == "Spring into summer with Bonobo")
+        // The season its middle is in, when only one fits.
+        #expect(Self.seasonTitle(SeasonFacts(artist: "Massive Attack"), isLong: true) == "Spring with Massive Attack")
+        // Two seasons don't take a genre.
+        #expect(Self.seasonTitle(SeasonFacts(genre: "Folk"), isLong: true) == "Spring into summer in Sydney")
+    }
+
+    @Test func aSeasonsLongNamesGiveWayToTheNextClue() {
+        let season = SeasonFacts(artist: "King Gizzard & The Lizard Wizard", song: "Roygbiv")
+        #expect(Self.seasonTitle(season) == "Autumn of “Roygbiv”")
     }
 
     // MARK: - Summaries

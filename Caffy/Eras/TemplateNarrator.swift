@@ -126,30 +126,35 @@ nonisolated struct TemplateNarrator: EraNarrator {
             }
         }
 
+        let season = season(of: Self.middle(of: facts), latitude: facts.latitude)
+        let across = seasonsAcross(facts).map { "\($0.first) into \($0.last.lowercased())" }
+        /// How to say when it was, best first.
+        let seasons = [across, season].compactMap { $0 }
+        let clues = facts.season ?? SeasonFacts()
+
         var titles: [String] = []
-        /// Adds `title`, after the same with the place if it's known.
-        func add(_ title: String) {
-            if let place { titles.append("\(title) in \(place)") }
-            titles.append(title)
-        }
         if let artist = dominantArtist(in: facts.listening) {
             titles.append(artist + Self.onRepeat)
         }
-        let middle = Self.middle(of: facts)
-        let season = season(of: middle, latitude: facts.latitude)
-        if let pace = facts.listeningPace {
-            if pace <= config.quietPace { add("A quiet \(season.lowercased())") }
-            if pace >= config.loudPace { add("A loud \(season.lowercased())") }
+        if let artist = clues.artist {
+            titles += seasons.map { $0 + Self.with + artist }
         }
-        if let (first, last) = seasonsAcross(facts) {
-            add("\(first) into \(last.lowercased())")
+        if let pace = facts.listeningPace, pace <= config.quietPace || pace >= config.loudPace {
+            let title = "A \(pace <= config.quietPace ? "quiet" : "loud") \(season.lowercased())"
+            if let place { titles.append("\(title) in \(place)") }
+            titles.append(title)
         }
-        var choices = ["\(season) at home", "\(season) \(calendar.component(.year, from: middle))"]
-        if let place {
-            choices.append("\(season) in \(place)")
+        if let genre = clues.genrePhrase, across == nil {
+            titles.append("\(genre) \(season.lowercased())")
         }
-        titles.append(choices[StableHash.index(for: facts.id, count: choices.count)])
-        titles.append(choices[0])
+        if let visited = clues.visited, visited != place {
+            titles += seasons.map { $0 + Self.days(in: visited) }
+        }
+        if let song = clues.song {
+            titles += seasons.map { $0 + Self.of(song: song) }
+        }
+        if let place { titles += seasons.map { "\($0) in \(place)" } }
+        titles.append(across ?? "\(season) at home")
         return titles
     }
 
@@ -195,6 +200,8 @@ nonisolated struct TemplateNarrator: EraNarrator {
 
     static let onRepeat = " on repeat"
     static let with = " with "
+    static func days(in place: String) -> String { " and \(place) days" }
+    static func of(song: String) -> String { " of “\(song)”" }
     static let allNewMusic = ", all new music"
 
     /// Countries that take "the" in a sentence, as in "Ten days in the Maldives".

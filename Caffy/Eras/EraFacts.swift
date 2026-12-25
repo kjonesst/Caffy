@@ -51,6 +51,8 @@ nonisolated struct EraFacts: Equatable, Sendable {
     var newMusicShare: Double? = nil
     /// Set for a finished home era whose photos are all from one day.
     var day: DayFacts? = nil
+    /// Set for other home eras whose title is being written.
+    var season: SeasonFacts? = nil
 
     var isCurrent: Bool { end == nil }
 }
