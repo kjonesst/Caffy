@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftData
 import Testing
 @testable import Caffy
@@ -330,6 +331,22 @@ struct EraPublisherTests {
         #expect(!EraPublisher.canListen(to: try insertEra(eraID: nil)))
     }
 
+    /// Every listen button asks on each redraw, so it goes by the saved count
+    /// rather than building the playlist.
+    @Test func theSavedSongCountDecidesWhetherToOfferListening() throws {
+        let counted = try insertEra([], eraID: "e1")
+        counted.songCount = 3
+        #expect(EraPublisher.canListen(to: counted))
+
+        let empty = try insertEra(eraID: "e2")
+        empty.songCount = 0
+        #expect(!EraPublisher.canListen(to: empty))
+
+        // A playlist still in Apple Music can be opened, songs or not.
+        empty.playlist?.appleMusicID = "p.1"
+        #expect(EraPublisher.canListen(to: empty))
+    }
+
     /// Sample eras are built by the real pipeline, so they have an id and
     /// songs, but the songs are made up.
     @Test func sampleErasNeverOfferListeningOrPublish() async throws {
@@ -645,10 +662,46 @@ struct EraPublisherTests {
         #expect(publisher.newAdditions(for: era) == 1)
     }
 
+    /// A refresh goes through every published playlist, and any write to the
+    /// counts redraws every listen button.
+    @Test func aRefreshThatFindsNothingNewRedrawsNoButtons() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let playlistID = try #require(era.playlist?.appleMusicID)
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9"])
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        let redraws = Redraws()
+        redraws.watch { _ = publisher.newAdditions(for: era) }
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(redraws.count == 0)
+
+        // A song that is new still gets through.
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9", "8"])
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(redraws.count == 1)
+        #expect(publisher.newAdditions(for: era) == 2)
+    }
+
     @Test func unannouncedCountsRepeats() {
         #expect(EraPublisher.unannounced(["a", "b", "a"], announced: ["a"]) == 2)
         #expect(EraPublisher.unannounced(["a"], announced: ["a", "b"]) == 0)
         #expect(EraPublisher.unannounced([], announced: []) == 0)
+    }
+}
+
+/// Notices when something a view read has been written, as SwiftUI does.
+@MainActor
+private final class Redraws {
+    private(set) var count = 0
+
+    /// Counts the first change to anything `read` reads.
+    func watch(_ read: () -> Void) {
+        withObservationTracking(read) {
+            // Called on the main actor, where the publisher writes.
+            MainActor.assumeIsolated { self.count += 1 }
+        }
     }
 }
 

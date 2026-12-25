@@ -157,7 +157,8 @@ struct EraSheet: View {
                 listenButton: hasPublisher && EraPublisher.canListen(to: era, songs: songs)
                     ? AnyView(listenBar)
                     : nil,
-                opensSongs: true
+                opensSongs: true,
+                loadsCoversOnScroll: true
             )
         }
         .padding(.horizontal, 16)

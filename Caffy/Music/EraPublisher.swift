@@ -136,18 +136,32 @@ final class EraPublisher {
         guard let eraID = era.eraID, newAdditions(for: era) > 0 else { return }
         let keys = (era.playlist?.addedInAppleMusic ?? []).map(\.publishedTrackKey)
         try? PlaylistLedger(context: context).setAnnouncedAdditionKeys(keys, forEraID: eraID)
-        newAdditionCounts[eraID] = 0
+        setNewAdditions(0, forEraID: eraID)
+    }
+
+    /// Changes an era's count only when it's different. Any write to the
+    /// dictionary, even of the same value, redraws every era's listen
+    /// button, and a refresh goes through every published playlist.
+    private func setNewAdditions(_ count: Int, forEraID eraID: String) {
+        guard newAdditionCounts[eraID] ?? 0 != count else { return }
+        newAdditionCounts[eraID] = count
     }
 
     /// Whether an era's card offers "Listen in Apple Music": it has songs (or
     /// a playlist still in Apple Music), and it's a real era rather than
     /// sample data.
+    ///
+    /// Every listen button asks this each time it redraws, so it goes by the
+    /// saved song count. Building the playlist (which sorts every moment) is
+    /// only for an era that hasn't been counted yet.
     static func canListen(to era: Era) -> Bool {
-        canListen(to: era, songs: era.songs)
+        guard !era.isSample else { return false }
+        if era.playlist?.isInAppleMusic == true { return true }
+        if let count = era.songCount { return count > 0 }
+        return !era.songs.isEmpty
     }
 
-    /// The same, for a caller that already has `era.songs`, which is costly
-    /// to work out (it sorts every moment).
+    /// The same, for a caller that already has `era.songs`.
     static func canListen(to era: Era, songs: [EraSong]) -> Bool {
         !era.isSample && (era.playlist?.isInAppleMusic == true || !songs.isEmpty)
     }
@@ -249,7 +263,7 @@ final class EraPublisher {
             if case .created = outcome {
                 try ledger.setAppleMusicAdditions([], forEraID: eraID)
                 try ledger.setAnnouncedAdditionKeys([], forEraID: eraID)
-                newAdditionCounts[eraID] = 0
+                setNewAdditions(0, forEraID: eraID)
             }
             guard let url = published.url else {
                 #if DEBUG
@@ -349,7 +363,7 @@ final class EraPublisher {
                 guard !(states[eraID]?.isBusy ?? false),
                       (try? ledger.link(forEraID: eraID))?.playlistID == link.playlistID else { continue }
                 try? ledger.setMissingFromAppleMusic(true, forEraID: eraID)
-                newAdditionCounts[eraID] = 0
+                setNewAdditions(0, forEraID: eraID)
                 continue
             }
             try? ledger.setMissingFromAppleMusic(false, forEraID: eraID)
@@ -364,7 +378,7 @@ final class EraPublisher {
             }
             try? ledger.setAppleMusicAdditions(added, forEraID: eraID)
             let announced = (try? ledger.announcedAdditionKeys(forEraID: eraID)) ?? []
-            newAdditionCounts[eraID] = Self.unannounced(addedTracks.map(\.key), announced: announced)
+            setNewAdditions(Self.unannounced(addedTracks.map(\.key), announced: announced), forEraID: eraID)
         }
     }
 
