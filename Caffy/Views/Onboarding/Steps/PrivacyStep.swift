@@ -8,11 +8,9 @@ struct PrivacyStep: View {
         OnboardingLayout(
             title: OnboardingCopy.Privacy.title,
             message: OnboardingCopy.Privacy.message,
-            visualMinHeight: 130,
+            sceneMinHeight: 130,
             primary: OnboardingAction(title: OnboardingCopy.Common.next, systemImage: "arrow.right", action: model.next)
         ) {
-            OnboardingSymbolVisual(symbol: "hand.raised.fill")
-        } content: {
             OnboardingPointList(points: OnboardingCopy.Privacy.points)
         }
     }

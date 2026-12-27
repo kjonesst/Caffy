@@ -13,11 +13,10 @@ struct PhotosStep: View {
         OnboardingLayout(
             title: Copy.title,
             message: Copy.message,
+            sceneMinHeight: OnboardingStyle.visualMinHeight,
             primary: OnboardingAction(title: Copy.button, systemImage: "arrow.right", action: continueTapped),
             secondary: secondary
         ) {
-            OnboardingSymbolVisual(symbol: "photo.on.rectangle.angled", badge: status?.tone)
-        } content: {
             if let status {
                 OnboardingStatusCard(status: status)
                     .transition(.opacity)

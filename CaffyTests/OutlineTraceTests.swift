@@ -46,26 +46,45 @@ struct OutlineTraceTests {
         try await body(window)
     }
 
+    private func picture(of window: UIWindow) -> Data? {
+        UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+        }.pngData()
+    }
+
     /// Whether what's drawn changes over a third of a second.
     private func isMoving(_ window: UIWindow) async throws -> Bool {
-        func picture() -> Data? {
-            UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-                window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
-            }.pngData()
-        }
-        let before = picture()
+        let before = picture(of: window)
         try await Task.sleep(for: .milliseconds(350))
-        return picture() != before
+        return picture(of: window) != before
+    }
+
+    /// Waits for what's drawn to keep changing, and returns as soon as it has.
+    ///
+    /// With other suites running, the simulator can go a while without drawing
+    /// a frame, so one still moment doesn't mean the outline has stopped. One
+    /// change doesn't mean it's going either: that could be the page settling.
+    private func keepsMoving(_ window: UIWindow, within limit: Duration = .seconds(10)) async throws -> Bool {
+        let deadline = ContinuousClock.now + limit
+        var last = picture(of: window)
+        var changes = 0
+        while changes < 5, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(150))
+            let next = picture(of: window)
+            if next != last { changes += 1 }
+            last = next
+        }
+        return changes >= 5
     }
 
     @Test func itMovesOnScreen() async throws {
         try await show(Page(stage: Stage(), above: 100)) { window in
-            let moves = try await isMoving(window)
+            let moves = try await keepsMoving(window)
             #expect(moves)
         }
         // Pinned over an era's card, it isn't in a scroll view at all.
         try await show(Self.outline) { window in
-            let moves = try await isMoving(window)
+            let moves = try await keepsMoving(window)
             #expect(moves)
         }
     }
@@ -77,7 +96,7 @@ struct OutlineTraceTests {
             #expect(!movedBefore)
             stage.scrolledTo = 1
             try await Task.sleep(for: .milliseconds(500))
-            let moves = try await isMoving(window)
+            let moves = try await keepsMoving(window)
             #expect(moves)
         }
     }
@@ -96,13 +115,13 @@ struct OutlineTraceTests {
     @Test func itMovesAgainWhenItsTabComesBack() async throws {
         let stage = Stage()
         try await show(Tabs(stage: stage)) { window in
-            let movedBefore = try await isMoving(window)
+            let movedBefore = try await keepsMoving(window)
             #expect(movedBefore)
             stage.tab = 1
             try await Task.sleep(for: .milliseconds(700))
             stage.tab = 0
             try await Task.sleep(for: .milliseconds(700))
-            let moves = try await isMoving(window)
+            let moves = try await keepsMoving(window)
             #expect(moves)
         }
     }

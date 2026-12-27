@@ -1,15 +1,10 @@
 import SwiftUI
 
-/// A button on an onboarding step.
-struct OnboardingAction {
-    let title: LocalizedStringResource
-    var systemImage: String? = nil
-    var hint: LocalizedStringResource? = nil
-    let action: () -> Void
-}
-
 /// The shape every onboarding step shares: a visual on top, then the title,
-/// message and any extra content, with the buttons pinned at the bottom.
+/// message and any extra content.
+///
+/// The buttons are handed up to `OnboardingView`, which pins one set of them
+/// at the bottom for the whole flow (see `OnboardingActions`).
 ///
 /// When the text is too big to fit (large Dynamic Type sizes), the page
 /// scrolls under the buttons instead of clipping.
@@ -20,9 +15,19 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
         case regular
     }
 
+    enum VisualStyle {
+        /// Sits on the paper, under the top bar.
+        case inset
+        /// Leaves room for a drawn scene, up behind the top bar and the status
+        /// bar. `OnboardingStage` draws it there, so `visual` isn't used.
+        case scene
+    }
+
     let title: LocalizedStringResource
     let message: LocalizedStringResource?
     let prominence: Prominence
+    let visualStyle: VisualStyle
+    /// Under the top bar; a scene also covers the space behind it.
     let visualMinHeight: Double
     /// False hides the title and message, so a step can fade them in itself.
     let copyRevealed: Bool
@@ -33,11 +38,13 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.onboardingStep) private var step
 
     init(
         title: LocalizedStringResource,
         message: LocalizedStringResource? = nil,
         prominence: Prominence = .regular,
+        visualStyle: VisualStyle = .inset,
         visualMinHeight: Double = OnboardingStyle.visualMinHeight,
         copyRevealed: Bool = true,
         primary: OnboardingAction,
@@ -48,6 +55,7 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
         self.title = title
         self.message = message
         self.prominence = prominence
+        self.visualStyle = visualStyle
         self.visualMinHeight = visualMinHeight
         self.copyRevealed = copyRevealed
         self.primary = primary
@@ -62,14 +70,15 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    visual
-                        .frame(maxWidth: .infinity, minHeight: visualMinHeight, maxHeight: .infinity)
+                    framedVisual(insets: proxy.safeAreaInsets)
 
                     copy
                         .padding(.horizontal, OnboardingStyle.horizontalPadding)
                         .padding(.bottom, OnboardingStyle.copySpacing)
 
-                    if !pinsButtons { buttons }
+                    if !OnboardingButtonBar.isPinned(at: dynamicTypeSize) {
+                        OnboardingButtonBar(actions: actions)
+                    }
                 }
                 // Fills the screen when it fits, so the visual takes the
                 // spare room; grows past it and scrolls when it doesn't.
@@ -77,15 +86,28 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .safeAreaBar(edge: .bottom) {
-            if pinsButtons { buttons }
-        }
+        .preference(key: OnboardingActionsKey.self, value: [actions])
     }
 
-    /// Buttons stay pinned at the bottom, except at accessibility text sizes,
-    /// where they'd cover a third of the screen. There they come last in the
-    /// scrolling page instead.
-    private var pinsButtons: Bool { !dynamicTypeSize.isAccessibilitySize }
+    private var actions: OnboardingActions {
+        OnboardingActions(step: step, primary: primary, secondary: secondary)
+    }
+
+    @ViewBuilder private func framedVisual(insets: EdgeInsets) -> some View {
+        switch visualStyle {
+        case .inset:
+            visual
+                .frame(maxWidth: .infinity, minHeight: visualMinHeight, maxHeight: .infinity)
+        case .scene:
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: visualMinHeight + insets.top, maxHeight: .infinity)
+                .anchorPreference(key: OnboardingSceneSpaceKey.self, value: .bounds) {
+                    [OnboardingSceneSpace(step: step, bounds: $0)]
+                }
+                .padding(.top, -insets.top)
+                .padding(.bottom, OnboardingStyle.sceneBottomSpacing)
+        }
+    }
 
     private var copy: some View {
         VStack(alignment: .leading, spacing: OnboardingStyle.copySpacing) {
@@ -149,26 +171,6 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
             : Theme.text(OnboardingStyle.messageSize, relativeTo: .body)
     }
 
-    /// On the Welcome hero, the buttons glow in as the message finishes rolling in.
-    @ViewBuilder private var buttons: some View {
-        if prominence == .hero {
-            buttonStack.caffyGlowIn(delay: 0.75)
-        } else {
-            buttonStack
-        }
-    }
-
-    private var buttonStack: some View {
-        VStack(spacing: OnboardingStyle.buttonSpacing) {
-            OnboardingPrimaryButton(action: primary)
-            if let secondary {
-                OnboardingSecondaryButton(action: secondary)
-            }
-        }
-        .padding(.horizontal, OnboardingStyle.horizontalPadding)
-        .padding(.top, OnboardingStyle.buttonAreaTopPadding)
-        .padding(.bottom, OnboardingStyle.buttonAreaBottomPadding)
-    }
 }
 
 extension OnboardingLayout where Content == EmptyView {
@@ -176,6 +178,7 @@ extension OnboardingLayout where Content == EmptyView {
         title: LocalizedStringResource,
         message: LocalizedStringResource? = nil,
         prominence: Prominence = .regular,
+        visualStyle: VisualStyle = .inset,
         visualMinHeight: Double = OnboardingStyle.visualMinHeight,
         copyRevealed: Bool = true,
         primary: OnboardingAction,
@@ -186,12 +189,37 @@ extension OnboardingLayout where Content == EmptyView {
             title: title,
             message: message,
             prominence: prominence,
+            visualStyle: visualStyle,
             visualMinHeight: visualMinHeight,
             copyRevealed: copyRevealed,
             primary: primary,
             secondary: secondary,
             visual: visual,
             content: { EmptyView() }
+        )
+    }
+}
+
+/// A step that opens with a drawn scene. `sceneMinHeight` has no default, so a
+/// step with a visual of its own can't end up here by leaving it out.
+extension OnboardingLayout where Visual == EmptyView {
+    init(
+        title: LocalizedStringResource,
+        message: LocalizedStringResource? = nil,
+        sceneMinHeight: Double,
+        primary: OnboardingAction,
+        secondary: OnboardingAction? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            title: title,
+            message: message,
+            visualStyle: .scene,
+            visualMinHeight: sceneMinHeight,
+            primary: primary,
+            secondary: secondary,
+            visual: { EmptyView() },
+            content: content
         )
     }
 }
@@ -215,67 +243,6 @@ private struct RevealModifier: ViewModifier {
             // With Reduce Motion it only fades.
             .offset(y: shown || reduceMotion ? 0 : 8)
             .animation(.easeOut(duration: reduceMotion ? 0.3 : 0.4).delay(reduceMotion ? 0 : delay), value: shown)
-    }
-}
-
-// MARK: - Buttons
-
-/// The main call to action: a record-red sticker pill with ink text, like the
-/// Listen pill on Home.
-struct OnboardingPrimaryButton: View {
-    let action: OnboardingAction
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let palette = OnboardingStyle.palette(for: colorScheme)
-
-        Button(action: action.action) {
-            HStack {
-                Text(action.title)
-                    .font(Theme.text(OnboardingStyle.buttonTextSize, weight: .bold, relativeTo: .title3))
-                    .tracking(-0.2)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 8)
-                if let systemImage = action.systemImage {
-                    Image(systemName: systemImage)
-                        .font(.system(.body, weight: .bold))
-                        .accessibilityHidden(true)
-                }
-            }
-            .foregroundStyle(palette.buttonLabel)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 12)
-            .frame(minHeight: OnboardingStyle.buttonMinHeight)
-            .contentShape(.capsule)
-        }
-        .buttonStyle(.sticker(fill: palette.buttonFill, line: palette.line, shadow: palette.buttonShadow))
-        .accessibilityHint(action.hint.map { Text($0) } ?? Text(verbatim: ""))
-    }
-}
-
-/// A quieter text button under the main one.
-struct OnboardingSecondaryButton: View {
-    let action: OnboardingAction
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        Button(action: action.action) {
-            Label {
-                Text(action.title)
-            } icon: {
-                if let systemImage = action.systemImage {
-                    Image(systemName: systemImage)
-                }
-            }
-            .font(Theme.text(17, weight: .semibold, relativeTo: .body))
-            .foregroundStyle(OnboardingStyle.palette(for: colorScheme).title)
-            .frame(maxWidth: .infinity, minHeight: OnboardingStyle.secondaryButtonMinHeight)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint(action.hint.map { Text($0) } ?? Text(verbatim: ""))
     }
 }
 
@@ -378,39 +345,6 @@ struct OnboardingStatusCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .sticker(palette.card, radius: OnboardingStyle.statusCardCorner, line: palette.line, shadow: palette.buttonShadow)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// One large SF Symbol in a soft circle, with an optional badge for a
-/// permission answer. Decorative, so VoiceOver skips it; the status card says
-/// the same thing in words.
-struct OnboardingSymbolVisual: View {
-    let symbol: String
-    var badge: OnboardingTone? = nil
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let palette = OnboardingStyle.palette(for: colorScheme)
-        let badgeTransition: AnyTransition = reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity)
-
-        Image(systemName: symbol)
-            .font(.system(size: 40, weight: .semibold))
-            .foregroundStyle(palette.accent)
-            .frame(width: 96, height: 96)
-            .background(palette.accent.opacity(0.14), in: .circle)
-            .overlay(alignment: .bottomTrailing) {
-                if let badge {
-                    Image(systemName: badge == .positive ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                        .font(.system(size: 30))
-                        .foregroundStyle(palette.base, badge.color(in: palette))
-                        .background(palette.base, in: .circle)
-                        .offset(x: 4, y: 4)
-                        .transition(badgeTransition)
-                }
-            }
-            .accessibilityHidden(true)
     }
 }
 

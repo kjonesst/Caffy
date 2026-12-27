@@ -282,9 +282,14 @@ extension View {
     /// for how long after the fade starts the glow begins.
     func caffyGlowIn(delay: Double = 0.6,
                      glowDelay: Double = 0.5,
-                     color: Color = Color(red: 0.86, green: 0.60, blue: 0.36)) -> some View {
+                     color: Color = .caffyGlow) -> some View {
         modifier(CaffyGlowInModifier(delay: delay, glowDelay: glowDelay, color: color))
     }
+}
+
+extension Color {
+    /// The warm halo `caffyGlowIn` leaves around a view.
+    static let caffyGlow = Color(red: 0.86, green: 0.60, blue: 0.36)
 }
 
 private struct CaffyGlowInModifier: ViewModifier {

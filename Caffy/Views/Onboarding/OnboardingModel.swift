@@ -11,6 +11,8 @@ import Observation
     }
 
     private(set) var step: OnboardingStep
+    /// Where the last move came from. `nil` until there's been one.
+    private(set) var previousStep: OnboardingStep?
     /// Which way the last move went, so the next screen slides in from the
     /// right side.
     private(set) var direction = Direction.forward
@@ -48,6 +50,7 @@ import Observation
 
     private func move(to step: OnboardingStep, direction: Direction) {
         self.direction = direction
+        previousStep = self.step
         self.step = step
     }
 }

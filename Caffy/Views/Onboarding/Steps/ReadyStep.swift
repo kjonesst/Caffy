@@ -12,6 +12,9 @@ struct ReadyStep: View {
 
     private typealias Copy = OnboardingCopy.Ready
 
+    /// `nil` when everything is on, which shows the collage instead.
+    private var scene: OnboardingScene? { OnboardingScene(step: .ready, permissions: permissions) }
+
     private enum Outcome {
         case everything
         case musicOnly
@@ -32,15 +35,12 @@ struct ReadyStep: View {
         OnboardingLayout(
             title: title,
             message: message,
-            visualMinHeight: outcome == .everything ? OnboardingStyle.heroMinHeight : OnboardingStyle.visualMinHeight,
+            visualStyle: scene == nil ? .inset : .scene,
+            visualMinHeight: scene == nil ? OnboardingStyle.heroMinHeight : OnboardingStyle.visualMinHeight,
             primary: OnboardingAction(title: Copy.button, systemImage: "arrow.right", action: model.finish),
             secondary: secondary
         ) {
-            if outcome == .everything {
-                BuildingCollageVisual()
-            } else {
-                OnboardingSymbolVisual(symbol: "checklist", badge: .caution)
-            }
+            BuildingCollageVisual()
         } content: {
             ReadyChecklist(items: checklist)
         }
@@ -104,7 +104,10 @@ struct ReadyStep: View {
 /// doing. The stages are mock text until the real matching exists.
 private struct BuildingCollageVisual: View {
     @State private var stage = 0
+    /// The paper has slid up over the last scene.
+    @State private var paperLanded = false
 
+    @Environment(\.caffySplashActive) private var splashActive
     @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
 
@@ -125,6 +128,9 @@ private struct BuildingCollageVisual: View {
                 ),
                 replaysOnTap: false
             )
+            // Waits for the paper as it would for the launch splash, so none
+            // of the burst plays before anyone can see it.
+            .environment(\.caffySplashActive, splashActive || !paperLanded)
 
             VStack(spacing: 6) {
                 Text(Copy.building)
@@ -152,6 +158,8 @@ private struct BuildingCollageVisual: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(Copy.building))
         .task {
+            try? await Task.sleep(for: .seconds(OnboardingStyle.textInDelay))
+            paperLanded = true
             for next in Copy.buildingStages.indices.dropFirst() {
                 try? await Task.sleep(for: .seconds(Self.stageDuration))
                 guard !Task.isCancelled else { return }
