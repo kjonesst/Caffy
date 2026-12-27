@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 /// Step 7: confirms what was set up. With both permissions it shows Caffy
@@ -110,7 +109,6 @@ private struct BuildingCollageVisual: View {
     @Environment(\.caffySplashActive) private var splashActive
     @Environment(\.topCovers) private var topCovers
     @Environment(\.colorScheme) private var colorScheme
-    @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
 
     private typealias Copy = OnboardingCopy.Ready
     private static let stageDuration = 1.8
@@ -119,15 +117,12 @@ private struct BuildingCollageVisual: View {
         let palette = OnboardingStyle.palette(for: colorScheme)
 
         VStack(spacing: 10) {
-            // Real covers from the newest eras when there are any (for
-            // example when onboarding is replayed); the chart's otherwise.
-            let covers = BurstArtwork.covers(
-                own: BurstArtwork.recentCovers(in: eras, count: TopCovers.needed), chart: topCovers
-            )
+            // The chart's covers, as on Welcome, even when onboarding is
+            // replayed and there are eras with covers of their own.
             MemoryBurst(
-                photo: .image(StarterPhoto.sunset),
-                artwork: covers[0],
-                tipArtwork: Array(covers.dropFirst()),
+                photo: StarterPhoto.sunset,
+                artwork: topCovers[0],
+                tipArtwork: Array(topCovers.dropFirst()),
                 replaysOnTap: false
             )
             // Waits for the paper as it would for the launch splash, so none

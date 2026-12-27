@@ -103,7 +103,8 @@ struct OnboardingProgressButton: View {
 
 /// Where the fill's front and the sun stop on each step.
 ///
-/// The first step is empty, with the sun just peeking in at the left. The last
+/// The first step is a plain button: the fill and the sun wait out of sight to
+/// the left, so an empty bar never shows, and roll in on the next step. The last
 /// is full, with the sun behind the arrow. The ones between are evenly spaced
 /// over the room between the label and the arrow, so the ink front never runs
 /// through either.
@@ -130,7 +131,8 @@ nonisolated struct OnboardingFillTrack {
     static let minSpacing = 8.0
 
     func stop(at position: Int, of count: Int) -> Stop {
-        if position <= 1 { return Stop(front: -5, sun: -3, showsSun: true) }
+        // Before the edge by more than the front's waves and the sun's line.
+        if position <= 1 { return Stop(front: -8, sun: -(Self.sunRadius + 4), showsSun: true) }
         // Past the edge by more than the front's waves.
         if position >= count { return Stop(front: width + 8, sun: arrowStart + arrowWidth / 2, showsSun: true) }
 

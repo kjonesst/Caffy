@@ -29,13 +29,13 @@ struct OnboardingProgressTests {
         #expect(stops.allSatisfy { $0.showsSun })
     }
 
-    @Test func startsEmptyAndEndsFull() throws {
+    @Test func startsPlainAndEndsFull() throws {
         let stops = Self.stops(Self.phone)
         let first = try #require(stops.first)
         let last = try #require(stops.last)
-        // Only peeking in: clear of the label, which starts at the padding.
-        #expect(first.front < 5)
-        #expect(first.sun + OnboardingFillTrack.sunRadius < OnboardingStyle.buttonPadding)
+        // Nothing shows on the first button, not even the ink lines' width.
+        #expect(first.front < -4)
+        #expect(first.sun + OnboardingFillTrack.sunRadius < -2)
         #expect(last.front > Self.phone.width)
         // Behind the arrow.
         #expect(last.sun == Self.phone.arrowStart + Self.phone.arrowWidth / 2)

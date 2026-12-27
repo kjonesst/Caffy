@@ -69,105 +69,6 @@ enum MemoryBurstStyle {
     static let afterSplashFade = Animation.easeOut(duration: 0.5)
 }
 
-// MARK: - Content
-
-/// A picture shown in the burst.
-enum BurstArtwork {
-    /// A loaded or bundled image.
-    case image(Image)
-    /// A remote image, such as MusicKit artwork from `Artwork.url(width:height:)`,
-    /// and the picture to show until it arrives.
-    case url(URL, until: Image)
-
-    /// Up to `count` different song covers from the user's eras, newest era
-    /// first, in playlist order. Empty before any era has art (on a first
-    /// run, onboarding comes before the first sync).
-    @MainActor
-    static func recentCovers(in erasNewestFirst: [Era], count: Int) -> [URL] {
-        var covers: [URL] = []
-        var seen = Set<URL>()
-        for era in erasNewestFirst {
-            for url in era.songs.compactMap(\.song.artworkURL) where seen.insert(url).inserted {
-                covers.append(url)
-                if covers.count == count { return covers }
-            }
-        }
-        return covers
-    }
-
-    /// The burst's covers, the front one first: the user's `own`, then the
-    /// chart's in the spots that are left. One of the user's shows the chart
-    /// cover it replaces until it arrives.
-    static func covers(own: [URL], chart: [Image]) -> [BurstArtwork] {
-        chart.prefix(TopCovers.needed).enumerated().map { index, image in
-            index < own.count ? .url(own[index], until: image) : .image(image)
-        }
-    }
-}
-
-/// Draws one `BurstArtwork`, filling its frame.
-struct BurstArtworkView: View {
-    let artwork: BurstArtwork
-
-    var body: some View {
-        switch artwork {
-        case .image(let image):
-            image.resizable().scaledToFill()
-        case .url(let url, let waiting):
-            BurstCover(url: url) {
-                waiting.resizable().scaledToFill()
-            }
-        }
-    }
-}
-
-/// Cover art from a URL, loaded through `ArtworkImageLoader` at about the
-/// size it's drawn (cached, and decoded off the main thread), with
-/// `placeholder` until it arrives.
-private struct BurstCover<Placeholder: View>: View {
-    let url: URL
-    let placeholder: Placeholder
-
-    @Environment(\.displayScale) private var displayScale
-    /// The longest side it has been drawn at, in steps of 32 points, so a
-    /// growing tip doesn't reload its cover on every frame.
-    @State private var side: CGFloat = 0
-    @State private var image: UIImage?
-
-    init(url: URL, @ViewBuilder placeholder: () -> Placeholder) {
-        self.url = url
-        self.placeholder = placeholder()
-    }
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                placeholder
-            }
-        }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            (max(proxy.size.width, proxy.size.height) / 32).rounded(.up) * 32
-        } action: { drawn in
-            if drawn > side { side = drawn }
-        }
-        .task(id: "\(url.absoluteString)|\(Int(side))") {
-            guard side > 0 else { return }
-            let pixelSide = Int((side * displayScale).rounded(.up))
-            if let cached = ArtworkImageLoader.shared.cachedImage(for: url, pixelSide: pixelSide) {
-                image = cached
-                return
-            }
-            let loaded = await ArtworkImageLoader.shared.image(for: url, pixelSide: pixelSide)
-            guard !Task.isCancelled, let loaded else { return }
-            image = loaded
-        }
-    }
-}
-
 // MARK: - Component
 
 /// Caffy's Welcome hero: hair-line filaments burst out from a photo and its
@@ -177,9 +78,9 @@ private struct BurstCover<Placeholder: View>: View {
 /// A native port of the 21st.dev "LogoBurst" component. With Reduce Motion on,
 /// it fades in already settled and doesn't breathe.
 struct MemoryBurst: View {
-    let photo: BurstArtwork
-    let artwork: BurstArtwork
-    let tipArtwork: [BurstArtwork]
+    let photo: Image
+    let artwork: Image
+    let tipArtwork: [Image]
     let radius: Double
     let duration: Double
     let breathes: Bool
@@ -202,9 +103,9 @@ struct MemoryBurst: View {
     ///   - replayTrigger: Change it to replay the burst from code.
     ///   - replaysOnTap: Tapping the burst replays it.
     init(
-        photo: BurstArtwork = .image(StarterPhoto.sunset),
-        artwork: BurstArtwork = .image(TopCovers.bundled[0]),
-        tipArtwork: [BurstArtwork] = TopCovers.bundled.dropFirst().map(BurstArtwork.image),
+        photo: Image = StarterPhoto.sunset,
+        artwork: Image = TopCovers.bundled[0],
+        tipArtwork: [Image] = Array(TopCovers.bundled.dropFirst()),
         tentacleCount: Int = MemoryBurstStyle.tentacleCount,
         radius: Double = MemoryBurstStyle.radius,
         duration: Double = MemoryBurstStyle.duration,
@@ -316,7 +217,9 @@ struct MemoryBurst: View {
                 draw(in: &context, size: size, elapsed: elapsed, breath: breath, inset: inset, color: color)
             } symbols: {
                 ForEach(tipArtwork.indices, id: \.self) { index in
-                    BurstArtworkView(artwork: tipArtwork[index])
+                    tipArtwork[index]
+                        .resizable()
+                        .scaledToFill()
                         .frame(width: MemoryBurstStyle.chipSize, height: MemoryBurstStyle.chipSize)
                         .clipShape(.rect(cornerRadius: MemoryBurstStyle.chipCorner))
                         .overlay {
@@ -452,13 +355,15 @@ struct MemoryBurst: View {
     }
 
     private func print(
-        _ artwork: BurstArtwork,
+        _ image: Image,
         width: Double,
         height: Double,
         corner: Double,
         border: Double
     ) -> some View {
-        BurstArtworkView(artwork: artwork)
+        image
+            .resizable()
+            .scaledToFill()
             .frame(width: width, height: height)
             .clipShape(.rect(cornerRadius: corner))
             .overlay {

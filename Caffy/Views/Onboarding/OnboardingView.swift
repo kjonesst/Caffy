@@ -11,10 +11,13 @@ struct OnboardingView: View {
     @State private var model: OnboardingModel
     /// The current step's buttons, handed up by its `OnboardingLayout`.
     @State private var actions: OnboardingActions?
-    @State private var topCovers = TopCovers()
+    @State private var topCovers = TopCovers.shared
+    /// How big onboarding is, which decides the covers' sizes. `nil` until it's measured.
+    @State private var size: CGSize?
     /// The buttons glow in after the launch splash, which only leads to Welcome.
     private let glowsIn: Bool
 
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(PermissionsManager.self) private var permissions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -58,7 +61,11 @@ struct OnboardingView: View {
         .task { await permissions.refresh() }
         // Starts behind the launch splash, so the covers are usually in place
         // before anyone sees them.
-        .task { await topCovers.load() }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .task(id: size == nil) {
+            guard let size else { return }
+            await topCovers.load(sides: TopCovers.sides(in: size, displayScale: displayScale))
+        }
         // Coming back from Settings: pick up anything the user changed there.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

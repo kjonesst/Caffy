@@ -1,16 +1,11 @@
-import SwiftData
 import SwiftUI
 
 /// Step 1: the memory burst, Caffy's name, and the promise.
 struct WelcomeStep: View {
     @Environment(OnboardingModel.self) private var model
     @Environment(\.topCovers) private var topCovers
-    @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
 
     var body: some View {
-        // On a first run there are no eras. When onboarding is replayed, covers
-        // from the newest ones come first.
-        let covers = BurstArtwork.covers(own: BurstArtwork.recentCovers(in: eras, count: TopCovers.needed), chart: topCovers)
         OnboardingLayout(
             title: OnboardingCopy.Welcome.appName,
             message: OnboardingCopy.Welcome.headline,
@@ -18,10 +13,12 @@ struct WelcomeStep: View {
             visualMinHeight: OnboardingStyle.heroMinHeight,
             primary: OnboardingAction(title: OnboardingCopy.Welcome.button, systemImage: "arrow.right", action: model.next)
         ) {
+            // The chart's covers, even when onboarding is replayed: this page
+            // comes before Caffy knows anyone's music.
             MemoryBurst(
-                photo: .image(StarterPhoto.sunset),
-                artwork: covers[0],
-                tipArtwork: Array(covers.dropFirst())
+                photo: StarterPhoto.sunset,
+                artwork: topCovers[0],
+                tipArtwork: Array(topCovers.dropFirst())
             )
         }
     }

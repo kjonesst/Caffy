@@ -77,16 +77,4 @@ struct ArtworkResolverTests {
         #expect(songs.first?.song.artworkURL == Self.art)
         #expect(songs.first?.evidence == .libraryAdded)
     }
-
-    @Test func theBurstTakesTheUsersCoversFirstAndFillsTheRest() {
-        let own = [URL(string: "https://art.example/a.jpg")!, URL(string: "https://art.example/b.jpg")!]
-
-        let covers = BurstArtwork.covers(own: own, chart: TopCovers.bundled)
-
-        #expect(covers.count == TopCovers.needed)
-        if case .url(let first, _) = covers[0] { #expect(first == own[0]) } else { Issue.record("Expected the user's cover first") }
-        for cover in covers.dropFirst(2) {
-            if case .image = cover {} else { Issue.record("Expected chart covers after the user's") }
-        }
-    }
 }
