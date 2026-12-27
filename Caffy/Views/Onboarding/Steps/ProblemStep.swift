@@ -1,16 +1,53 @@
 import SwiftUI
 
 /// Step 2: one idea. Your photos and your music live in separate apps.
+///
+/// The headline leads. Then the two cards are dealt in under it, one from each
+/// side, and the broken link shows between them. Coming back with Back shows
+/// them already in place.
 struct ProblemStep: View {
     @Environment(OnboardingModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var cardsLanded = 0
+    @State private var linkShown = false
 
     var body: some View {
         OnboardingLayout(
             title: OnboardingCopy.Problem.title,
             message: OnboardingCopy.Problem.message,
+            visualStyle: .belowTitle,
             primary: OnboardingAction(title: OnboardingCopy.Common.next, systemImage: "arrow.right", action: model.next)
         ) {
-            SeparateAppsVisual()
+            SeparateAppsVisual(cardsLanded: cardsLanded, linkShown: linkShown)
+        }
+        .onAppear {
+            guard model.direction == .backward else { return }
+            cardsLanded = 2
+            linkShown = true
+        }
+        .task { await dealCards() }
+    }
+
+    private func dealCards() async {
+        guard !linkShown else { return }
+        if reduceMotion {
+            withAnimation(.easeOut(duration: 0.3)) {
+                cardsLanded = 2
+                linkShown = true
+            }
+            return
+        }
+        do {
+            // The step slides in first, and the headline gets a moment alone.
+            try await Task.sleep(for: .seconds(0.55))
+            withAnimation(OnboardingStyle.throwAnimation) { cardsLanded = 1 }
+            try await Task.sleep(for: .seconds(0.18))
+            withAnimation(OnboardingStyle.throwAnimation) { cardsLanded = 2 }
+            try await Task.sleep(for: .seconds(0.4))
+            withAnimation(.easeOut(duration: 0.3)) { linkShown = true }
+        } catch {
+            // Left the step partway through.
         }
     }
 }
@@ -37,6 +74,9 @@ private enum SeparateAppsStyle {
 /// A Photos card and a Music card, with a broken link between them. The
 /// cards are decorative, so their sizes stay fixed at every text size.
 private struct SeparateAppsVisual: View {
+    let cardsLanded: Int
+    let linkShown: Bool
+
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -50,10 +90,11 @@ private struct SeparateAppsVisual: View {
                 }
                 caption(OnboardingCopy.Problem.photosCaption, symbol: "mappin.circle.fill")
             }
-            .rotationEffect(.degrees(SeparateAppsStyle.photosTilt))
+            .thrown(isLanded: cardsLanded >= 1, restingAngle: SeparateAppsStyle.photosTilt)
 
             BrokenLink(color: palette.accent)
                 .frame(width: SeparateAppsStyle.gapWidth)
+                .opacity(linkShown ? 1 : 0)
 
             AppCard(label: OnboardingCopy.Problem.musicLabel, symbol: "music.note") {
                 VStack(alignment: .leading, spacing: 9) {
@@ -63,7 +104,7 @@ private struct SeparateAppsVisual: View {
                 }
                 caption(OnboardingCopy.Problem.musicCaption, symbol: "clock")
             }
-            .rotationEffect(.degrees(SeparateAppsStyle.musicTilt))
+            .thrown(isLanded: cardsLanded >= 2, restingAngle: SeparateAppsStyle.musicTilt, from: .trailing)
         }
         .frame(maxWidth: SeparateAppsStyle.maxWidth)
         .padding(.horizontal, OnboardingStyle.horizontalPadding)

@@ -69,7 +69,7 @@ private struct OnboardingStageLayers: View {
     let space: CGRect
     let size: CGSize
 
-    /// Keeps the sky's colour while the paper covers it.
+    /// Keeps the sky as it is while the paper covers it.
     @State private var lastScene: OnboardingScene?
 
     @Environment(\.colorScheme) private var colorScheme
@@ -101,8 +101,16 @@ private struct OnboardingStageLayers: View {
 
     private var sky: some View {
         let colors = SceneColors.colors(for: colorScheme)
-        return ((scene ?? lastScene)?.sky(in: colors) ?? OnboardingStyle.palette(for: colorScheme).base)
-            .animation(arrival == .swapped && !reduceMotion ? OnboardingStyle.skyAnimation : nil, value: scene?.kind)
+        let shown = scene ?? lastScene
+        return ZStack {
+            shown?.sky(in: colors) ?? OnboardingStyle.palette(for: colorScheme).base
+            if colorScheme == .dark {
+                // Part of the sky: a drawing sinks in front of them.
+                NightSky(isTwinkling: scene?.hasStars == true)
+                    .opacity(shown?.hasStars == true ? 1 : 0)
+            }
+        }
+        .animation(arrival == .swapped && !reduceMotion ? OnboardingStyle.skyAnimation : nil, value: scene?.kind)
     }
 
     // MARK: Drawing

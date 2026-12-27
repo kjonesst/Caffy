@@ -30,6 +30,8 @@ const DAY = {
 const NIGHT = {
   ink: "#efe4cf", red: "#f06a52", sea: "#2a5a52", sand: "#574c3c",
   hills: "#3b3f2a", ground: "#8f6a2c", road: "#3a342c",
+  // The sun is a moon. A little deeper than the ink, so its ring shows on it.
+  moon: "#e6d8b4", crater: "#cbb88c",
 }
 const line = (c) => `fill="none" stroke="${c.ink}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"`
 
@@ -92,13 +94,20 @@ async function boil(name, box, body, region) {
 /** A square around a circle's centre, so the image turns in place. */
 const around = (cx, cy, half) => ({ x: cx - half, y: cy - half, w: half * 2, h: half * 2 })
 
-/** The hero's sunset. Frame 1440 × 860. */
+/** The moon's craters: x, y and radius. All above the sea, which hides the rest. */
+const CRATERS = [[1128, 478, 50], [1000, 428, 24], [1222, 600, 62], [1066, 604, 32], [1196, 428, 18], [946, 540, 40], [1322, 640, 22]]
+
+/** The hero's sunset. Frame 1440 × 860. At night, a moon rises instead. */
 async function sunset() {
-  await layer("SunsetSun", around(1052, 690, 346), (c) => `<circle cx="1052" cy="690" r="330" fill="${c.red}"/>`)
+  const disc = (fill) => `<circle cx="1052" cy="690" r="330" fill="${fill}"/>`
+  const craters = CRATERS.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join("")
+  const sun = around(1052, 690, 346)
+  await save("SunsetSun", await draw(sun, disc(DAY.red)), await draw(sun, `${disc(NIGHT.moon)}<g fill="${NIGHT.crater}">${craters}</g>`))
   await layer("SunsetSunRing", around(1042, 684, 346), (c) => `<circle cx="1042" cy="684" r="330" ${line(c)}/>`)
-  await layer("SunsetBird1", { x: 744, y: 278, w: 84, h: 36 }, (c) => `<path d="M760 300q14-16 26 0 12-16 26 0" ${line(c)}/>`)
-  await layer("SunsetBird2", { x: 804, y: 230, w: 72, h: 34 }, (c) => `<path d="M820 250q10-12 20 0 10-12 20 0" ${line(c)}/>`)
-  const glint = (d) => (c) => `<path d="${d}" stroke="${c.red}" stroke-width="11" stroke-linecap="round"/>`
+  // Day only: at night the app draws stars.
+  await save("SunsetBird1", await draw({ x: 744, y: 278, w: 84, h: 36 }, `<path d="M760 300q14-16 26 0 12-16 26 0" ${line(DAY)}/>`))
+  await save("SunsetBird2", await draw({ x: 804, y: 230, w: 72, h: 34 }, `<path d="M820 250q10-12 20 0 10-12 20 0" ${line(DAY)}/>`))
+  const glint = (d) => (c) => `<path d="${d}" stroke="${c.moon ?? c.red}" stroke-width="11" stroke-linecap="round"/>`
   await layer("SunsetGlint1", { x: 800, y: 734, w: 460, h: 32 }, glint("M820 750h420"))
   await layer("SunsetGlint2", { x: 860, y: 760, w: 340, h: 32 }, glint("M880 776h300"))
   await save("SunsetSea", await seaTile(DAY), await seaTile(NIGHT))

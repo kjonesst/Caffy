@@ -49,4 +49,22 @@ struct OnboardingSceneTests {
         model.back()
         #expect(model.previousStep == nil)
     }
+
+    @Test func onlyOutdoorScenesHaveStars() {
+        #expect(OnboardingScene.road.hasStars)
+        #expect(OnboardingScene.sunset.hasStars)
+        #expect(!OnboardingScene.crowd.hasStars)
+        #expect(!OnboardingScene.missingPrints(hasPhotos: false, hasMusic: false).hasStars)
+    }
+
+    @Test(arguments: [CGSize(width: 390, height: 844), CGSize(width: 950, height: 668)])
+    func starsAreTheSameEveryTimeAndStayInTheSky(size: CGSize) {
+        let stars = NightStar.field(in: size)
+        #expect(stars == NightStar.field(in: size))
+        #expect(stars.count > 60)
+        #expect(stars.contains { $0.hasPoints } && stars.contains { !$0.hasPoints })
+        let sky = CGRect(origin: .zero, size: size)
+        #expect(stars.allSatisfy { sky.contains($0.center) })
+        #expect(NightStar.field(in: .zero).isEmpty)
+    }
 }

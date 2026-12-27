@@ -61,7 +61,7 @@ struct HowItWorksStep: View {
 
         guard await pause(0.25) else { return }
         for card in 1...3 {
-            withAnimation(HowItWorksMotion.throwCard) { reveal.cardsLanded = card }
+            withAnimation(OnboardingStyle.throwAnimation) { reveal.cardsLanded = card }
             guard await pause(0.14) else { return }
         }
 
@@ -103,37 +103,14 @@ private struct HowItWorksReveal {
 }
 
 private enum HowItWorksMotion {
-    /// A dealt card: fast, then a small settle as it lands.
-    static let throwCard = Animation.spring(response: 0.55, dampingFraction: 0.72)
     /// A step or the footnote dropping into place.
     static let drop = Animation.spring(response: 0.45, dampingFraction: 0.8)
 }
 
 private extension View {
-    /// Starts off the left edge, spun back, and lands at `restingAngle`.
-    func thrown(isLanded: Bool, restingAngle: Double) -> some View {
-        modifier(ThrowModifier(isLanded: isLanded, restingAngle: restingAngle))
-    }
-
     /// Starts a little higher and see-through, and drops into place.
     func droppedIn(_ shown: Bool) -> some View {
         modifier(DropModifier(shown: shown))
-    }
-}
-
-private struct ThrowModifier: ViewModifier {
-    let isLanded: Bool
-    let restingAngle: Double
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        // With Reduce Motion it fades in where it rests.
-        let flying = !isLanded && !reduceMotion
-        content
-            .rotationEffect(.degrees(flying ? restingAngle - 28 : restingAngle))
-            .offset(x: flying ? -480 : 0, y: flying ? -24 : 0)
-            .opacity(isLanded || !reduceMotion ? 1 : 0)
     }
 }
 

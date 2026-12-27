@@ -3,7 +3,7 @@ import SwiftUI
 /// The main call to action, which is also the progress bar: a record-red
 /// sticker pill that fills with mustard from the left, like the listen button,
 /// one step at a time. The fill's front is a wavy ink line with a little sun
-/// riding on it, from the landing page's sunset.
+/// riding on it, from the landing page's sunset. In dark mode it's a moon.
 ///
 /// One button serves the whole flow, so on each step the sun rolls on from
 /// where it was. `OnboardingFillTrack` says where it stops.
@@ -18,6 +18,8 @@ struct OnboardingProgressButton: View {
     @State private var arrowWidth = 0.0
     /// Counts presses, for the splash and the tap you feel.
     @State private var presses = 0
+
+    private var isNight: Bool { colorScheme == .dark }
 
     /// The label sits on plain red on Welcome, and on mustard from then on.
     private var isOverFill: Bool { step != .welcome }
@@ -36,10 +38,12 @@ struct OnboardingProgressButton: View {
                 Spacer(minLength: 8)
                 if let systemImage = action.systemImage {
                     // White throughout: on the red, and on the sun, which
-                    // comes to rest behind it on the last step.
+                    // comes to rest behind it on the last step. The moon is too
+                    // pale for that, so there it turns to ink.
                     Image(systemName: systemImage)
                         .font(.system(.body, weight: .bold))
-                        .foregroundStyle(palette.buttonLabel)
+                        .foregroundStyle(isNight && step.next == nil ? Theme.onAccent : palette.buttonLabel)
+                        .animation(.easeOut(duration: 0.2).delay(0.2), value: step)
                         .onGeometryChange(for: Double.self) { $0.size.width } action: { arrowWidth = $0 }
                         .accessibilityHidden(true)
                 }
@@ -84,11 +88,11 @@ struct OnboardingProgressButton: View {
                 ).stop(at: step.position, of: OnboardingStep.count)
 
                 if reduceMotion {
-                    SunFill(front: stop.front, sun: stop.sun, showsSun: stop.showsSun, sunColor: palette.buttonFill)
+                    SunFill(front: stop.front, sun: stop.sun, showsSun: stop.showsSun, sunColor: palette.buttonFill, isNight: isNight)
                         .id(step)
                         .transition(.opacity)
                 } else {
-                    SunFill(front: stop.front, sun: stop.sun, showsSun: stop.showsSun, sunColor: palette.buttonFill)
+                    SunFill(front: stop.front, sun: stop.sun, showsSun: stop.showsSun, sunColor: palette.buttonFill, isNight: isNight)
                         .animation(OnboardingStyle.fillAnimation, value: stop)
                 }
             }
@@ -153,6 +157,8 @@ private struct SunFill: View, Animatable {
     var sun: Double
     let showsSun: Bool
     let sunColor: Color
+    /// Draws the sun as a moon: craters, and no rays.
+    let isNight: Bool
 
     var animatableData: AnimatablePair<Double, Double> {
         get { AnimatablePair(front, sun) }
@@ -162,6 +168,12 @@ private struct SunFill: View, Animatable {
     private static let ink = Theme.onAccent
     private static let lineWidth = 2.5
     private static let discRadius = 13.0
+    /// Bigger than the sun's disc, as it has no rays to fill the space.
+    private static let moonRadius = 15.5
+    /// Off centre, so they show it rolling.
+    private static let craters: [(x: Double, y: Double, radius: Double)] = [
+        (-5, -5, 3.6), (5.5, 1.5, 2.8), (-2.5, 7, 2.2), (4, -8, 1.6),
+    ]
 
     /// Short marker strokes round the sun, long and short in turn.
     private static let rays: Path = {
@@ -186,12 +198,21 @@ private struct SunFill: View, Animatable {
             context.stroke(edge, with: .color(Self.ink), style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round))
 
             guard showsSun else { return }
-            let radius = Self.discRadius
+            let radius = isNight ? Self.moonRadius : Self.discRadius
             context.translateBy(x: sun, y: size.height / 2)
             // It rolls: one turn for each circumference it travels.
             context.rotate(by: .radians(sun / OnboardingFillTrack.sunRadius))
-            context.stroke(Self.rays, with: .color(Self.ink), style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round))
-            context.fill(Self.wobblyCircle(radius: radius), with: .color(sunColor))
+            if !isNight {
+                context.stroke(Self.rays, with: .color(Self.ink), style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round))
+            }
+            context.fill(Self.wobblyCircle(radius: radius), with: .color(isNight ? NightSky.moon : sunColor))
+            if isNight {
+                for crater in Self.craters {
+                    let size = crater.radius * 2
+                    let box = CGRect(x: crater.x - crater.radius, y: crater.y - crater.radius, width: size, height: size)
+                    context.fill(Path(ellipseIn: box), with: .color(NightSky.crater))
+                }
+            }
             // The ring is printed a little off the colour, as on the landing page.
             context.translateBy(x: -0.5, y: -0.4)
             context.stroke(Self.wobblyCircle(radius: radius), with: .color(Self.ink), lineWidth: Self.lineWidth)
@@ -252,16 +273,27 @@ private struct FillButtonStyle<Fill: View>: ButtonStyle {
 }
 
 #Preview("Every step") {
-    VStack(spacing: 16) {
-        ForEach(OnboardingStep.allCases, id: \.self) { step in
-            let title = switch step {
-            case .welcome: OnboardingCopy.Welcome.button
-            case .ready: OnboardingCopy.Ready.button
-            default: OnboardingCopy.Common.next
+    EveryStepPreview()
+}
+
+#Preview("Every step, dark") {
+    EveryStepPreview()
+        .preferredColorScheme(.dark)
+}
+
+private struct EveryStepPreview: View {
+    var body: some View {
+        VStack(spacing: 16) {
+            ForEach(OnboardingStep.allCases, id: \.self) { step in
+                let title = switch step {
+                case .welcome: OnboardingCopy.Welcome.button
+                case .ready: OnboardingCopy.Ready.button
+                default: OnboardingCopy.Common.next
+                }
+                OnboardingProgressButton(action: OnboardingAction(title: title, systemImage: "arrow.right") {}, step: step)
             }
-            OnboardingProgressButton(action: OnboardingAction(title: title, systemImage: "arrow.right") {}, step: step)
         }
+        .padding(24)
+        .background { OnboardingBackground() }
     }
-    .padding(24)
-    .background(Theme.paper)
 }

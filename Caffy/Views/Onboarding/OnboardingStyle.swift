@@ -59,6 +59,8 @@ enum OnboardingStyle {
     static let horizontalPadding = 24.0
     static let copySpacing = 12.0
     static let contentTopSpacing = 16.0
+    /// Over a title that leads its page, so it sits where the eye lands.
+    static let leadingTitleTopSpace = 56.0
     static let pointSpacing = 18.0
     static let buttonSpacing = 4.0
     static let buttonAreaTopPadding = 12.0
@@ -111,6 +113,8 @@ enum OnboardingStyle {
     static let sceneCoveredAnimation = Animation.linear(duration: 0.01).delay(1)
     /// The button's sun rolling to the next step.
     static let fillAnimation = Animation.spring(duration: 0.75, bounce: 0.18)
+    /// A card dealt onto the page: fast, then a small settle as it lands.
+    static let throwAnimation = Animation.spring(response: 0.55, dampingFraction: 0.72)
     /// How status cards fade in after a permission answer.
     static let statusAnimation = Animation.easeInOut(duration: 0.3)
     /// How long "Apple Music is connected" shows before moving on, when it

@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The shape every onboarding step shares: a visual on top, then the title,
-/// message and any extra content.
+/// message and any extra content. A step can also lead with its title, with
+/// the visual under it.
 ///
 /// The buttons are handed up to `OnboardingView`, which pins one set of them
 /// at the bottom for the whole flow (see `OnboardingActions`).
@@ -18,6 +19,9 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
     enum VisualStyle {
         /// Sits on the paper, under the top bar.
         case inset
+        /// Sits on the paper between the title and the message, so the title is
+        /// the first thing read.
+        case belowTitle
         /// Leaves room for a drawn scene, up behind the top bar and the status
         /// bar. `OnboardingStage` draws it there, so `visual` isn't used.
         case scene
@@ -70,6 +74,14 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if visualStyle == .belowTitle {
+                        // Up to this much air over the title; less on a small screen.
+                        Color.clear.frame(minHeight: OnboardingStyle.copySpacing, maxHeight: OnboardingStyle.leadingTitleTopSpace)
+                        titleText
+                            .revealed(copyRevealed)
+                            .padding(.horizontal, OnboardingStyle.horizontalPadding)
+                    }
+
                     framedVisual(insets: proxy.safeAreaInsets)
 
                     copy
@@ -95,7 +107,7 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
 
     @ViewBuilder private func framedVisual(insets: EdgeInsets) -> some View {
         switch visualStyle {
-        case .inset:
+        case .inset, .belowTitle:
             visual
                 .frame(maxWidth: .infinity, minHeight: visualMinHeight, maxHeight: .infinity)
         case .scene:
@@ -111,8 +123,10 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
 
     private var copy: some View {
         VStack(alignment: .leading, spacing: OnboardingStyle.copySpacing) {
-            titleText
-                .revealed(copyRevealed)
+            if visualStyle != .belowTitle {
+                titleText
+                    .revealed(copyRevealed)
+            }
 
             if let message {
                 messageText(message)
@@ -243,6 +257,32 @@ private struct RevealModifier: ViewModifier {
             // With Reduce Motion it only fades.
             .offset(y: shown || reduceMotion ? 0 : 8)
             .animation(.easeOut(duration: reduceMotion ? 0.3 : 0.4).delay(reduceMotion ? 0 : delay), value: shown)
+    }
+}
+
+extension View {
+    /// A card dealt onto the page: starts off `edge`, spun back, and lands at
+    /// `restingAngle`. Animate `isLanded` with `OnboardingStyle.throwAnimation`.
+    func thrown(isLanded: Bool, restingAngle: Double, from edge: HorizontalEdge = .leading) -> some View {
+        modifier(ThrowModifier(isLanded: isLanded, restingAngle: restingAngle, edge: edge))
+    }
+}
+
+private struct ThrowModifier: ViewModifier {
+    let isLanded: Bool
+    let restingAngle: Double
+    let edge: HorizontalEdge
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        // With Reduce Motion it fades in where it rests.
+        let flying = !isLanded && !reduceMotion
+        let side = edge == .leading ? -1.0 : 1
+        content
+            .rotationEffect(.degrees(flying ? restingAngle + side * 28 : restingAngle))
+            .offset(x: flying ? side * 480 : 0, y: flying ? -24 : 0)
+            .opacity(isLanded || !reduceMotion ? 1 : 0)
     }
 }
 

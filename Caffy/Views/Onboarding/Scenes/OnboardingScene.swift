@@ -49,6 +49,10 @@ enum OnboardingScene: Equatable {
         }
     }
 
+    /// Out of doors, so in dark mode there are stars. The others play in front
+    /// of a wall.
+    var hasStars: Bool { self == .road || self == .sunset }
+
     /// How a scene comes on stage.
     enum Arrival {
         /// It's the first thing shown.

@@ -47,7 +47,7 @@ struct CrowdScene: View {
                         ledge.stroke(line, lineWidth: Theme.Stroke.bold)
                     }
                     // Up with the row in front of it.
-                    .offset(y: isUp ? 0 : height * Self.rows[index].lift + Theme.Stroke.bold * 2)
+                    .offset(y: isUp ? 0 : height * Self.rows[index].lift + Theme.Stroke.bold * 2 + dip)
                     .animation(.smooth(duration: 0.4).delay(entranceDelay), value: isUp)
                 }
             }
@@ -56,6 +56,11 @@ struct CrowdScene: View {
     }
 
     private var isUp: Bool { hasRisen || reduceMotion }
+
+    /// How much further down everything starts when it takes over from another
+    /// scene. The paper may still be that much lower than where it will stop,
+    /// and nothing should show above it yet.
+    private var dip: Double { arrival == .swapped ? 200 : 0 }
 
     /// Waits for the last scene to sink, or for the paper to start sliding.
     private var entranceDelay: Double {
@@ -84,7 +89,7 @@ struct CrowdScene: View {
                 stage: size, clock: clock, lift: height * row.lift, facesLeft: row.walk < 0,
                 beat: 0.44 + Double(place * 5 % 7) * 0.025, offset: Double(place) * 0.37 + Double(index) * 0.21
             )
-            .offset(y: isUp ? 0 : personHeight + height * row.lift)
+            .offset(y: isUp ? 0 : personHeight + height * row.lift + dip)
             .animation(.spring(duration: 0.55, bounce: 0.3).delay(entranceDelay + row.delay + Double(place * 3 % 5) * 0.04), value: isUp)
         }
     }
