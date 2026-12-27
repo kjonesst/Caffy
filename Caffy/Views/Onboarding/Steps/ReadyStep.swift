@@ -108,6 +108,7 @@ private struct BuildingCollageVisual: View {
     @State private var paperLanded = false
 
     @Environment(\.caffySplashActive) private var splashActive
+    @Environment(\.topCovers) private var topCovers
     @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
 
@@ -119,13 +120,14 @@ private struct BuildingCollageVisual: View {
 
         VStack(spacing: 10) {
             // Real covers from the newest eras when there are any (for
-            // example when onboarding is replayed); placeholders otherwise.
-            let covers = BurstArtwork.recentCovers(in: eras, count: 1 + MemoryBurstStyle.maxTipArtwork)
+            // example when onboarding is replayed); the chart's otherwise.
+            let covers = BurstArtwork.covers(
+                own: BurstArtwork.recentCovers(in: eras, count: TopCovers.needed), chart: topCovers
+            )
             MemoryBurst(
-                artwork: covers.first.map(BurstArtwork.url) ?? .placeholder(seed: "Golden Hour"),
-                tipArtwork: BurstArtwork.filling(
-                    BurstArtwork.placeholders(MemoryBurstStyle.maxTipArtwork), with: Array(covers.dropFirst())
-                ),
+                photo: .image(StarterPhoto.sunset),
+                artwork: covers[0],
+                tipArtwork: Array(covers.dropFirst()),
                 replaysOnTap: false
             )
             // Waits for the paper as it would for the launch splash, so none

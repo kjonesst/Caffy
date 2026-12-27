@@ -11,6 +11,7 @@ struct OnboardingView: View {
     @State private var model: OnboardingModel
     /// The current step's buttons, handed up by its `OnboardingLayout`.
     @State private var actions: OnboardingActions?
+    @State private var topCovers = TopCovers()
     /// The buttons glow in after the launch splash, which only leads to Welcome.
     private let glowsIn: Bool
 
@@ -53,7 +54,11 @@ struct OnboardingView: View {
             OnboardingStage(spaces: $0, buttonsStep: actions?.step)
         }
         .environment(model)
+        .environment(\.topCovers, topCovers.covers)
         .task { await permissions.refresh() }
+        // Starts behind the launch splash, so the covers are usually in place
+        // before anyone sees them.
+        .task { await topCovers.load() }
         // Coming back from Settings: pick up anything the user changed there.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

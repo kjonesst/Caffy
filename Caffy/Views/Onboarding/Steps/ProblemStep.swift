@@ -66,9 +66,8 @@ private enum SeparateAppsStyle {
     static let coverSize = 26.0
     static let labelFont = Font.custom(Theme.Weight.semibold.rawValue, fixedSize: 14)
     static let captionFont = Font.custom(Theme.Weight.medium.rawValue, fixedSize: 11)
-    /// Seeds chosen so the four placeholder tones differ.
-    static let photoSeeds = ["Alfama", "Sintra", "Harbour", "Sunset"]
-    static let songSeeds = ["Song A", "Song B", "Song C"]
+    static let photos = [StarterPhoto.noodles, StarterPhoto.latte, StarterPhoto.cake, StarterPhoto.window]
+    static let songCount = 3
 }
 
 /// A Photos card and a Music card, with a broken link between them. The
@@ -78,6 +77,7 @@ private struct SeparateAppsVisual: View {
     let linkShown: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.topCovers) private var topCovers
 
     var body: some View {
         let palette = OnboardingStyle.palette(for: colorScheme)
@@ -98,8 +98,8 @@ private struct SeparateAppsVisual: View {
 
             AppCard(label: OnboardingCopy.Problem.musicLabel, symbol: "music.note") {
                 VStack(alignment: .leading, spacing: 9) {
-                    ForEach(SeparateAppsStyle.songSeeds, id: \.self) { seed in
-                        songRow(seed: seed)
+                    ForEach(0..<SeparateAppsStyle.songCount, id: \.self) { index in
+                        songRow(cover: topCovers[index])
                     }
                 }
                 caption(OnboardingCopy.Problem.musicCaption, symbol: "clock")
@@ -115,14 +115,14 @@ private struct SeparateAppsVisual: View {
     }
 
     private func thumb(_ index: Int) -> some View {
-        PhotoPlaceholder(seed: SeparateAppsStyle.photoSeeds[index], showsIcon: false)
+        StarterPicture(image: SeparateAppsStyle.photos[index])
             .aspectRatio(1, contentMode: .fit)
             .clipShape(.rect(cornerRadius: SeparateAppsStyle.thumbCorner))
     }
 
-    private func songRow(seed: String) -> some View {
+    private func songRow(cover: Image) -> some View {
         HStack(spacing: 8) {
-            PhotoPlaceholder(seed: seed, showsIcon: false)
+            StarterPicture(image: cover)
                 .frame(width: SeparateAppsStyle.coverSize, height: SeparateAppsStyle.coverSize)
                 .clipShape(.rect(cornerRadius: 4))
             VStack(alignment: .leading, spacing: 5) {

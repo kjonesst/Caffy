@@ -3,18 +3,14 @@ import SwiftUI
 
 /// Step 1: the memory burst, Caffy's name, and the promise.
 struct WelcomeStep: View {
-    /// Passed to `MemoryBurst` where there's no real art. On a first run
-    /// there's none yet; when onboarding is replayed, covers from the
-    /// newest eras take the playlist and tip spots.
-    var photo: BurstArtwork = .placeholder(seed: "Bondi Beach")
-    var artwork: BurstArtwork = .placeholder(seed: "Golden Hour")
-    var tipArtwork: [BurstArtwork] = BurstArtwork.placeholders(MemoryBurstStyle.maxTipArtwork)
-
     @Environment(OnboardingModel.self) private var model
+    @Environment(\.topCovers) private var topCovers
     @Query(sort: \Era.startDate, order: .reverse) private var eras: [Era]
 
     var body: some View {
-        let covers = BurstArtwork.recentCovers(in: eras, count: 1 + MemoryBurstStyle.maxTipArtwork)
+        // On a first run there are no eras. When onboarding is replayed, covers
+        // from the newest ones come first.
+        let covers = BurstArtwork.covers(own: BurstArtwork.recentCovers(in: eras, count: TopCovers.needed), chart: topCovers)
         OnboardingLayout(
             title: OnboardingCopy.Welcome.appName,
             message: OnboardingCopy.Welcome.headline,
@@ -23,9 +19,9 @@ struct WelcomeStep: View {
             primary: OnboardingAction(title: OnboardingCopy.Welcome.button, systemImage: "arrow.right", action: model.next)
         ) {
             MemoryBurst(
-                photo: photo,
-                artwork: covers.first.map(BurstArtwork.url) ?? artwork,
-                tipArtwork: BurstArtwork.filling(tipArtwork, with: Array(covers.dropFirst()))
+                photo: .image(StarterPhoto.sunset),
+                artwork: covers[0],
+                tipArtwork: Array(covers.dropFirst())
             )
         }
     }

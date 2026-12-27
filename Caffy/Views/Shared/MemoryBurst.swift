@@ -10,7 +10,6 @@ enum MemoryBurstStyle {
     static let printBorder = Theme.card
     /// A hard sticker shadow, like the icon's cut-outs.
     static let printShadow = Theme.stickerShadow
-    static let iconColor = Theme.paper.opacity(0.8)
 
     // Defaults, matching the original web component.
     static let tentacleCount = 260
@@ -45,7 +44,6 @@ enum MemoryBurstStyle {
     static let coverTilt = 5.0
     static let coverCorner: Double = Theme.Radius.photo
     static let coverBorder = 4.0
-    static let printIconScale = 0.16
     static let printShadowRadius = 0.0
     static let printShadowY = 2.0
     /// The stack's widest extent, in `printSide`s. Filaments start at 30% of
@@ -73,21 +71,13 @@ enum MemoryBurstStyle {
 
 // MARK: - Content
 
-/// A picture shown in the burst: a placeholder for now, a real photo or
-/// Apple Music artwork later.
+/// A picture shown in the burst.
 enum BurstArtwork {
-    /// A flat tone picked from `seed`, like elsewhere in the app.
-    case placeholder(seed: String)
-    /// A loaded image, such as a photo from PhotoKit.
+    /// A loaded or bundled image.
     case image(Image)
-    /// A remote image, such as MusicKit artwork from `Artwork.url(width:height:)`.
-    case url(URL)
-
-    /// Placeholder chips for the filament tips.
-    static func placeholders(_ count: Int) -> [BurstArtwork] {
-        let seeds = ["Night Drive", "Harbour", "Rooftop", "Road Trip", "Late Train", "Summer"]
-        return seeds.prefix(count).map { .placeholder(seed: $0) }
-    }
+    /// A remote image, such as MusicKit artwork from `Artwork.url(width:height:)`,
+    /// and the picture to show until it arrives.
+    case url(URL, until: Image)
 
     /// Up to `count` different song covers from the user's eras, newest era
     /// first, in playlist order. Empty before any era has art (on a first
@@ -105,41 +95,29 @@ enum BurstArtwork {
         return covers
     }
 
-    /// `fallback`, with its first items replaced by `covers`.
-    static func filling(_ fallback: [BurstArtwork], with covers: [URL]) -> [BurstArtwork] {
-        Array((covers.map(BurstArtwork.url) + fallback.dropFirst(covers.count)).prefix(max(fallback.count, covers.count)))
+    /// The burst's covers, the front one first: the user's `own`, then the
+    /// chart's in the spots that are left. One of the user's shows the chart
+    /// cover it replaces until it arrives.
+    static func covers(own: [URL], chart: [Image]) -> [BurstArtwork] {
+        chart.prefix(TopCovers.needed).enumerated().map { index, image in
+            index < own.count ? .url(own[index], until: image) : .image(image)
+        }
     }
 }
 
 /// Draws one `BurstArtwork`, filling its frame.
 struct BurstArtworkView: View {
     let artwork: BurstArtwork
-    /// An SF Symbol drawn over placeholders, so they read as a photo or a cover.
-    var iconSymbol: String? = nil
-    var iconSize = 0.0
 
     var body: some View {
         switch artwork {
-        case .placeholder(let seed):
-            placeholder(seed: seed)
         case .image(let image):
             image.resizable().scaledToFill()
-        case .url(let url):
+        case .url(let url, let waiting):
             BurstCover(url: url) {
-                placeholder(seed: url.absoluteString)
+                waiting.resizable().scaledToFill()
             }
         }
-    }
-
-    private func placeholder(seed: String) -> some View {
-        PhotoPlaceholder(seed: seed, showsIcon: false)
-            .overlay {
-                if let iconSymbol {
-                    Image(systemName: iconSymbol)
-                        .font(.system(size: iconSize))
-                        .foregroundStyle(MemoryBurstStyle.iconColor)
-                }
-            }
     }
 }
 
@@ -224,9 +202,9 @@ struct MemoryBurst: View {
     ///   - replayTrigger: Change it to replay the burst from code.
     ///   - replaysOnTap: Tapping the burst replays it.
     init(
-        photo: BurstArtwork = .placeholder(seed: "Bondi Beach"),
-        artwork: BurstArtwork = .placeholder(seed: "Golden Hour"),
-        tipArtwork: [BurstArtwork] = BurstArtwork.placeholders(MemoryBurstStyle.maxTipArtwork),
+        photo: BurstArtwork = .image(StarterPhoto.sunset),
+        artwork: BurstArtwork = .image(TopCovers.bundled[0]),
+        tipArtwork: [BurstArtwork] = TopCovers.bundled.dropFirst().map(BurstArtwork.image),
         tentacleCount: Int = MemoryBurstStyle.tentacleCount,
         radius: Double = MemoryBurstStyle.radius,
         duration: Double = MemoryBurstStyle.duration,
@@ -453,20 +431,18 @@ struct MemoryBurst: View {
     private func centreStack(printSide side: Double) -> some View {
         ZStack {
             print(
-                photo, icon: "photo",
+                photo,
                 width: side * MemoryBurstStyle.photoAspect, height: side,
-                corner: MemoryBurstStyle.photoCorner, border: MemoryBurstStyle.photoBorder,
-                iconSize: side * MemoryBurstStyle.printIconScale
+                corner: MemoryBurstStyle.photoCorner, border: MemoryBurstStyle.photoBorder
             )
             .rotationEffect(.degrees(MemoryBurstStyle.photoTilt))
             .offset(x: side * MemoryBurstStyle.photoOffset.width, y: side * MemoryBurstStyle.photoOffset.height)
 
             let cover = side * MemoryBurstStyle.coverScale
             print(
-                artwork, icon: "music.note",
+                artwork,
                 width: cover, height: cover,
-                corner: MemoryBurstStyle.coverCorner, border: MemoryBurstStyle.coverBorder,
-                iconSize: side * MemoryBurstStyle.printIconScale
+                corner: MemoryBurstStyle.coverCorner, border: MemoryBurstStyle.coverBorder
             )
             .rotationEffect(.degrees(MemoryBurstStyle.coverTilt))
             .offset(x: side * MemoryBurstStyle.coverOffset.width, y: side * MemoryBurstStyle.coverOffset.height)
@@ -477,14 +453,12 @@ struct MemoryBurst: View {
 
     private func print(
         _ artwork: BurstArtwork,
-        icon: String,
         width: Double,
         height: Double,
         corner: Double,
-        border: Double,
-        iconSize: Double
+        border: Double
     ) -> some View {
-        BurstArtworkView(artwork: artwork, iconSymbol: icon, iconSize: iconSize)
+        BurstArtworkView(artwork: artwork)
             .frame(width: width, height: height)
             .clipShape(.rect(cornerRadius: corner))
             .overlay {

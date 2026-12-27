@@ -135,6 +135,7 @@ private struct MomentEquationVisual: View {
     let signsShown: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.topCovers) private var topCovers
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -155,8 +156,7 @@ private struct MomentEquationVisual: View {
         HStack(spacing: 8) {
             MomentPrint(
                 appIcon: "ApplePhotosAppIcon",
-                seed: "Bondi Beach",
-                icon: "photo",
+                fallback: StarterPhoto.latte,
                 caption: OnboardingCopy.HowItWorks.photoTime,
                 width: printWidth
             )
@@ -171,8 +171,7 @@ private struct MomentEquationVisual: View {
 
             MomentPrint(
                 appIcon: "AppleMusicAppIcon",
-                seed: "Golden Hour",
-                icon: "music.note",
+                fallback: topCovers[0],
                 caption: OnboardingCopy.HowItWorks.songTime,
                 width: printWidth
             )
@@ -203,12 +202,11 @@ private struct SignModifier: ViewModifier {
 }
 
 /// A card-white print with a square picture and a time stamp under it. The
-/// picture is an app's icon when it's in the asset catalog, otherwise a
-/// placeholder.
+/// picture is an app's icon when it's in the asset catalog, otherwise
+/// `fallback`.
 private struct MomentPrint: View {
     let appIcon: String
-    let seed: String
-    let icon: String
+    let fallback: Image
     let caption: LocalizedStringResource
     let width: Double
 
@@ -235,7 +233,7 @@ private struct MomentPrint: View {
                 .frame(width: size, height: size)
                 .clipShape(.rect(cornerRadius: size * 0.225, style: .continuous))
         } else {
-            BurstArtworkView(artwork: .placeholder(seed: seed), iconSymbol: icon, iconSize: size * 0.3)
+            StarterPicture(image: fallback)
                 .frame(width: size, height: size)
                 .clipShape(.rect(cornerRadius: 6))
         }
@@ -247,6 +245,7 @@ private struct PlaylistTile: View {
     let width: Double
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.topCovers) private var topCovers
 
     var body: some View {
         let palette = OnboardingStyle.palette(for: colorScheme)
@@ -255,12 +254,12 @@ private struct PlaylistTile: View {
         VStack(alignment: .leading, spacing: 6) {
             Grid(horizontalSpacing: 3, verticalSpacing: 3) {
                 GridRow {
-                    cover("Lisbon Tram")
-                    cover("Alfama")
+                    cover(3)
+                    cover(4)
                 }
                 GridRow {
-                    cover("Sintra")
-                    cover("Belém")
+                    cover(5)
+                    cover(6)
                 }
             }
             .frame(width: inner, height: inner * 0.64)
@@ -283,9 +282,9 @@ private struct PlaylistTile: View {
         .sticker(palette.card, radius: 18, stroke: Theme.Stroke.thin, line: palette.line, shadow: palette.buttonShadow)
     }
 
-    private func cover(_ seed: String) -> some View {
-        BurstArtworkView(artwork: .placeholder(seed: seed))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    /// The page before shows the chart's first three.
+    private func cover(_ index: Int) -> some View {
+        StarterPicture(image: topCovers[index])
             .clipShape(.rect(cornerRadius: 6))
     }
 }
