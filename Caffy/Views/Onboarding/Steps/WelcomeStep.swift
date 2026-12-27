@@ -17,8 +17,8 @@ struct WelcomeStep: View {
             // comes before Caffy knows anyone's music.
             MemoryBurst(
                 photo: StarterPhoto.sunset,
-                artwork: topCovers[0],
-                tipArtwork: Array(topCovers.dropFirst())
+                artwork: topCovers[0].image,
+                tipArtwork: topCovers.dropFirst().map(\.image)
             )
         }
     }

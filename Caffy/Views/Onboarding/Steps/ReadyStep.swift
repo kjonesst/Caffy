@@ -121,8 +121,8 @@ private struct BuildingCollageVisual: View {
             // replayed and there are eras with covers of their own.
             MemoryBurst(
                 photo: StarterPhoto.sunset,
-                artwork: topCovers[0],
-                tipArtwork: Array(topCovers.dropFirst()),
+                artwork: topCovers[0].image,
+                tipArtwork: topCovers.dropFirst().map(\.image),
                 replaysOnTap: false
             )
             // Waits for the paper as it would for the launch splash, so none

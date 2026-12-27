@@ -104,8 +104,8 @@ struct MemoryBurst: View {
     ///   - replaysOnTap: Tapping the burst replays it.
     init(
         photo: Image = StarterPhoto.sunset,
-        artwork: Image = TopCovers.bundled[0],
-        tipArtwork: [Image] = Array(TopCovers.bundled.dropFirst()),
+        artwork: Image = TopCovers.bundled[0].image,
+        tipArtwork: [Image] = TopCovers.bundled.dropFirst().map(\.image),
         tentacleCount: Int = MemoryBurstStyle.tentacleCount,
         radius: Double = MemoryBurstStyle.radius,
         duration: Double = MemoryBurstStyle.duration,

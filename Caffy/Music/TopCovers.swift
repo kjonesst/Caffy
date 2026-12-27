@@ -16,12 +16,21 @@ nonisolated enum AlbumChart {
         URL(string: "https://rss.marketingtools.apple.com/api/v2/\(storefront)/music/most-played/\(albumCount)/albums.json")
     }
 
-    /// The addresses of the chart's different covers, highest album first.
-    static func covers(in reply: Data) throws -> [String] {
+    /// An album in the chart: its cover's address and its names.
+    struct Entry: Equatable {
+        let artwork: String
+        let names: AlbumNames
+    }
+
+    /// The chart's albums with different covers, highest first.
+    static func albums(in reply: Data) throws -> [Entry] {
         var seen = Set<String>()
         return try JSONDecoder().decode(Reply.self, from: reply).feed.results
-            .compactMap(\.artworkUrl100)
-            .filter { seen.insert($0).inserted }
+            .compactMap { album in
+                guard let artwork = album.artworkUrl100, let title = album.name, let artist = album.artistName else { return nil }
+                return Entry(artwork: artwork, names: AlbumNames(title: title, artist: artist))
+            }
+            .filter { seen.insert($0.artwork).inserted }
     }
 
     /// A cover's address at `side` pixels. Apple's picture server makes any
@@ -35,8 +44,25 @@ nonisolated enum AlbumChart {
         let feed: Feed
 
         struct Feed: Decodable { let results: [Album] }
-        struct Album: Decodable { let artworkUrl100: String? }
+        struct Album: Decodable {
+            let name: String?
+            let artistName: String?
+            let artworkUrl100: String?
+        }
     }
+}
+
+/// What an album is called and who it's by.
+nonisolated struct AlbumNames: Codable, Equatable, Sendable {
+    let title: String
+    let artist: String
+}
+
+/// A cover onboarding shows, with its album's names if it's a real one.
+struct AlbumCover: Equatable {
+    let image: Image
+    /// `nil` for the made-up covers bundled in the app.
+    var names: AlbumNames?
 }
 
 /// The album covers onboarding shows before Caffy knows the user's music.
@@ -51,7 +77,7 @@ nonisolated enum AlbumChart {
     /// The most covers any page shows.
     static let needed = 1 + MemoryBurstStyle.maxTipArtwork
     /// Made-up albums, from `tools/starter-covers`.
-    static let bundled = (1...needed).map { Image("StarterCover\($0)") }
+    static let bundled = (1...needed).map { AlbumCover(image: Image("StarterCover\($0)")) }
     /// The storefront used when the device's isn't known or has no chart.
     static let fallbackStorefront = "au"
     /// How old a kept chart can be before a newer one is loaded.
@@ -87,7 +113,7 @@ nonisolated enum AlbumChart {
         let kept = await cache.read()
         guard !Task.isCancelled else { return }
         if let kept, kept.images.count >= Self.needed {
-            covers = kept.images.map { Image(uiImage: $0) }
+            covers = zip(kept.images, kept.about.names).map { AlbumCover(image: Image(uiImage: $0), names: $1) }
             isLive = true
         }
 
@@ -101,11 +127,11 @@ nonisolated enum AlbumChart {
             guard let chart else { continue }
             if !isLive {
                 withAnimation(.easeInOut(duration: 0.4)) {
-                    covers = chart.map { Image(uiImage: $0.image) }
+                    covers = chart.map { AlbumCover(image: Image(uiImage: $0.image), names: $0.names) }
                 }
                 isLive = true
             }
-            await cache.write(chart.map(\.data), about: .init(storefront: own, sides: sides, savedAt: now))
+            await cache.write(chart.map(\.data), about: .init(storefront: own, sides: sides, names: chart.map(\.names), savedAt: now))
             return
         }
     }
@@ -129,6 +155,7 @@ nonisolated enum AlbumChart {
     private nonisolated struct Cover: Sendable {
         let data: Data
         let image: UIImage
+        let names: AlbumNames
     }
 
     /// A chart's first covers, one for each of `sides`. `nil` unless they all
@@ -137,17 +164,17 @@ nonisolated enum AlbumChart {
     private nonisolated static func chart(storefront: String, sides: [Int], fetch: @escaping Fetch) async -> [Cover]? {
         guard let url = AlbumChart.url(storefront: storefront),
               let reply = try? await fetch(url),
-              let artwork = try? AlbumChart.covers(in: reply), artwork.count >= sides.count
+              let albums = try? AlbumChart.albums(in: reply), albums.count >= sides.count
         else { return nil }
 
         return await withTaskGroup(of: (Int, Cover?).self) { group in
             for (index, side) in sides.enumerated() {
                 group.addTask {
-                    guard let url = AlbumChart.artwork(artwork[index], side: side),
+                    guard let url = AlbumChart.artwork(albums[index].artwork, side: side),
                           let data = try? await fetch(url),
                           let image = ArtworkImageLoader.downsample(data, maxPixelSide: side)
                     else { return (index, nil) }
-                    return (index, Cover(data: data, image: image))
+                    return (index, Cover(data: data, image: image, names: albums[index].names))
                 }
             }
             var covers: [Int: Cover] = [:]

@@ -13,15 +13,21 @@ struct TopCoversTests {
 
     // MARK: Reading the chart
 
-    @Test func readsDifferentCoversInOrder() throws {
-        let covers = try AlbumChart.covers(in: Self.reply(["a", "b", "a", "c"]))
+    @Test func readsAlbumsWithDifferentCoversInOrder() throws {
+        let albums = try AlbumChart.albums(in: Self.reply(["a", "b", "a", "c"]))
 
-        #expect(covers == ["a", "b", "c"].map { "https://art.example/\($0)/100x100bb.jpg" })
+        #expect(albums == ["a", "b", "c"].map { .init(artwork: "https://art.example/\($0)/100x100bb.jpg", names: Self.names($0)) })
+    }
+
+    @Test func leavesOutAlbumsWithoutNames() throws {
+        let reply = Data(#"{"feed":{"results":[{"name":"Album","artworkUrl100":"a"},{"artistName":"Artist","artworkUrl100":"b"}]}}"#.utf8)
+
+        #expect(try AlbumChart.albums(in: reply).isEmpty)
     }
 
     @Test func aBrokenReplyThrows() {
-        #expect(throws: (any Error).self) { try AlbumChart.covers(in: Data("<html>".utf8)) }
-        #expect(throws: (any Error).self) { try AlbumChart.covers(in: Data(#"{"feed":{}}"#.utf8)) }
+        #expect(throws: (any Error).self) { try AlbumChart.albums(in: Data("<html>".utf8)) }
+        #expect(throws: (any Error).self) { try AlbumChart.albums(in: Data(#"{"feed":{}}"#.utf8)) }
     }
 
     @Test func fillsInTheSize() {
@@ -60,6 +66,8 @@ struct TopCoversTests {
         #expect(store.isLive)
         #expect(store.covers.count == TopCovers.needed)
         #expect(store.covers != TopCovers.bundled)
+        // Each cover keeps its own album's names, whichever arrives first.
+        #expect(store.covers.map(\.names) == (1...7).map { Self.names("\($0)") })
         let asked = await web.asked
         #expect(asked.first == "https://rss.marketingtools.apple.com/api/v2/gb/music/most-played/25/albums.json")
         #expect(Set(asked.dropFirst()) == Set(zip(1..., Self.sides).map { "https://art.example/\($0)/\($1)x\($1)bb.jpg" }))
@@ -115,7 +123,23 @@ struct TopCoversTests {
 
         #expect(next.isLive)
         #expect(next.covers.count == TopCovers.needed)
+        #expect(next.covers.map(\.names) == (1...7).map { Self.names("\($0)") })
         #expect(await web.asked.isEmpty)
+    }
+
+    /// Covers kept by a version that didn't save names are loaded again.
+    @Test func coversKeptWithoutNamesAreLoadedAgain() async throws {
+        await store(Web()).load(sides: Self.sides, now: Self.start)
+        let about = cache.folder.appending(path: "About.json")
+        var saved = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: about)) as? [String: Any])
+        saved["names"] = nil
+        try JSONSerialization.data(withJSONObject: saved).write(to: about)
+
+        let next = store(Web())
+        await next.load(sides: Self.sides, now: Self.start)
+
+        #expect(next.covers.allSatisfy { $0.names != nil })
+        #expect(await cache.read()?.about.names.count == TopCovers.needed)
     }
 
     @Test func keptCoversShowWithNoConnection() async {
@@ -146,7 +170,7 @@ struct TopCoversTests {
     }
 
     @Test func keptCoversAreReplacedWhenTheCountryOrSizeNoLongerFits() {
-        let about = CoverCache.About(storefront: "gb", sides: [264, 90], savedAt: Self.start)
+        let about = CoverCache.About(storefront: "gb", sides: [264, 90], names: [], savedAt: Self.start)
 
         #expect(about.isCurrent(for: "gb", sides: [264, 90], now: Self.start))
         #expect(about.isCurrent(for: "gb", sides: [200, 90], now: Self.start))
@@ -175,6 +199,11 @@ struct TopCoversTests {
     @Test(arguments: (1...7).map { "StarterCover\($0)" } + ["Sunset", "Noodles", "Latte", "Cake", "Window"].map { "StarterPhoto\($0)" })
     func bundledPictureExists(name: String) {
         #expect(UIImage(named: name) != nil)
+    }
+
+    /// They're made up, so they never pass for real albums.
+    @Test func bundledCoversHaveNoNames() {
+        #expect(TopCovers.bundled.allSatisfy { $0.names == nil })
     }
 
     @Test func thereIsABundledCoverForEverySpot() {
@@ -216,8 +245,12 @@ struct TopCoversTests {
         }
     }
 
+    private nonisolated static func names(_ album: String) -> AlbumNames {
+        AlbumNames(title: "Album \(album)", artist: "Artist \(album)")
+    }
+
     private nonisolated static func reply(_ covers: [String]) -> Data {
-        let albums = covers.map { #"{"name":"Album","artworkUrl100":"https://art.example/\#($0)/100x100bb.jpg"}"# }
+        let albums = covers.map { #"{"name":"Album \#($0)","artistName":"Artist \#($0)","artworkUrl100":"https://art.example/\#($0)/100x100bb.jpg"}"# }
         return Data(#"{"feed":{"results":[\#(albums.joined(separator: ","))]}}"#.utf8)
     }
 

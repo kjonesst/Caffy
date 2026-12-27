@@ -10,6 +10,9 @@ nonisolated struct CoverCache: Sendable {
         let storefront: String
         /// Each cover's width in pixels.
         let sides: [Int]
+        /// Each cover's album. Covers kept before Caffy showed names have
+        /// none, so they don't decode and are loaded again.
+        let names: [AlbumNames]
         let savedAt: Date
 
         /// Whether they'd still do for `storefront`, at `sides` or smaller.
@@ -42,7 +45,7 @@ nonisolated struct CoverCache: Sendable {
             (try? Data(contentsOf: folder.appending(path: Self.coverName(index))))
                 .flatMap { ArtworkImageLoader.downsample($0, maxPixelSide: side) }
         }
-        return images.count == about.sides.count ? Kept(about: about, images: images) : nil
+        return images.count == about.sides.count && about.names.count == images.count ? Kept(about: about, images: images) : nil
     }
 
     /// Replaces the kept covers. A failure only means loading them again.

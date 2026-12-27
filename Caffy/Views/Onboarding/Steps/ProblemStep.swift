@@ -64,7 +64,10 @@ private enum SeparateAppsStyle {
     static let gapWidth = 40.0
     static let thumbCorner = 6.0
     static let coverSize = 26.0
+    static let rowHeight = 28.0
     static let labelFont = Font.custom(Theme.Weight.semibold.rawValue, fixedSize: 14)
+    static let titleFont = Font.custom(Theme.Weight.semibold.rawValue, fixedSize: 11)
+    static let artistFont = Font.custom(Theme.Weight.medium.rawValue, fixedSize: 10)
     static let captionFont = Font.custom(Theme.Weight.medium.rawValue, fixedSize: 11)
     static let photos = [StarterPhoto.noodles, StarterPhoto.latte, StarterPhoto.cake, StarterPhoto.window]
     static let songCount = 3
@@ -99,7 +102,7 @@ private struct SeparateAppsVisual: View {
             AppCard(label: OnboardingCopy.Problem.musicLabel, symbol: "music.note") {
                 VStack(alignment: .leading, spacing: 9) {
                     ForEach(0..<SeparateAppsStyle.songCount, id: \.self) { index in
-                        songRow(cover: topCovers[index])
+                        albumRow(topCovers[index])
                     }
                 }
                 caption(OnboardingCopy.Problem.musicCaption, symbol: "clock")
@@ -120,16 +123,33 @@ private struct SeparateAppsVisual: View {
             .clipShape(.rect(cornerRadius: SeparateAppsStyle.thumbCorner))
     }
 
-    private func songRow(cover: Image) -> some View {
+    /// An album with its real title and artist. The made-up covers, which only
+    /// show until Apple's chart arrives, have lines in their place.
+    private func albumRow(_ cover: AlbumCover) -> some View {
         HStack(spacing: 8) {
-            StarterPicture(image: cover)
+            StarterPicture(image: cover.image)
                 .frame(width: SeparateAppsStyle.coverSize, height: SeparateAppsStyle.coverSize)
                 .clipShape(.rect(cornerRadius: 4))
-            VStack(alignment: .leading, spacing: 5) {
-                Capsule().fill(Theme.ink.opacity(0.7)).frame(height: 5)
-                Capsule().fill(Theme.ink.opacity(0.25)).frame(height: 4).padding(.trailing, 24)
+            if let names = cover.names {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: names.title)
+                        .font(SeparateAppsStyle.titleFont)
+                        .foregroundStyle(Theme.ink)
+                    Text(verbatim: names.artist)
+                        .font(SeparateAppsStyle.artistFont)
+                        .foregroundStyle(Theme.inkSoft)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
+                    Capsule().fill(Theme.ink.opacity(0.7)).frame(height: 5)
+                    Capsule().fill(Theme.ink.opacity(0.25)).frame(height: 4).padding(.trailing, 24)
+                }
             }
         }
+        // The same height either way, so the card doesn't move when names arrive.
+        .frame(height: SeparateAppsStyle.rowHeight)
     }
 
     private func caption(_ text: LocalizedStringResource, symbol: String) -> some View {

@@ -171,7 +171,7 @@ private struct MomentEquationVisual: View {
 
             MomentPrint(
                 appIcon: "AppleMusicAppIcon",
-                fallback: topCovers[0],
+                fallback: topCovers[0].image,
                 caption: OnboardingCopy.HowItWorks.songTime,
                 width: printWidth
             )
@@ -284,7 +284,7 @@ private struct PlaylistTile: View {
 
     /// The page before shows the chart's first three.
     private func cover(_ index: Int) -> some View {
-        StarterPicture(image: topCovers[index])
+        StarterPicture(image: topCovers[index].image)
             .clipShape(.rect(cornerRadius: 6))
     }
 }
