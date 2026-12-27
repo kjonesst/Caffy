@@ -10,9 +10,10 @@ nonisolated enum PlaylistCovers {
 
     /// The covers of the playlists with these library ids, by id. A playlist
     /// that has none, or is gone from the library, is left out. Empty without
-    /// Apple Music access, which is never asked for here.
+    /// Apple Music access, which is never asked for here. `nil` when the
+    /// library couldn't be read, so covers already showing can be kept.
     @concurrent
-    static func load(playlistIDs: [String]) async -> [String: Artwork] {
+    static func load(playlistIDs: [String]) async -> [String: Artwork]? {
         guard !playlistIDs.isEmpty, MusicAuthorization.currentStatus == .authorized else { return [:] }
         var request = MusicLibraryRequest<Playlist>()
         request.filter(matching: \.id, memberOf: playlistIDs.map { MusicItemID($0) })
@@ -27,6 +28,7 @@ nonisolated enum PlaylistCovers {
             }
         } catch {
             logger.error("Reading playlist covers failed: \(String(describing: error), privacy: .public)")
+            return nil
         }
         // Counts only: says whether Apple Music gives covers it made itself.
         logger.info("Apple Music gave covers for \(covers.count) of \(playlistIDs.count) playlists")

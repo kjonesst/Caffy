@@ -7,18 +7,22 @@ import SwiftUI
 /// in from the left, the + and → appear, then the steps and the footnote
 /// drop into place. Continue works the whole time.
 ///
-/// It plays only once, ever. Coming back to the step (Back, or reopening the
-/// app mid-onboarding) shows the finished page straight away.
+/// It plays only once. Coming back to the step (Back, or reopening the app
+/// mid-onboarding) shows the finished page straight away. Only "Replay
+/// onboarding" in Profile (DEBUG) starts it afresh.
 struct HowItWorksStep: View {
+    /// Saved once the entrance has played.
+    static let entrancePlayedKey = "howItWorksEntrancePlayed"
+
     @Environment(OnboardingModel.self) private var model
     @Environment(\.caffySplashActive) private var splashActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @AppStorage(HowItWorksReveal.playedKey) private var entrancePlayed = false
+    @AppStorage(HowItWorksStep.entrancePlayedKey) private var entrancePlayed = false
     @State private var reveal: HowItWorksReveal
 
     init() {
-        let played = UserDefaults.standard.bool(forKey: HowItWorksReveal.playedKey)
+        let played = UserDefaults.standard.bool(forKey: Self.entrancePlayedKey)
         _reveal = State(initialValue: played ? .complete : HowItWorksReveal())
     }
 
@@ -94,9 +98,6 @@ private struct HowItWorksReveal {
     var footnote = false
 
     static let complete = HowItWorksReveal(copy: true, cardsLanded: 3, signs: true, steps: 3, footnote: true)
-
-    /// Set once the entrance has played. Delete it in UserDefaults to see it again.
-    static let playedKey = "howItWorksEntrancePlayed"
 
     var isComplete: Bool { footnote }
 }

@@ -462,6 +462,79 @@ struct EraPublisherTests {
         #expect(era.playlist?.isInAppleMusic == true)
     }
 
+    // MARK: - One lookup for every playlist
+
+    /// Saves a link to a playlist the user's library has, for an era that's gone.
+    private func addPublished(_ id: String, eraID: String) async throws {
+        await library.userCreate(id, name: id)
+        try PlaylistLedger(context: context).save(PlaylistLink(
+            playlistID: id, url: URL(string: "https://music.example/\(id)"), name: id, songIDs: [], publishedAt: .now
+        ), forEraID: eraID)
+    }
+
+    private func isMissing(_ eraID: String) throws -> Bool {
+        try PlaylistLedger(context: context).isMissingFromAppleMusic(forEraID: eraID)
+    }
+
+    @Test func aRefreshLooksEveryPlaylistUpAtOnce() async throws {
+        let (publisher, _) = publisher()
+        for number in 1...3 { try await addPublished("p.\(number)0", eraID: "e\(number)0") }
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(await library.calls == [
+            .find(ids: ["p.10", "p.20", "p.30"]), .fetch(id: "p.10"), .fetch(id: "p.20"), .fetch(id: "p.30")
+        ])
+    }
+
+    @Test func nothingIsLookedUpBeforeAnythingIsPublished() async throws {
+        let (publisher, _) = publisher()
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(await library.calls.isEmpty)
+    }
+
+    /// A deleted playlist is asked for alone once, and after that the shared
+    /// lookup is enough, until it's back.
+    @Test func aDeletedPlaylistIsConfirmedOnlyOnce() async throws {
+        let (publisher, _) = publisher()
+        try await addPublished("p.10", eraID: "e10")
+        await library.delete("p.10")
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(try isMissing("e10"))
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(await library.calls == [.find(ids: ["p.10"]), .fetch(id: "p.10"), .find(ids: ["p.10"])])
+
+        await library.userCreate("p.10", name: "p.10")
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(try !isMissing("e10"))
+    }
+
+    @Test func aPlaylistTheLookupOverlooksIsNotMarkedGone() async throws {
+        let (publisher, _) = publisher()
+        try await addPublished("p.10", eraID: "e10")
+        await library.overlook(["p.10"])
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(try !isMissing("e10"))
+    }
+
+    @Test func onePlaylistThatCantBeReadDoesntStopTheRest() async throws {
+        let (publisher, _) = publisher()
+        for number in 1...3 { try await addPublished("p.\(number)0", eraID: "e\(number)0") }
+        await library.makeUnreadable(["p.10"])
+        await library.delete("p.30")
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(try !isMissing("e10"))
+        #expect(await library.calls.contains(.fetch(id: "p.20")))
+        #expect(try isMissing("e30"))
+    }
+
     // MARK: - The profile's list
 
     private func listed() throws -> [String] {

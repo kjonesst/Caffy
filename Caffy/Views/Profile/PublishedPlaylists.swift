@@ -16,6 +16,9 @@ struct PublishedPlaylists: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var showsAll = false
+    @State private var timeAway = TimeAway()
+    /// How often the user has come back from being away (see `TimeAway`).
+    @State private var returns = 0
     /// Apple Music's covers, by playlist id. `nil` until looked for.
     @State private var covers: [String: Artwork]?
     /// Photos for playlists whose cover photo was never saved, by era id.
@@ -30,11 +33,31 @@ struct PublishedPlaylists: View {
         records.filter { $0.isMissingFromAppleMusic != true && $0.url != nil }
     }
 
-    /// What decides the covers. They're read again when the user comes back,
-    /// having perhaps just set one in Apple Music.
+    /// What decides the covers. They're read again when the user comes back
+    /// from being away, having perhaps just set one in Apple Music, but not
+    /// after a moment's interruption or when the order changes.
     private struct CoverRequest: Equatable {
-        let playlistIDs: [String]
-        let isActive: Bool
+        let playlistIDs: Set<String>
+        let returns: Int
+    }
+
+    /// The eras whose photo stands in for a cover: those of playlists with
+    /// neither a cover from Apple Music nor a saved cover photo.
+    static func erasNeedingPhoto(_ playlists: [PublishedPlaylistRecord], covered: Set<String>) -> [String] {
+        playlists.filter { $0.coverPhotoID == nil && !covered.contains($0.playlistID) }.map(\.eraID)
+    }
+
+    /// The highlight photos of the eras with these ids, by era id. Reads only
+    /// those eras.
+    static func highlightPhotos(ofEras eraIDs: [String], in context: ModelContext) -> [String: String] {
+        guard !eraIDs.isEmpty else { return [:] }
+        let ids = eraIDs.map(Optional.some)
+        let eras = (try? context.fetch(FetchDescriptor<Era>(predicate: #Predicate { ids.contains($0.eraID) }))) ?? []
+        var photos: [String: String] = [:]
+        for era in eras {
+            if let eraID = era.eraID { photos[eraID] = era.highlightMoment?.photoAssetIdentifier }
+        }
+        return photos
     }
 
     var body: some View {
@@ -54,9 +77,7 @@ struct PublishedPlaylists: View {
                         PublishedPlaylistRow(
                             record: record,
                             cover: covers?[record.playlistID],
-                            // Not before the covers are in, so a photo doesn't
-                            // show for a moment and then change.
-                            photoID: covers == nil ? nil : record.coverPhotoID ?? eraPhotos[record.eraID],
+                            photoID: photoID(for: record),
                             // The "See all" row follows the last one.
                             showsSeparator: record !== shown.last || playlists.count > Self.shortCount
                         )
@@ -72,12 +93,30 @@ struct PublishedPlaylists: View {
                 .followsDeviceAppearance()
             }
         }
-        .task(id: CoverRequest(playlistIDs: playlists.map(\.playlistID), isActive: scenePhase == .active)) {
-            guard scenePhase == .active else { return }
-            findEraPhotos(for: playlists)
-            let loaded = await PlaylistCovers.load(playlistIDs: playlists.map(\.playlistID))
-            if !Task.isCancelled { covers = loaded }
+        .onChange(of: scenePhase) { old, phase in
+            if timeAway.phaseChanged(from: old, to: phase) { returns += 1 }
         }
+        .task(id: CoverRequest(playlistIDs: Set(playlists.map(\.playlistID)), returns: returns)) {
+            let loaded = await PlaylistCovers.load(playlistIDs: playlists.map(\.playlistID))
+            guard !Task.isCancelled else { return }
+            // If they couldn't be read, the covers already showing stay.
+            let current = loaded ?? covers ?? [:]
+            // Caffy saves a playlist's cover photo only once it's in the
+            // cover album, so without that (say, no Photos access then) the
+            // era's highlight stands in, as it does in the cover guide.
+            eraPhotos = Self.highlightPhotos(
+                ofEras: Self.erasNeedingPhoto(playlists, covered: Set(current.keys)), in: modelContext
+            )
+            covers = current
+        }
+    }
+
+    /// Caffy's photo for a playlist, or `nil` while it isn't needed: before
+    /// the covers are in, so a photo doesn't show for a moment and then
+    /// change, and under a cover, where loading it would be wasted.
+    private func photoID(for record: PublishedPlaylistRecord) -> String? {
+        guard let covers, covers[record.playlistID] == nil else { return nil }
+        return record.coverPhotoID ?? eraPhotos[record.eraID]
     }
 
     /// Styled as `SongList`'s "See all" row.
@@ -99,19 +138,6 @@ struct PublishedPlaylists: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-    }
-
-    /// Caffy saves a playlist's cover photo only once it's in the cover
-    /// album, so without that (say, no Photos access then) the era's
-    /// highlight stands in, as it does in the cover guide.
-    private func findEraPhotos(for playlists: [PublishedPlaylistRecord]) {
-        let eraIDs = playlists.filter { $0.coverPhotoID == nil }.map(\.eraID)
-        guard !eraIDs.isEmpty else { return }
-        let eras = (try? modelContext.fetch(FetchDescriptor<Era>())) ?? []
-        for era in eras {
-            guard let eraID = era.eraID, eraIDs.contains(eraID) else { continue }
-            eraPhotos[eraID] = era.highlightMoment?.photoAssetIdentifier
-        }
     }
 }
 

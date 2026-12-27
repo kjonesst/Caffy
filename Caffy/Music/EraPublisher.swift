@@ -322,11 +322,12 @@ final class EraPublisher {
     /// Reads every playlist Caffy published and records, on each era, the
     /// songs the user added to it in Apple Music, so the app shows them too.
     ///
-    /// Reads the on-device library only, one playlist at a time, and never
-    /// writes to Apple Music. A playlist that's gone, or can't be read, is
-    /// skipped. For a playlist Caffy has no record of its tracks for
-    /// (published before they were recorded), the playlist as it is now
-    /// becomes the record, if it still has exactly the songs Caffy wrote.
+    /// Reads the on-device library only, and never writes to Apple Music. The
+    /// playlists are found with one lookup, then read one at a time. A
+    /// playlist that's gone, or can't be read, is skipped. For a playlist
+    /// Caffy has no record of its tracks for (published before they were
+    /// recorded), the playlist as it is now becomes the record, if it still
+    /// has exactly the songs Caffy wrote.
     ///
     /// Called while a refresh is running, it makes that one go round once more
     /// instead of reading alongside it: the running one may already have
@@ -347,13 +348,29 @@ final class EraPublisher {
 
     private func readAppleMusicAdditions() async {
         let ledger = PlaylistLedger(context: context)
-        guard let saved = try? ledger.links() else { return }
+        guard let saved = try? ledger.links(), !saved.isEmpty else { return }
+        let found: [String: FoundPlaylist]
+        do {
+            found = try await publisher.findPlaylists(ids: saved.map(\.link.playlistID))
+        } catch {
+            // Couldn't read the library (say, it isn't ready): leave every playlist as is.
+            Self.logger.error("Looking up the published playlists failed: \(String(describing: error), privacy: .public)")
+            return
+        }
         for (eraID, link) in saved where !(states[eraID]?.isBusy ?? false) {
             let fetched: PublishedPlaylist?
             do {
-                fetched = try await publisher.playlist(id: link.playlistID)
+                if let playlist = found[link.playlistID] {
+                    fetched = try await playlist.read()
+                } else if (try? ledger.isMissingFromAppleMusic(forEraID: eraID)) == true {
+                    fetched = nil
+                } else {
+                    // Newly gone. Ask for it alone before believing that,
+                    // since it hides the playlist from the profile.
+                    fetched = try await publisher.playlist(id: link.playlistID)
+                }
             } catch {
-                // Couldn't read it (offline, library not ready): leave it as is.
+                // Couldn't read it: leave it as is.
                 continue
             }
             guard let playlist = fetched else {
@@ -374,7 +391,7 @@ final class EraPublisher {
             }
             // Apple Music gave no link when it was published, but has one now.
             // Read again first: a tap may have saved a newer link meanwhile.
-            if let url = playlist.url, var current = try? ledger.link(forEraID: eraID),
+            if link.url == nil, let url = playlist.url, var current = try? ledger.link(forEraID: eraID),
                current.playlistID == link.playlistID, current.url == nil {
                 current.url = url
                 try? ledger.save(current, forEraID: eraID)

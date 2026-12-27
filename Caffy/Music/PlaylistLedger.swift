@@ -73,6 +73,11 @@ struct PlaylistLedger {
         if changed { try context.save() }
     }
 
+    /// Whether the era's playlist was already gone when Caffy last looked.
+    func isMissingFromAppleMusic(forEraID eraID: String) throws -> Bool {
+        try record(forEraID: eraID)?.isMissingFromAppleMusic == true
+    }
+
     /// Records whether the era's playlist is gone from the Apple Music
     /// library, on its record and on the era's playlist (if the era is in the
     /// database). A missing playlist has no songs added in Apple Music either.

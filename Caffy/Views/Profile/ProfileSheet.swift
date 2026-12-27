@@ -143,6 +143,8 @@ struct ProfileSheet: View {
             ProfileSectionTitle("Developer")
             developerButton("Replay onboarding", systemImage: "arrow.counterclockwise") {
                 dismiss()
+                // A fresh run, so the How it works entrance plays again.
+                UserDefaults.standard.removeObject(forKey: HowItWorksStep.entrancePlayedKey)
                 withAnimation(.easeInOut(duration: 0.4)) { hasOnboarded = false }
             }
             developerButton("Listening coverage", systemImage: "waveform") { showsCoverage = true }

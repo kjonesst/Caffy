@@ -5,7 +5,7 @@ import MusicKit
 /// `MusicLibrary`.
 ///
 /// Needs the MusicKit developer token and Apple Music access, and only works
-/// on a device with Sync Library on. Each call looks the playlist up again by
+/// on a device with Sync Library on. Playlists are always looked up by
 /// id, so a playlist renamed in Apple Music is still found.
 nonisolated struct LivePlaylistPublisher: PlaylistPublishing {
     var batchSize = MusicKitCatalog.defaultBatchSize
@@ -19,6 +19,21 @@ nonisolated struct LivePlaylistPublisher: PlaylistPublishing {
     func playlist(id: String) async throws -> PublishedPlaylist? {
         guard let playlist = try await Self.libraryPlaylist(id: id) else { return nil }
         return try await Self.published(playlist)
+    }
+
+    func findPlaylists(ids: [String]) async throws -> [String: FoundPlaylist] {
+        guard !ids.isEmpty else { return [:] }
+        var request = MusicLibraryRequest<Playlist>()
+        request.filter(matching: \.id, memberOf: ids.map { MusicItemID($0) })
+        var found: [String: FoundPlaylist] = [:]
+        var page: MusicItemCollection<Playlist>? = try await request.response().items
+        while let current = page {
+            for playlist in current {
+                found[playlist.id.rawValue] = FoundPlaylist { try await Self.published(playlist) }
+            }
+            page = current.hasNextBatch ? try await current.nextBatch() : nil
+        }
+        return found
     }
 
     func replaceTracks(of id: String, with catalogIDs: [String]) async throws -> PublishedPlaylist {

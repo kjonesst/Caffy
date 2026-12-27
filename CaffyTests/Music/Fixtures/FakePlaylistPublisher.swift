@@ -6,7 +6,9 @@ import Foundation
 actor FakePlaylistPublisher: PlaylistPublishing {
     enum Call: Equatable {
         case create(name: String, catalogIDs: [String])
+        /// One playlist read with its songs, whether or not it was found first.
         case fetch(id: String)
+        case find(ids: [String])
         case replaceTracks(id: String, catalogIDs: [String])
         case rename(id: String, name: String)
     }
@@ -15,9 +17,14 @@ actor FakePlaylistPublisher: PlaylistPublishing {
     private(set) var playlists: [String: PublishedPlaylist] = [:]
     private var nextID = 1
 
-    /// The calls that changed the library (everything but fetches).
+    /// The calls that changed the library (everything but reads).
     var writes: [Call] {
-        calls.filter { if case .fetch = $0 { false } else { true } }
+        calls.filter {
+            switch $0 {
+            case .fetch, .find: false
+            case .create, .replaceTracks, .rename: true
+            }
+        }
     }
 
     /// When on, writes report the playlist without its tracks, as Apple
@@ -82,9 +89,38 @@ actor FakePlaylistPublisher: PlaylistPublishing {
         failsFetches = fail
     }
 
+    /// Playlists that are found but whose songs can't be read.
+    private var unreadable: Set<String> = []
+
+    func makeUnreadable(_ ids: Set<String>) {
+        unreadable = ids
+    }
+
+    /// Playlists `findPlaylists` leaves out although they're in the library.
+    private var overlooked: Set<String> = []
+
+    func overlook(_ ids: Set<String>) {
+        overlooked = ids
+    }
+
+    func findPlaylists(ids: [String]) async throws -> [String: FoundPlaylist] {
+        calls.append(.find(ids: ids))
+        if failsFetches { throw URLError(.notConnectedToInternet) }
+        var found: [String: FoundPlaylist] = [:]
+        for id in ids where playlists[id] != nil && !overlooked.contains(id) {
+            found[id] = FoundPlaylist {
+                guard let playlist = try await self.playlist(id: id) else {
+                    throw PlaylistPublishingError.playlistNotFound(id: id)
+                }
+                return playlist
+            }
+        }
+        return found
+    }
+
     func playlist(id: String) async throws -> PublishedPlaylist? {
         calls.append(.fetch(id: id))
-        if failsFetches { throw URLError(.notConnectedToInternet) }
+        if failsFetches || unreadable.contains(id) { throw URLError(.notConnectedToInternet) }
         let playlist = playlists[id]
         if isHeld { await withCheckedContinuation { waiting.append($0) } }
         return playlist
