@@ -102,6 +102,10 @@ enum OnboardingStyle {
     static let paperAnimation = Animation.timingCurve(0.3, 0.1, 0.1, 1, duration: 0.7).delay(0.12)
     static let textInDelay = 0.6
     static let textInAnimation = Animation.easeOut(duration: 0.3).delay(textInDelay)
+    /// On the last step the paper lands, the burst plays on it, and then the
+    /// text comes in. The first is `paperAnimation`'s delay and duration.
+    static let paperLandedDelay = 0.82
+    static let burstLeadDelay = 0.5
     /// From one scene to the next: the old drawing drops behind the paper, the
     /// sky changes, and the new one comes up. The old one drops with the paper
     /// but further, so no gap opens under it.
@@ -109,6 +113,10 @@ enum OnboardingStyle {
     static let skyAnimation = Animation.easeInOut(duration: 0.5).delay(0.2)
     static let sceneRiseDelay = 0.38
     static let sceneRiseAnimation = Animation.smooth(duration: 0.55).delay(sceneRiseDelay)
+    /// When the new drawing is all but up, so anything on it can start moving.
+    static let sceneRisenDelay = sceneRiseDelay + 0.45
+    /// The birds flying on to the next step, a little slower than the paper.
+    static let birdsAnimation = Animation.smooth(duration: 1).delay(0.12)
     /// A drawing the paper covers stays put until it's out of sight.
     static let sceneCoveredAnimation = Animation.linear(duration: 0.01).delay(1)
     /// The button's sun rolling to the next step.

@@ -33,6 +33,15 @@ struct OnboardingStage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        // Read out here, since the stage itself ignores the safe area.
+        GeometryReader { screen in
+            stage(safeAreaTop: screen.safeAreaInsets.top)
+                .ignoresSafeArea()
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func stage(safeAreaTop: Double) -> some View {
         GeometryReader { proxy in
             let space = spaces.last { $0.step == model.step }
             ZStack {
@@ -42,7 +51,8 @@ struct OnboardingStage: View {
                     scene: OnboardingScene(step: model.step, permissions: permissions),
                     arrival: arrival,
                     space: space.map { proxy[$0.bounds] } ?? .zero,
-                    size: proxy.size
+                    size: proxy.size,
+                    safeAreaTop: safeAreaTop
                 )
                 // A new stage for every step fades as a whole.
                 .id(reduceMotion ? model.step : nil)
@@ -50,8 +60,6 @@ struct OnboardingStage: View {
             }
             .animation(reduceMotion ? OnboardingStyle.calmStepAnimation : nil, value: model.step)
         }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
     }
 
     private var arrival: OnboardingScene.Arrival {
@@ -68,6 +76,7 @@ private struct OnboardingStageLayers: View {
     /// The scene's place, from the top of the screen.
     let space: CGRect
     let size: CGSize
+    let safeAreaTop: Double
 
     /// Keeps the sky as it is while the paper covers it.
     @State private var lastScene: OnboardingScene?
@@ -79,6 +88,7 @@ private struct OnboardingStageLayers: View {
         ZStack(alignment: .top) {
             sky
             ZStack(alignment: .top) {
+                birds
                 if let scene { drawing(scene) }
             }
             // A drawing on its way out keeps the transition it came with, so
@@ -111,6 +121,21 @@ private struct OnboardingStageLayers: View {
             }
         }
         .animation(arrival == .swapped && !reduceMotion ? OnboardingStyle.skyAnimation : nil, value: scene?.kind)
+    }
+
+    // MARK: Birds
+
+    /// One pair for the beach and the step after it, so between the two they
+    /// fly from one place to the other. To or from any other step they come
+    /// and go with the beach.
+    @ViewBuilder private var birds: some View {
+        if colorScheme == .light, let scene, let place = scene.birds(in: space, safeAreaTop: safeAreaTop) {
+            SkyBirds(place: place)
+                // Like the paper: only a new step flies them.
+                .animation(reduceMotion ? nil : OnboardingStyle.birdsAnimation, value: step)
+                .frame(width: size.width, height: size.height)
+                .transition(.asymmetric(insertion: entrance(of: scene), removal: .move(edge: .bottom)))
+        }
     }
 
     // MARK: Drawing

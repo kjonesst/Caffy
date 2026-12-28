@@ -12,8 +12,13 @@ struct ReadyStep: View {
     /// Both `nil` in previews.
     @Environment(EraReveal.self) private var reveal: EraReveal?
     @Environment(AppDatabase.self) private var database: AppDatabase?
+    /// The burst has had its moment, so the text can come in.
+    @State private var burstUnderway = false
 
     private typealias Copy = OnboardingCopy.Ready
+
+    /// Only the collage holds the text back.
+    private var textRevealed: Bool { burstUnderway || scene != nil }
 
     /// `nil` when everything is on, which shows the collage instead.
     private var scene: OnboardingScene? { OnboardingScene(step: .ready, permissions: permissions) }
@@ -40,12 +45,14 @@ struct ReadyStep: View {
             message: message,
             visualStyle: scene == nil ? .inset : .scene,
             visualMinHeight: scene == nil ? OnboardingStyle.heroMinHeight : OnboardingStyle.visualMinHeight,
+            copyRevealed: textRevealed,
             primary: OnboardingAction(title: Copy.button, systemImage: "arrow.right", action: model.finish),
             secondary: secondary
         ) {
-            BuildingCollageVisual()
+            BuildingCollageVisual(captionRevealed: burstUnderway) { burstUnderway = true }
         } content: {
             ReadyChecklist(items: checklist)
+                .revealed(textRevealed, delay: 0.16)
         }
         // Again when the user comes back from Settings with everything on.
         .task(id: outcome) {
@@ -110,10 +117,15 @@ struct ReadyStep: View {
 /// The memory burst, with a line underneath stepping through what Caffy is
 /// doing. The sync doesn't say how far it is, so the stages are timed.
 private struct BuildingCollageVisual: View {
+    let captionRevealed: Bool
+    /// The burst has been playing long enough for the text to join it.
+    let onBurstUnderway: () -> Void
+
     @State private var stage = 0
     /// The paper has slid up over the last scene.
     @State private var paperLanded = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.caffySplashActive) private var splashActive
     @Environment(\.topCovers) private var topCovers
     /// `nil` in previews.
@@ -139,14 +151,21 @@ private struct BuildingCollageVisual: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reveal?.burstFrame = $0 }
 
             BuildingCaption(stage: stage)
+                .revealed(captionRevealed)
                 .padding(.bottom, 8)
         }
         // VoiceOver hears one steady description, not every stage change.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(Copy.building))
         .task {
-            try? await Task.sleep(for: .seconds(OnboardingStyle.textInDelay))
+            // With Reduce Motion no paper slides and the burst stands still, so
+            // it all fades in together.
+            if !reduceMotion { try? await Task.sleep(for: .seconds(OnboardingStyle.paperLandedDelay)) }
+            guard !Task.isCancelled else { return }
             paperLanded = true
+            if !reduceMotion { try? await Task.sleep(for: .seconds(OnboardingStyle.burstLeadDelay)) }
+            guard !Task.isCancelled else { return }
+            onBurstUnderway()
             for next in Copy.buildingStages.indices.dropFirst() {
                 try? await Task.sleep(for: .seconds(Self.stageDuration))
                 guard !Task.isCancelled else { return }

@@ -25,6 +25,11 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
         /// Leaves room for a drawn scene, up behind the top bar and the status
         /// bar. `OnboardingStage` draws it there, so `visual` isn't used.
         case scene
+        /// The same between the title and the message: the title stands on the
+        /// scene's sky, and the paper starts under the drawing.
+        case sceneBelowTitle
+
+        var leadsWithTitle: Bool { self == .belowTitle || self == .sceneBelowTitle }
     }
 
     let title: LocalizedStringResource
@@ -35,6 +40,9 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
     let visualMinHeight: Double
     /// False hides the title and message, so a step can fade them in itself.
     let copyRevealed: Bool
+    /// What VoiceOver reads for a scene that shows something worth hearing.
+    /// The drawing itself is hidden from it.
+    let sceneLabel: LocalizedStringResource?
     let primary: OnboardingAction
     let secondary: OnboardingAction?
     let visual: Visual
@@ -51,6 +59,7 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
         visualStyle: VisualStyle = .inset,
         visualMinHeight: Double = OnboardingStyle.visualMinHeight,
         copyRevealed: Bool = true,
+        sceneLabel: LocalizedStringResource? = nil,
         primary: OnboardingAction,
         secondary: OnboardingAction? = nil,
         @ViewBuilder visual: () -> Visual,
@@ -62,6 +71,7 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
         self.visualStyle = visualStyle
         self.visualMinHeight = visualMinHeight
         self.copyRevealed = copyRevealed
+        self.sceneLabel = sceneLabel
         self.primary = primary
         self.secondary = secondary
         self.visual = visual()
@@ -74,10 +84,11 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if visualStyle == .belowTitle {
+                    if visualStyle.leadsWithTitle {
                         // Up to this much air over the title; less on a small screen.
                         Color.clear.frame(minHeight: OnboardingStyle.copySpacing, maxHeight: OnboardingStyle.leadingTitleTopSpace)
                         titleText
+                            .background { titleSky }
                             .revealed(copyRevealed)
                             .padding(.horizontal, OnboardingStyle.horizontalPadding)
                     }
@@ -114,19 +125,45 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
             visual
                 .frame(maxWidth: .infinity, minHeight: visualMinHeight, maxHeight: .infinity)
         case .scene:
-            Color.clear
-                .frame(maxWidth: .infinity, minHeight: visualMinHeight + insets.top, maxHeight: .infinity)
-                .anchorPreference(key: OnboardingSceneSpaceKey.self, value: .bounds) {
-                    [OnboardingSceneSpace(step: step, bounds: $0)]
-                }
+            sceneSpace(minHeight: visualMinHeight + insets.top)
                 .padding(.top, -insets.top)
                 .padding(.bottom, OnboardingStyle.sceneBottomSpacing)
+        case .sceneBelowTitle:
+            sceneSpace(minHeight: visualMinHeight)
+                .padding(.top, OnboardingStyle.contentTopSpacing)
+                .padding(.bottom, OnboardingStyle.sceneBottomSpacing)
+        }
+    }
+
+    /// Clear sky behind a title that stands on it, so no star touches a letter.
+    @ViewBuilder private var titleSky: some View {
+        if visualStyle == .sceneBelowTitle, colorScheme == .dark {
+            OnboardingScene.lockScreen.sky(in: SceneColors.colors(for: colorScheme))
+                .padding(-10)
+                .blur(radius: 5)
+        }
+    }
+
+    /// Room for the drawing, which `OnboardingStage` puts here.
+    @ViewBuilder private func sceneSpace(minHeight: Double) -> some View {
+        let space = Color.clear
+            .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: .infinity)
+            .anchorPreference(key: OnboardingSceneSpaceKey.self, value: .bounds) {
+                [OnboardingSceneSpace(step: step, bounds: $0)]
+            }
+        if let sceneLabel {
+            space
+                .accessibilityElement()
+                .accessibilityLabel(Text(sceneLabel))
+                .accessibilityAddTraits(.isImage)
+        } else {
+            space
         }
     }
 
     private var copy: some View {
         VStack(alignment: .leading, spacing: OnboardingStyle.copySpacing) {
-            if visualStyle != .belowTitle {
+            if !visualStyle.leadsWithTitle {
                 titleText
                     .revealed(copyRevealed)
             }
@@ -224,6 +261,8 @@ extension OnboardingLayout where Visual == EmptyView {
         title: LocalizedStringResource,
         message: LocalizedStringResource? = nil,
         sceneMinHeight: Double,
+        leadsWithTitle: Bool = false,
+        sceneLabel: LocalizedStringResource? = nil,
         primary: OnboardingAction,
         secondary: OnboardingAction? = nil,
         @ViewBuilder content: () -> Content
@@ -231,8 +270,9 @@ extension OnboardingLayout where Visual == EmptyView {
         self.init(
             title: title,
             message: message,
-            visualStyle: .scene,
+            visualStyle: leadsWithTitle ? .sceneBelowTitle : .scene,
             visualMinHeight: sceneMinHeight,
+            sceneLabel: sceneLabel,
             primary: primary,
             secondary: secondary,
             visual: { EmptyView() },
@@ -241,7 +281,7 @@ extension OnboardingLayout where Visual == EmptyView {
     }
 }
 
-private extension View {
+extension View {
     /// Fades and lifts the view into place when `shown` turns true.
     func revealed(_ shown: Bool, delay: Double = 0) -> some View {
         modifier(RevealModifier(shown: shown, delay: delay))

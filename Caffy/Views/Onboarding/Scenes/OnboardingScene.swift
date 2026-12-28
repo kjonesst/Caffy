@@ -5,13 +5,14 @@ enum OnboardingScene: Equatable {
     case road
     case crowd
     case sunset
+    case lockScreen
     /// The last step, when something is still off.
     case missingPrints(hasPhotos: Bool, hasMusic: Bool)
 
     /// What a step opens with. `nil` where the paper covers the whole screen.
     init?(step: OnboardingStep, permissions: PermissionsManager) {
         switch step {
-        case .welcome, .problem, .howItWorks, .notifications:
+        case .welcome, .problem, .howItWorks:
             return nil
         case .privacy:
             self = .road
@@ -19,6 +20,8 @@ enum OnboardingScene: Equatable {
             self = .crowd
         case .photos:
             self = .sunset
+        case .notifications:
+            self = .lockScreen
         case .ready:
             let hasPhotos = permissions.photos.isGranted
             let hasMusic = permissions.music == .authorized
@@ -29,13 +32,14 @@ enum OnboardingScene: Equatable {
     }
 
     /// Which drawing it is, whatever it shows.
-    enum Kind { case road, crowd, sunset, missingPrints }
+    enum Kind { case road, crowd, sunset, lockScreen, missingPrints }
 
     var kind: Kind {
         switch self {
         case .road: .road
         case .crowd: .crowd
         case .sunset: .sunset
+        case .lockScreen: .lockScreen
         case .missingPrints: .missingPrints
         }
     }
@@ -44,14 +48,24 @@ enum OnboardingScene: Equatable {
         switch self {
         case .road: colors.roadSky
         case .crowd: colors.crowdWall
-        case .sunset: colors.sunsetSky
+        // The lock screen keeps the sky the beach leaves behind.
+        case .sunset, .lockScreen: colors.sunsetSky
         case .missingPrints: colors.printsWall
         }
     }
 
     /// Out of doors, so in dark mode there are stars. The others play in front
     /// of a wall.
-    var hasStars: Bool { self == .road || self == .sunset }
+    var hasStars: Bool { self == .road || self == .sunset || self == .lockScreen }
+
+    /// Where the birds fly by day (see `SkyBirds`). `nil` where there are none.
+    func birds(in space: CGRect, safeAreaTop: Double) -> SkyBirds.Place? {
+        switch self {
+        case .sunset: SkyBirds.overBeach(in: space)
+        case .lockScreen: SkyBirds.inCorner(below: safeAreaTop)
+        case .road, .crowd, .missingPrints: nil
+        }
+    }
 
     /// How a scene comes on stage.
     enum Arrival {
@@ -68,6 +82,7 @@ enum OnboardingScene: Equatable {
         case .road: RoadScene()
         case .crowd: CrowdScene(arrival: arrival)
         case .sunset: SunsetScene(arrival: arrival)
+        case .lockScreen: LockScreenScene(arrival: arrival)
         case .missingPrints(let hasPhotos, let hasMusic): MissingPrintsScene(hasPhotos: hasPhotos, hasMusic: hasMusic)
         }
     }

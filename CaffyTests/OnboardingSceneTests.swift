@@ -16,9 +16,14 @@ struct OnboardingSceneTests {
         #expect(Self.scene(.howItWorks) == nil)
     }
 
-    /// Its lock screen stands on the paper.
-    @Test func notificationsHaveNoScene() {
-        #expect(Self.scene(.notifications, .allGranted) == nil)
+    /// Only the paper and the drawings move between Photos and Notifications.
+    @Test func notificationsKeepThePhotosSky() {
+        #expect(Self.scene(.notifications, .allGranted) == .lockScreen)
+        #expect(OnboardingScene.lockScreen.hasStars == OnboardingScene.sunset.hasStars)
+        for scheme in [ColorScheme.light, .dark] {
+            let colors = SceneColors.colors(for: scheme)
+            #expect(OnboardingScene.lockScreen.sky(in: colors) == OnboardingScene.sunset.sky(in: colors))
+        }
     }
 
     @Test func middleStepsHaveTheirOwnScene() {
@@ -73,9 +78,22 @@ struct OnboardingSceneTests {
         #expect(model.step == .photos)
     }
 
+    /// The beach's birds stay for the lock screen, up in the corner.
+    @Test func birdsFlyFromTheBeachToTheCorner() throws {
+        let space = CGRect(x: 0, y: 0, width: 390, height: 400)
+        let beach = try #require(OnboardingScene.sunset.birds(in: space, safeAreaTop: 47))
+        let corner = try #require(OnboardingScene.lockScreen.birds(in: space, safeAreaTop: 47))
+        #expect(space.contains(beach.center))
+        #expect(corner.center.y < beach.center.y)
+        #expect(corner.center.x < space.width / 2)
+        #expect(OnboardingScene.road.birds(in: space, safeAreaTop: 47) == nil)
+        #expect(OnboardingScene.crowd.birds(in: space, safeAreaTop: 47) == nil)
+    }
+
     @Test func onlyOutdoorScenesHaveStars() {
         #expect(OnboardingScene.road.hasStars)
         #expect(OnboardingScene.sunset.hasStars)
+        #expect(OnboardingScene.lockScreen.hasStars)
         #expect(!OnboardingScene.crowd.hasStars)
         #expect(!OnboardingScene.missingPrints(hasPhotos: false, hasMusic: false).hasStars)
     }

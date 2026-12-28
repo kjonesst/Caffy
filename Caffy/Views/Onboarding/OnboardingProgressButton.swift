@@ -35,7 +35,9 @@ struct OnboardingProgressButton: View {
                 label
                     .foregroundStyle(isOverFill ? Theme.onAccent : palette.buttonLabel)
                     .animation(.easeOut(duration: 0.25), value: isOverFill)
-                Spacer(minLength: 8)
+                // Enough for the fill's wavy front, even beside a label that
+                // takes all the room there is.
+                Spacer(minLength: 14)
                 if let systemImage = action.systemImage {
                     // White throughout: on the red, and on the sun, which
                     // comes to rest behind it on the last step. The moon is too
@@ -75,6 +77,10 @@ struct OnboardingProgressButton: View {
             }
             .font(Theme.text(OnboardingStyle.buttonTextSize, weight: .bold, relativeTo: .title3))
             .tracking(-0.2)
+            // At the largest text sizes "notifications" is wider than the
+            // button. It shrinks to fit two lines rather than break mid-word.
+            .lineLimit(2)
+            .minimumScaleFactor(0.5)
     }
 
     private func fill(palette: OnboardingStyle.Palette) -> some View {
