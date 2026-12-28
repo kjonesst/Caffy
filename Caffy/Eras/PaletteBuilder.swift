@@ -209,22 +209,8 @@ nonisolated enum PaletteBuilder {
         sampler: some ColorSampler,
         maxConcurrent: Int
     ) async -> [String: [Swatch]] {
-        await withTaskGroup(of: (String, [Swatch]?).self) { group in
-            var next = 0
-            func startNext() {
-                let id = ids[next]
-                next += 1
-                group.addTask {
-                    (id, await sampler.pixels(ofPhoto: id).map(ColorQuantizer.swatches(in:)))
-                }
-            }
-            for _ in 0..<min(max(maxConcurrent, 1), ids.count) { startNext() }
-            var found: [String: [Swatch]] = [:]
-            while let (id, swatches) = await group.next() {
-                found[id] = swatches
-                if next < ids.count { startNext() }
-            }
-            return found
+        await PhotoReads.read(ids, atMost: maxConcurrent) { id in
+            await sampler.pixels(ofPhoto: id).map(ColorQuantizer.swatches(in:))
         }
     }
 }

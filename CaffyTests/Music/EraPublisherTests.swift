@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftData
 import Testing
 @testable import Caffy
@@ -97,6 +98,52 @@ struct EraPublisherTests {
         _ = await listen(publisher, to: era)
 
         #expect(await library.writes.last == .rename(id: "p.1", name: "Spring in Hobart · 2026"))
+    }
+
+    // MARK: - Names already in Apple Music
+
+    @Test func aNameAnotherPlaylistHasIsNotUsedAgain() async throws {
+        let era = try insertEra()
+        era.playlist?.name = "Spring at home · 2026"
+        await library.userCreate("mine", name: "spring at home · 2026")
+        let (publisher, _) = publisher()
+
+        _ = await listen(publisher, to: era)
+        let name = try #require(await library.playlists["p.1"]?.name)
+        #expect(name.hasPrefix("Spring at home · ") && EraContent.nameKey(name) != EraContent.nameKey("Spring at home · 2026"))
+
+        // It keeps that name, and nothing is written again.
+        _ = await listen(publisher, to: era)
+        #expect(await library.writes.count == 1)
+        #expect(publisher.stepsTaken["e1"] == [])
+
+        // Once the name is free, the next tap uses it.
+        await library.delete("mine")
+        _ = await listen(publisher, to: era)
+        #expect(await library.writes.last == .rename(id: "p.1", name: "Spring at home · 2026"))
+    }
+
+    @Test func aRenameNeverMakesTwoTheSame() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.userCreate("mine", name: "Spring in Hobart · 2026")
+        era.title = "Spring in Hobart"
+        era.playlist?.name = "Spring in Hobart · 2026"
+
+        _ = await listen(publisher, to: era)
+        let names = await library.playlists.values.map { EraContent.nameKey($0.name) }
+        #expect(names.count == 2 && Set(names).count == 2)
+        #expect(await library.playlists["mine"]?.name == "Spring in Hobart · 2026")
+    }
+
+    @Test func thereIsAlwaysAFreeName() async throws {
+        let (publisher, _) = publisher()
+        for index in 0..<6 {
+            _ = await listen(publisher, to: try insertEra(eraID: "e\(index)"))
+        }
+        let names = await library.playlists.values.map { EraContent.nameKey($0.name) }
+        #expect(names.count == 6 && Set(names).count == 6)
     }
 
     @Test func thePlaylistIsCalledItsOwnNameNotTheCardsTitle() async throws {
@@ -284,6 +331,22 @@ struct EraPublisherTests {
         #expect(!EraPublisher.canListen(to: try insertEra(eraID: nil)))
     }
 
+    /// Every listen button asks on each redraw, so it goes by the saved count
+    /// rather than building the playlist.
+    @Test func theSavedSongCountDecidesWhetherToOfferListening() throws {
+        let counted = try insertEra([], eraID: "e1")
+        counted.songCount = 3
+        #expect(EraPublisher.canListen(to: counted))
+
+        let empty = try insertEra(eraID: "e2")
+        empty.songCount = 0
+        #expect(!EraPublisher.canListen(to: empty))
+
+        // A playlist still in Apple Music can be opened, songs or not.
+        empty.playlist?.appleMusicID = "p.1"
+        #expect(EraPublisher.canListen(to: empty))
+    }
+
     /// Sample eras are built by the real pipeline, so they have an id and
     /// songs, but the songs are made up.
     @Test func sampleErasNeverOfferListeningOrPublish() async throws {
@@ -350,6 +413,191 @@ struct EraPublisherTests {
         // Three more asks while it ran make one more round.
         #expect(await fetches() == before + 2)
         #expect(era.playlist?.addedInAppleMusic?.map(\.title) == ["Title 9"])
+    }
+
+    // MARK: - Playlists deleted in Apple Music
+
+    @Test func aPlaylistDeletedInAppleMusicIsNoticedOnRefresh() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.userSetTracks(of: "p.1", to: ["1", "2", "9"])
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(publisher.newAdditions(for: era) == 1)
+
+        await library.delete("p.1")
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(era.playlist?.isInAppleMusic == false)
+        #expect(era.playlist?.addedInAppleMusic == [])
+        #expect(publisher.newAdditions(for: era) == 0)
+        #expect(EraListenButton.display(for: .idle, hasPlaylist: era.playlist?.isInAppleMusic ?? false) == .ready)
+        // The link is kept, so a wrong answer can't make a duplicate.
+        #expect(try PlaylistLedger(context: context).link(forEraID: "e1")?.playlistID == "p.1")
+        #expect(await library.writes.count == 1)
+    }
+
+    @Test func aRemadePlaylistIsShownAgain() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.delete("p.1")
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        let result = try #require(await listen(publisher, to: era))
+
+        #expect(result.isFirstPublish)
+        #expect(era.playlist?.appleMusicID == "p.2")
+        #expect(era.playlist?.isInAppleMusic == true)
+    }
+
+    @Test func anUnreadablePlaylistIsNotMarkedGone() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.failFetches(true)
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(era.playlist?.isInAppleMusic == true)
+    }
+
+    // MARK: - One lookup for every playlist
+
+    /// Saves a link to a playlist the user's library has, for an era that's gone.
+    private func addPublished(_ id: String, eraID: String) async throws {
+        await library.userCreate(id, name: id)
+        try PlaylistLedger(context: context).save(PlaylistLink(
+            playlistID: id, url: URL(string: "https://music.example/\(id)"), name: id, songIDs: [], publishedAt: .now
+        ), forEraID: eraID)
+    }
+
+    private func isMissing(_ eraID: String) throws -> Bool {
+        try PlaylistLedger(context: context).isMissingFromAppleMusic(forEraID: eraID)
+    }
+
+    @Test func aRefreshLooksEveryPlaylistUpAtOnce() async throws {
+        let (publisher, _) = publisher()
+        for number in 1...3 { try await addPublished("p.\(number)0", eraID: "e\(number)0") }
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(await library.calls == [
+            .find(ids: ["p.10", "p.20", "p.30"]), .fetch(id: "p.10"), .fetch(id: "p.20"), .fetch(id: "p.30")
+        ])
+    }
+
+    @Test func nothingIsLookedUpBeforeAnythingIsPublished() async throws {
+        let (publisher, _) = publisher()
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(await library.calls.isEmpty)
+    }
+
+    /// A deleted playlist is asked for alone once, and after that the shared
+    /// lookup is enough, until it's back.
+    @Test func aDeletedPlaylistIsConfirmedOnlyOnce() async throws {
+        let (publisher, _) = publisher()
+        try await addPublished("p.10", eraID: "e10")
+        await library.delete("p.10")
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(try isMissing("e10"))
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(await library.calls == [.find(ids: ["p.10"]), .fetch(id: "p.10"), .find(ids: ["p.10"])])
+
+        await library.userCreate("p.10", name: "p.10")
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(try !isMissing("e10"))
+    }
+
+    @Test func aPlaylistTheLookupOverlooksIsNotMarkedGone() async throws {
+        let (publisher, _) = publisher()
+        try await addPublished("p.10", eraID: "e10")
+        await library.overlook(["p.10"])
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(try !isMissing("e10"))
+    }
+
+    @Test func onePlaylistThatCantBeReadDoesntStopTheRest() async throws {
+        let (publisher, _) = publisher()
+        for number in 1...3 { try await addPublished("p.\(number)0", eraID: "e\(number)0") }
+        await library.makeUnreadable(["p.10"])
+        await library.delete("p.30")
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(try !isMissing("e10"))
+        #expect(await library.calls.contains(.fetch(id: "p.20")))
+        #expect(try isMissing("e30"))
+    }
+
+    // MARK: - The profile's list
+
+    private func listed() throws -> [String] {
+        let newestFirst = FetchDescriptor<PublishedPlaylistRecord>(sortBy: [SortDescriptor(\.publishedAt, order: .reverse)])
+        return PublishedPlaylists.listed(try context.fetch(newestFirst)).map(\.playlistID)
+    }
+
+    @Test func aDeletedPlaylistLeavesTheProfileUntilRemade() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        #expect(try listed().isEmpty)
+        _ = await listen(publisher, to: era)
+        #expect(try listed() == ["p.1"])
+
+        await library.delete("p.1")
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(try listed().isEmpty)
+
+        _ = await listen(publisher, to: era)
+        #expect(try listed() == ["p.2"])
+    }
+
+    @Test func anUnreadablePlaylistStaysOnTheProfile() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        await library.failFetches(true)
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(try listed() == ["p.1"])
+    }
+
+    /// A tap has nothing to open without a link, so the playlist is listed
+    /// once Apple Music gives one.
+    @Test func aPlaylistWithoutALinkIsListedOnceItHasOne() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let ledger = PlaylistLedger(context: context)
+        var link = try #require(try ledger.link(forEraID: "e1"))
+        let url = link.url
+        link.url = nil
+        try ledger.save(link, forEraID: "e1")
+        #expect(try listed().isEmpty)
+
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(try listed() == ["p.1"])
+        #expect(era.playlist?.appleMusicURL == url)
+    }
+
+    @Test func anEraWithNoSongsAndADeletedPlaylistOffersNothing() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        era.addedSongs = []
+        #expect(EraPublisher.canListen(to: era))
+
+        await library.delete("p.1")
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        #expect(!EraPublisher.canListen(to: era))
     }
 
     @Test func nothingIsReadWithoutMusicAccess() async throws {
@@ -539,10 +787,46 @@ struct EraPublisherTests {
         #expect(publisher.newAdditions(for: era) == 1)
     }
 
+    /// A refresh goes through every published playlist, and any write to the
+    /// counts redraws every listen button.
+    @Test func aRefreshThatFindsNothingNewRedrawsNoButtons() async throws {
+        let era = try insertEra()
+        let (publisher, _) = publisher()
+        _ = await listen(publisher, to: era)
+        let playlistID = try #require(era.playlist?.appleMusicID)
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9"])
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+
+        let redraws = Redraws()
+        redraws.watch { _ = publisher.newAdditions(for: era) }
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(redraws.count == 0)
+
+        // A song that is new still gets through.
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9", "8"])
+        await publisher.refreshAppleMusicAdditions(music: .authorized)
+        #expect(redraws.count == 1)
+        #expect(publisher.newAdditions(for: era) == 2)
+    }
+
     @Test func unannouncedCountsRepeats() {
         #expect(EraPublisher.unannounced(["a", "b", "a"], announced: ["a"]) == 2)
         #expect(EraPublisher.unannounced(["a"], announced: ["a", "b"]) == 0)
         #expect(EraPublisher.unannounced([], announced: []) == 0)
+    }
+}
+
+/// Notices when something a view read has been written, as SwiftUI does.
+@MainActor
+private final class Redraws {
+    private(set) var count = 0
+
+    /// Counts the first change to anything `read` reads.
+    func watch(_ read: () -> Void) {
+        withObservationTracking(read) {
+            // Called on the main actor, where the publisher writes.
+            MainActor.assumeIsolated { self.count += 1 }
+        }
     }
 }
 

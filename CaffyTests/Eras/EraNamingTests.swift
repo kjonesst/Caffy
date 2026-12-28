@@ -41,7 +41,10 @@ struct EraNamingTests {
         _ namer: any PlaceNamer,
         in context: ModelContext? = nil,
         scenario: Scenario = scenario,
-        defaults: UserDefaults? = nil
+        defaults: UserDefaults? = nil,
+        dayNamer: (any PlaceNamer)? = nil,
+        classifier: (any SceneClassifier)? = nil,
+        config: EraBuildConfig = .standard
     ) -> LibrarySync {
         let photos = scenario.moments.flatMap { moment in
             moment.photoIDs.enumerated().map { index, id in
@@ -52,7 +55,7 @@ struct EraNamingTests {
             context: context ?? self.context,
             reader: FixedLibrary(items: photos),
             listening: MockListeningSource(events: []),
-            pipeline: EraPipeline(namer: namer, sampler: SampleColorSampler(colors: [:])),
+            pipeline: EraPipeline(namer: namer, sampler: SampleColorSampler(colors: [:]), config: config, dayNamer: dayNamer, classifier: classifier),
             calendar: scenario.calendar,
             now: { scenario.now },
             defaults: defaults ?? Self.retitledDefaults
@@ -66,6 +69,9 @@ struct EraNamingTests {
     private static let retitledDefaults: UserDefaults = {
         let defaults = makeDefaults()
         defaults.set(true, forKey: EraStore.retitledFrozenErasKey)
+        defaults.set(true, forKey: EraStore.retitledFrozenDaysKey)
+        defaults.set(true, forKey: EraStore.retitledFrozenSeasonsKey)
+        defaults.set(true, forKey: EraStore.retitledFrozenDatedKey)
         return defaults
     }()
 
@@ -77,7 +83,7 @@ struct EraNamingTests {
     private func tripTitles() throws -> [String] { try eras().filter { $0.kind == .trip }.map(\.title) }
 
     /// What the two trips are called while their places aren't known.
-    private nonisolated static let placelessTrips = ["Five days away, May 2026", "Five days away, Aug 2026"]
+    private nonisolated static let placelessTrips = ["Five days away", "Five days in August"]
 
     /// The titles when every place is known from the start.
     private func titlesWithPlaces() async throws -> [String] {
@@ -238,6 +244,206 @@ struct EraNamingTests {
         #expect(try titles() == expected)
     }
 
+    // MARK: - One-day eras
+
+    /// A lone day in Sydney, and one there straight after a trip to Hobart.
+    private nonisolated static let loneDays = Scenario()
+        .live(at: .sydney, days: 60)
+        .gap(days: 40)
+        .live(at: .sydney, days: 1, photosPerWeek: 7)
+        .gap(days: 40)
+        .trip(to: .hobart, nights: 4)
+        .live(at: .sydney, days: 1, photosPerWeek: 7)
+        .gap(days: 40)
+        .live(at: .sydney, days: 60)
+
+    private struct FixedClassifier: SceneClassifier {
+        let scenes: Set<PhotoScene>?
+        func scenes(ofPhotos ids: [String]) async -> [String: Set<PhotoScene>] {
+            scenes.map { scenes in Dictionary(ids.map { ($0, scenes) }, uniquingKeysWith: { first, _ in first }) } ?? [:]
+        }
+    }
+
+    private func oneDayEras() throws -> [Era] {
+        try eras().filter { era in
+            era.kind == .home && era.endDate != nil && era.moments.allSatisfy { Self.loneDays.calendar.isDate($0.date, inSameDayAs: era.startDate) }
+        }
+    }
+
+    @Test func aLoneDayIsNamedOnceItsPlaceAndTripAreKnown() async throws {
+        let namer = LookupPlaceNamer(isOnline: false)
+        let dayNamer = LookupPlaceNamer(isOnline: false)
+        let offline = makeSync(namer, scenario: Self.loneDays, dayNamer: dayNamer)
+        await offline.sync()
+        await offline.erasNamed()
+        let days = try oneDayEras()
+        try #require(days.count == 2)
+        #expect(days.allSatisfy { $0.title.contains("day in ") && !$0.title.contains("Sydney") })
+        #expect(days.allSatisfy { $0.hasUnknownPlaces == true })
+
+        await namer.goOnline()
+        await dayNamer.goOnline()
+        let online = makeSync(namer, scenario: Self.loneDays, dayNamer: dayNamer)
+        await online.sync()
+        await online.erasNamed()
+        #expect(days[0].title.hasSuffix("day in Sydney"))
+        #expect(days[1].title == "Home from Hobart")
+        #expect(days.allSatisfy { $0.hasUnknownPlaces == false })
+    }
+
+    @Test func whatThePhotosShowNamesALoneDay() async throws {
+        await makeSync(SamplePlaceNamer(), scenario: Self.loneDays, classifier: FixedClassifier(scenes: [.beach])).sync()
+        #expect(try oneDayEras().map(\.title) == ["A beach day in Sydney", "Home from Hobart"])
+    }
+
+    @Test func onlyFrozenLoneDaysAreRenamedAndOnlyOnce() async throws {
+        await makeSync(SamplePlaceNamer(), scenario: Self.loneDays).sync()
+        let days = try oneDayEras()
+        let expected = days.map(\.title)
+        let other = try #require(try eras().first { $0.isFrozen && !days.contains($0) })
+        for (index, day) in days.enumerated() { day.title = "One day in March \(index)" }
+        other.title = "Kept"
+        try context.save()
+
+        let defaults = Self.makeDefaults()
+        defaults.set(true, forKey: EraStore.retitledFrozenSeasonsKey)
+        defaults.set(true, forKey: EraStore.retitledFrozenErasKey)
+        await makeSync(SamplePlaceNamer(), scenario: Self.loneDays, defaults: defaults).sync()
+        #expect(days.map(\.title) == expected)
+        #expect(other.title == "Kept")
+
+        days[0].title = "Settled"
+        try context.save()
+        await makeSync(SamplePlaceNamer(), scenario: Self.loneDays, defaults: defaults).sync()
+        #expect(days[0].title == "Settled")
+    }
+
+    /// An old title isn't kept for good when there's no town to put in it.
+    @Test func aFrozenLoneDayWithNoTownStillLosesItsOldTitle() async throws {
+        await makeSync(SamplePlaceNamer(), scenario: Self.loneDays).sync()
+        let day = try #require(try oneDayEras().first)
+        day.title = "One day in March"
+        try context.save()
+
+        let defaults = Self.makeDefaults()
+        defaults.set(true, forKey: EraStore.retitledFrozenErasKey)
+        let dayNamer = LookupPlaceNamer(isOnline: true, places: SamplePlaceNamer(places: []))
+        await dayNamer.hold()
+        let sync = makeSync(SamplePlaceNamer(), scenario: Self.loneDays, defaults: defaults, dayNamer: dayNamer)
+        await sync.sync()
+        #expect(day.title == "One day in March")
+        await dayNamer.release()
+        await sync.erasNamed()
+        #expect(day.title.contains("day in ") && !day.title.hasPrefix("One day"))
+        #expect(day.hasUnknownPlaces == false)
+    }
+
+    // MARK: - Seasons
+
+    /// A finished season in Sydney with two days in Wollongong, and a trip.
+    private nonisolated static let dayTrips = Scenario()
+        .live(at: .sydney, days: 20)
+        .dayTrip(to: .wollongong)
+        .live(at: .sydney, days: 15)
+        .dayTrip(to: .wollongong)
+        .live(at: .sydney, days: 15)
+        .gap(days: 40)
+        .trip(to: .hobart, nights: 4)
+        .gap(days: 40)
+        .live(at: .sydney, days: 60)
+
+    @Test func aSeasonIsNamedOnceThePlaceItWentToIsKnown() async throws {
+        let dayNamer = LookupPlaceNamer(isOnline: false)
+        let offline = makeSync(SamplePlaceNamer(), scenario: Self.dayTrips, dayNamer: dayNamer)
+        await offline.sync()
+        await offline.erasNamed()
+        let season = try #require(try eras().first)
+        #expect(season.kind == .home && season.isFrozen)
+        #expect(!season.title.contains("Wollongong"))
+        #expect(season.hasUnknownPlaces == true)
+
+        await dayNamer.goOnline()
+        let online = makeSync(SamplePlaceNamer(), scenario: Self.dayTrips, dayNamer: dayNamer)
+        await online.sync()
+        await online.erasNamed()
+        #expect(season.title.hasSuffix(" and Wollongong days"))
+        #expect(season.hasUnknownPlaces == false)
+    }
+
+    /// Names Sydney by its suburb, like the app's suburb lookups.
+    private nonisolated static let suburbs = SamplePlaceNamer(places: [
+        SamplePlace(name: "Newtown", coordinate: SamplePlace.sydney.coordinate), .wollongong
+    ])
+
+    @Test func aSeasonIsNamedAfterTheSpotMostPhotosAreFrom() async throws {
+        // Sample photos are spread over a few kilometres: all one spot here.
+        var config = EraBuildConfig.standard
+        config.seasonSpotRadius = 10_000
+        let life = Scenario().live(at: .sydney, days: 50).gap(days: 40).live(at: .sydney, days: 60)
+        let dayNamer = LookupPlaceNamer(isOnline: false, places: Self.suburbs)
+        let sync = makeSync(SamplePlaceNamer(), scenario: life, dayNamer: dayNamer, config: config)
+        await sync.sync()
+        await sync.erasNamed()
+        let season = try #require(try eras().first)
+        #expect(season.isFrozen && season.title.hasSuffix(" in Sydney"))
+        #expect(season.hasUnknownPlaces == true)
+
+        await dayNamer.goOnline()
+        sync.retryNamingEras()
+        await sync.erasNamed()
+        #expect(season.title.hasSuffix(" in Newtown"))
+        #expect(season.hasUnknownPlaces == false)
+    }
+
+    /// A season can have two suburbs to look up: where it was, and where it
+    /// went. Both are done before it counts as named.
+    @Test func aSeasonLooksUpBothItsSpotAndWhereItWent() async throws {
+        var config = EraBuildConfig.standard
+        config.seasonSpotRadius = 10_000
+        let dayNamer = LookupPlaceNamer(isOnline: true, places: Self.suburbs)
+        let sync = makeSync(SamplePlaceNamer(), scenario: Self.dayTrips, dayNamer: dayNamer, config: config)
+        await sync.sync()
+        await sync.erasNamed()
+        let season = try #require(try eras().first)
+        #expect(season.title.hasSuffix(" and Wollongong days"))
+        #expect(season.hasUnknownPlaces == false)
+        let lookups = await dayNamer.lookups
+        for place in [SamplePlace.sydney, .wollongong] {
+            #expect(lookups.contains { $0.distance(to: place.coordinate) < 25_000 })
+        }
+    }
+
+    @Test func onlyFrozenSeasonsAreRenamedAndOnlyOnce() async throws {
+        await makeSync(SamplePlaceNamer(), scenario: Self.dayTrips).sync()
+        let season = try #require(try eras().first)
+        let trip = try #require(try eras().first { $0.kind == .trip && $0.isFrozen })
+        let expected = season.title
+        season.title = "Spring at home, as it was"
+        trip.title = "Kept"
+        try context.save()
+
+        let defaults = Self.makeDefaults()
+        defaults.set(true, forKey: EraStore.retitledFrozenErasKey)
+        defaults.set(true, forKey: EraStore.retitledFrozenDaysKey)
+        // Offline, the old title stays until the place is known.
+        let dayNamer = LookupPlaceNamer(isOnline: false)
+        let offline = makeSync(SamplePlaceNamer(), scenario: Self.dayTrips, defaults: defaults, dayNamer: dayNamer)
+        await offline.sync()
+        await offline.erasNamed()
+        #expect(season.title == "Spring at home, as it was")
+
+        await dayNamer.goOnline()
+        offline.retryNamingEras()
+        await offline.erasNamed()
+        #expect(season.title == expected)
+        #expect(trip.title == "Kept")
+
+        season.title = "Settled"
+        try context.save()
+        await makeSync(SamplePlaceNamer(), scenario: Self.dayTrips, defaults: defaults).sync()
+        #expect(season.title == "Settled")
+    }
+
     // MARK: - No two the same
 
     /// Two weekends in Melbourne a year apart.
@@ -257,8 +463,8 @@ struct EraNamingTests {
 
         let found = try titles()
         #expect(Set(found).count == found.count)
-        #expect(found.contains("Five days in Melbourne 2026"))
-        #expect(found.contains("Five days in Melbourne 2027"))
+        #expect(found.contains("Five days in Melbourne"))
+        #expect(found.contains { $0.hasPrefix("Melbourne in ") })
         // The same as when every place is known from the start.
         let clean = try Self.makeContainer()
         await makeSync(SamplePlaceNamer(), in: clean.mainContext, scenario: Self.repeated).sync()
@@ -266,6 +472,37 @@ struct EraNamingTests {
         // And they stay that way, frozen or not.
         await makeSync(namer, scenario: Self.repeated).sync()
         #expect(try titles() == found)
+    }
+
+    /// The same, long enough ago for both to have frozen.
+    private nonisolated static let repeatedLongAgo = repeated.live(at: .sydney, days: 120)
+
+    /// Frozen before titles were rethought: two the same, or told apart by
+    /// their years.
+    @Test(arguments: [["", ""], [" 2026", " 2027"]])
+    func frozenTitlesThatClashAreRethought(endings: [String]) async throws {
+        await makeSync(SamplePlaceNamer(), scenario: Self.repeatedLongAgo).sync()
+        let expected = try titles()
+        let trips = try eras().filter { $0.kind == .trip }
+        try #require(trips.count == 2 && trips.allSatisfy(\.isFrozen))
+        let other = try #require(try eras().first { $0.isFrozen && $0.kind == .home })
+        for (trip, ending) in zip(trips, endings) { trip.title = "Five days in Melbourne" + ending }
+        other.title = "Kept"
+        try context.save()
+
+        let defaults = Self.makeDefaults()
+        for key in [EraStore.retitledFrozenErasKey, EraStore.retitledFrozenDaysKey, EraStore.retitledFrozenSeasonsKey] {
+            defaults.set(true, forKey: key)
+        }
+        await makeSync(SamplePlaceNamer(), scenario: Self.repeatedLongAgo, defaults: defaults).sync()
+        #expect(trips.map(\.title) == expected.filter { $0.contains("Melbourne") })
+        #expect(other.title == "Kept")
+
+        // A date is only taken out once, since it can be all there is.
+        trips[1].title = "Five days in Melbourne 2027"
+        try context.save()
+        await makeSync(SamplePlaceNamer(), scenario: Self.repeatedLongAgo, defaults: defaults).sync()
+        #expect(trips[1].title == "Five days in Melbourne 2027")
     }
 
     // MARK: - Eras saved before this was kept

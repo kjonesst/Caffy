@@ -147,7 +147,11 @@ final class LibrarySync {
             reader: PhotoKitLibraryReader(),
             listening: RecordedListeningSource(container: context.container),
             recorder: recorder ?? ListeningRecorder(modelContainer: context.container, reader: MediaPlayerLibraryReader()),
-            pipeline: EraPipeline(namer: MapKitPlaceLookup.cachedNamer(), sampler: PhotoKitColorSampler()),
+            pipeline: EraPipeline(
+                namer: MapKitPlaceLookup.cachedNamer(), sampler: PhotoKitColorSampler(),
+                dayNamer: MapKitPlaceLookup.cachedNamer(cacheFile: PlaceNameCache.dayFileURL),
+                classifier: VisionSceneClassifier()
+            ),
             relinksPlaylists: true,
             artworkLookup: LiveCatalogSongLookup(),
             skipsUnchanged: true
@@ -239,6 +243,8 @@ final class LibrarySync {
         let store = EraStore(context: context)
         let narrator = TemplateNarrator(calendar: calendar, now: now(), config: pipeline.config)
         var results: [Coordinate: PlaceLookupResult] = [:]
+        // Looked up apart from the rest, so they're remembered apart too.
+        var ownResults: [Coordinate: PlaceLookupResult] = [:]
         for era in unnamedEras.reversed() {
             for place in era.lookups where results[place] == nil {
                 let result = await pipeline.namer.lookUp(place)
@@ -247,9 +253,14 @@ final class LibrarySync {
                 guard !Task.isCancelled else { return }
                 results[place] = result
             }
-            let hasUnknownPlaces = era.hasUnknownPlaces(in: results)
+            for place in era.ownPlaces where ownResults[place] == nil {
+                let result = await pipeline.placeNamerForDays.lookUp(place)
+                guard !Task.isCancelled else { return }
+                ownResults[place] = result
+            }
+            let hasUnknownPlaces = era.hasUnknownPlaces(in: results, ownResults: ownResults)
             var titles = eraTitles
-            era.name(in: &titles, from: results, narrator: narrator)
+            era.name(in: &titles, from: results, ownResults: ownResults, narrator: narrator)
             let before = eraTitles.unique(narrator: narrator)
             let changed = titles.unique(narrator: narrator).filter { before[$0.key] != $0.value }
             do {
@@ -367,8 +378,13 @@ final class LibrarySync {
             try EraStore(context: context).resetEmptyFrozenMomentSongsOnce(defaults: defaults)
             let frozen = try await Self.frozenEras(in: container)
             let retitlesFrozen = !defaults.bool(forKey: EraStore.retitledFrozenErasKey)
+            let retitlesFrozenDays = !defaults.bool(forKey: EraStore.retitledFrozenDaysKey)
+            let retitlesFrozenSeasons = !defaults.bool(forKey: EraStore.retitledFrozenSeasonsKey)
+            let retitlesFrozenDated = !defaults.bool(forKey: EraStore.retitledFrozenDatedKey)
             var result = await pipeline.run(
-                moments: moments, plays: plays, library: library, frozen: frozen, retitlesFrozen: retitlesFrozen,
+                moments: moments, plays: plays, library: library, frozen: frozen,
+                retitlesFrozen: retitlesFrozen, retitlesFrozenDays: retitlesFrozenDays,
+                retitlesFrozenSeasons: retitlesFrozenSeasons, retitlesFrozenDated: retitlesFrozenDated,
                 now: now, calendar: calendar
             )
             if artworkLookup != nil {
@@ -380,6 +396,9 @@ final class LibrarySync {
             unnamedEras = result.unnamed
             eraTitles = result.titles
             if retitlesFrozen { defaults.set(true, forKey: EraStore.retitledFrozenErasKey) }
+            if retitlesFrozenDays { defaults.set(true, forKey: EraStore.retitledFrozenDaysKey) }
+            if retitlesFrozenSeasons { defaults.set(true, forKey: EraStore.retitledFrozenSeasonsKey) }
+            if retitlesFrozenDated { defaults.set(true, forKey: EraStore.retitledFrozenDatedKey) }
             if relinksPlaylists {
                 try PlaylistLedger(context: context).relinkPlaylists()
             }

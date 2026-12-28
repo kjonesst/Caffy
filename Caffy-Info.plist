@@ -4,14 +4,18 @@
 <dict>
 	<!--
 		Only the keys Xcode can't generate from the build settings; it merges
-		the rest in. The first two are for background recording
+		the rest in. The background keys are for recording
 		(`BackgroundRecording`); the launch screen is paper, so it runs straight
-		into the launch animation (`CaffyLaunch`).
+		into the launch animation (`CaffyLaunch`). The photos key stops iOS
+		asking people who shared only some photos to pick more at launch; they
+		can still add more from Settings (`EraEndCard`, `PhotosStep`).
 	-->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.kjonesst.caffy.record-listening</string>
 	</array>
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

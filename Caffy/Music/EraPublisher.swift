@@ -136,19 +136,34 @@ final class EraPublisher {
         guard let eraID = era.eraID, newAdditions(for: era) > 0 else { return }
         let keys = (era.playlist?.addedInAppleMusic ?? []).map(\.publishedTrackKey)
         try? PlaylistLedger(context: context).setAnnouncedAdditionKeys(keys, forEraID: eraID)
-        newAdditionCounts[eraID] = 0
+        setNewAdditions(0, forEraID: eraID)
+    }
+
+    /// Changes an era's count only when it's different. Any write to the
+    /// dictionary, even of the same value, redraws every era's listen
+    /// button, and a refresh goes through every published playlist.
+    private func setNewAdditions(_ count: Int, forEraID eraID: String) {
+        guard newAdditionCounts[eraID] ?? 0 != count else { return }
+        newAdditionCounts[eraID] = count
     }
 
     /// Whether an era's card offers "Listen in Apple Music": it has songs (or
-    /// a playlist already), and it's a real era rather than sample data.
+    /// a playlist still in Apple Music), and it's a real era rather than
+    /// sample data.
+    ///
+    /// Every listen button asks this each time it redraws, so it goes by the
+    /// saved song count. Building the playlist (which sorts every moment) is
+    /// only for an era that hasn't been counted yet.
     static func canListen(to era: Era) -> Bool {
-        canListen(to: era, songs: era.songs)
+        guard !era.isSample else { return false }
+        if era.playlist?.isInAppleMusic == true { return true }
+        if let count = era.songCount { return count > 0 }
+        return !era.songs.isEmpty
     }
 
-    /// The same, for a caller that already has `era.songs`, which is costly
-    /// to work out (it sorts every moment).
+    /// The same, for a caller that already has `era.songs`.
     static func canListen(to era: Era, songs: [EraSong]) -> Bool {
-        !era.isSample && (era.playlist?.appleMusicID != nil || !songs.isEmpty)
+        !era.isSample && (era.playlist?.isInAppleMusic == true || !songs.isEmpty)
     }
 
     /// Publishes or updates the era's playlist and returns its link, or
@@ -213,7 +228,12 @@ final class EraPublisher {
 
             step = (link == nil ? "creating the playlist" : "updating the playlist") + " with \(match.catalogIDs.count) songs"
             let sync = PlaylistSync(publisher: publisher)
-            let name = era.playlist?.name ?? era.title
+            var name = era.playlist?.name ?? era.title
+            // Another playlist can have the name: one still waiting for its new
+            // name, one from before Caffy was reinstalled, or the user's own.
+            if !wasEdited, link?.name != name {
+                name = try await freeName(name, for: era, besides: link?.playlistID)
+            }
             let description = Self.description(for: era, places: await PlaceNames.load())
             // Shown as an update only when `PlaylistSync` will write: a new
             // name or new songs, in a playlist the user hasn't edited (see
@@ -243,7 +263,7 @@ final class EraPublisher {
             if case .created = outcome {
                 try ledger.setAppleMusicAdditions([], forEraID: eraID)
                 try ledger.setAnnouncedAdditionKeys([], forEraID: eraID)
-                newAdditionCounts[eraID] = 0
+                setNewAdditions(0, forEraID: eraID)
             }
             guard let url = published.url else {
                 #if DEBUG
@@ -274,6 +294,20 @@ final class EraPublisher {
         }
     }
 
+    /// `name`, or if another playlist in the library has it, the era's title
+    /// with a closer date, and then a number. The same as long as the other
+    /// playlists are, so tapping again doesn't rename anything.
+    private func freeName(_ name: String, for era: Era, besides playlistID: String?) async throws -> String {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: era.startDate)
+        let month = "\(TemplateNarrator.shortMonthNames[parts.month! - 1]) \(parts.year!)"
+        for candidate in [name, "\(era.title) · \(month)", "\(era.title) · \(parts.day!) \(month)"] {
+            if try await !publisher.isNameTaken(candidate, besides: playlistID) { return candidate }
+        }
+        var number = 2
+        while try await publisher.isNameTaken("\(name) \(number)", besides: playlistID) { number += 1 }
+        return "\(name) \(number)"
+    }
+
     private static func describe(_ outcome: PlaylistPublishOutcome) -> String {
         switch outcome {
         case .created: "created"
@@ -288,11 +322,12 @@ final class EraPublisher {
     /// Reads every playlist Caffy published and records, on each era, the
     /// songs the user added to it in Apple Music, so the app shows them too.
     ///
-    /// Reads the on-device library only, one playlist at a time, and never
-    /// writes to Apple Music. A playlist that's gone, or can't be read, is
-    /// skipped. For a playlist Caffy has no record of its tracks for
-    /// (published before they were recorded), the playlist as it is now
-    /// becomes the record, if it still has exactly the songs Caffy wrote.
+    /// Reads the on-device library only, and never writes to Apple Music. The
+    /// playlists are found with one lookup, then read one at a time. A
+    /// playlist that's gone, or can't be read, is skipped. For a playlist
+    /// Caffy has no record of its tracks for (published before they were
+    /// recorded), the playlist as it is now becomes the record, if it still
+    /// has exactly the songs Caffy wrote.
     ///
     /// Called while a refresh is running, it makes that one go round once more
     /// instead of reading alongside it: the running one may already have
@@ -313,13 +348,53 @@ final class EraPublisher {
 
     private func readAppleMusicAdditions() async {
         let ledger = PlaylistLedger(context: context)
-        guard let saved = try? ledger.links() else { return }
+        guard let saved = try? ledger.links(), !saved.isEmpty else { return }
+        let found: [String: FoundPlaylist]
+        do {
+            found = try await publisher.findPlaylists(ids: saved.map(\.link.playlistID))
+        } catch {
+            // Couldn't read the library (say, it isn't ready): leave every playlist as is.
+            Self.logger.error("Looking up the published playlists failed: \(String(describing: error), privacy: .public)")
+            return
+        }
         for (eraID, link) in saved where !(states[eraID]?.isBusy ?? false) {
-            guard let playlist = try? await publisher.playlist(id: link.playlistID) else { continue }
+            let fetched: PublishedPlaylist?
+            do {
+                if let playlist = found[link.playlistID] {
+                    fetched = try await playlist.read()
+                } else if (try? ledger.isMissingFromAppleMusic(forEraID: eraID)) == true {
+                    fetched = nil
+                } else {
+                    // Newly gone. Ask for it alone before believing that,
+                    // since it hides the playlist from the profile.
+                    fetched = try await publisher.playlist(id: link.playlistID)
+                }
+            } catch {
+                // Couldn't read it: leave it as is.
+                continue
+            }
+            guard let playlist = fetched else {
+                // Gone from the library, say deleted in Apple Music: the card
+                // offers to listen again, and a tap makes it again. Unless a
+                // tap is remaking it right now, or already has.
+                guard !(states[eraID]?.isBusy ?? false),
+                      (try? ledger.link(forEraID: eraID))?.playlistID == link.playlistID else { continue }
+                try? ledger.setMissingFromAppleMusic(true, forEraID: eraID)
+                setNewAdditions(0, forEraID: eraID)
+                continue
+            }
+            try? ledger.setMissingFromAppleMusic(false, forEraID: eraID)
             if link.trackKeys == nil, let keys = PlaylistSync.confirmedKeys(of: playlist, songIDs: link.songIDs) {
                 var recorded = link
                 recorded.trackKeys = keys
                 try? ledger.save(recorded, forEraID: eraID)
+            }
+            // Apple Music gave no link when it was published, but has one now.
+            // Read again first: a tap may have saved a newer link meanwhile.
+            if link.url == nil, let url = playlist.url, var current = try? ledger.link(forEraID: eraID),
+               current.playlistID == link.playlistID, current.url == nil {
+                current.url = url
+                try? ledger.save(current, forEraID: eraID)
             }
             let addedTracks = PlaylistSync.addedByUser(playlist, since: link)
             let added = addedTracks.map {
@@ -327,7 +402,7 @@ final class EraPublisher {
             }
             try? ledger.setAppleMusicAdditions(added, forEraID: eraID)
             let announced = (try? ledger.announcedAdditionKeys(forEraID: eraID)) ?? []
-            newAdditionCounts[eraID] = Self.unannounced(addedTracks.map(\.key), announced: announced)
+            setNewAdditions(Self.unannounced(addedTracks.map(\.key), announced: announced), forEraID: eraID)
         }
     }
 

@@ -88,11 +88,14 @@ struct LibraryView: View {
                 ForEach(Array(eras.enumerated()), id: \.element.id) { index, era in
                     let resting = Self.resting[index % Self.resting.count]
                     EraPrint(era: era)
-                    .modifier(DriftingPrint(tilt: resting.tilt, drift: Self.drift(tilt: resting.tilt)))
-                    .offset(
-                        x: resting.x * scale,
-                        y: layout.notches[index] - RiverLayout.notchOffset + 14
-                    )
+                        .modifier(DriftingPrint(tilt: resting.tilt, drift: Self.drift(tilt: resting.tilt)))
+                        // Every print is laid out at once, so without this
+                        // every era's photo would load too.
+                        .photosOnlyNearScreen()
+                        // Placed with padding rather than an offset: it looks
+                        // the same, but moves the frame measured above too.
+                        .padding(.leading, resting.x * scale)
+                        .padding(.top, layout.notches[index] - RiverLayout.notchOffset + 14)
                 }
             }
         }

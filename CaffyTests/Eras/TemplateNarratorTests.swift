@@ -130,27 +130,32 @@ struct TemplateNarratorTests {
         #expect(title(leg: 120_000, nights: 4, places: ["Melbourne", "Ballarat"]) == "Melbourne & Ballarat")
     }
 
-    @Test func aTripOfNewMusicSaysSoWhenItFits() {
-        var trip = Self.facts(.trip, from: Self.date(2026, 2, 9, hour: 18), to: Self.date(2026, 2, 18), places: ["Tokyo"])
-        trip.newMusicShare = 0.9
-        #expect(Self.narrator.title(for: trip) == "Ten days in Tokyo, all new music")
-        trip.placeNames = ["Melbourne"]
-        #expect(Self.narrator.title(for: trip) == "Ten days in Melbourne")
-        trip.placeNames = ["Tokyo"]
-        trip.newMusicShare = 0.5
-        #expect(Self.narrator.title(for: trip) == "Ten days in Tokyo")
+    @Test func aTripsMusicOnlyStandsInForItsPlaces() {
+        func title(places: [String], newMusic: Double, artist: String? = nil) -> String {
+            var trip = Self.facts(
+                .trip, from: Self.date(2026, 2, 9, hour: 18), to: Self.date(2026, 2, 18), places: places,
+                listening: artist.map { Self.plays($0, count: 20) } ?? []
+            )
+            trip.newMusicShare = newMusic
+            return Self.narrator.title(for: trip)
+        }
+        #expect(title(places: ["Tokyo"], newMusic: 0.9, artist: "Air") == "Ten days in Tokyo")
+        #expect(title(places: [], newMusic: 0.9, artist: "Air") == "Ten days with Air")
+        #expect(title(places: [], newMusic: 0.9) == "Ten days away, all new music")
+        #expect(title(places: [], newMusic: 0.5) == "Ten days away")
     }
 
     // MARK: - Home titles
 
     @Test func aHandfulOfPhotosIsAFewDaysNotASeason() {
-        func title(moments: Int, to last: Date, isCurrent: Bool = false) -> String {
+        func title(moments: Int, to last: Date, isCurrent: Bool = false, places: [String] = []) -> String {
             Self.narrator.title(for: EraFacts(
                 id: "m1", kind: .home, start: Self.date(2026, 3, 3), end: isCurrent ? nil : last, lastPhoto: last, momentCount: moments,
-                homeChange: nil, placeNames: [], latitude: -33.87, listening: ListeningProfile([]), previousListening: nil
+                homeChange: nil, placeNames: places, latitude: -33.87, listening: ListeningProfile([]), previousListening: nil
             ))
         }
         #expect(title(moments: 3, to: Self.date(2026, 3, 9)) == "A few days in March")
+        #expect(title(moments: 3, to: Self.date(2026, 3, 9), places: ["Hobart"]) == "A few days in Hobart")
         #expect(title(moments: 4, to: Self.date(2026, 3, 9)).hasPrefix("Autumn"))
         #expect(title(moments: 3, to: Self.date(2026, 4, 9)).hasPrefix("Autumn"))
         // Still going, so there may be more.
@@ -180,14 +185,53 @@ struct TemplateNarratorTests {
         #expect(Self.narrator.title(for: facts).hasPrefix("Winter"))
     }
 
-    @Test func singleDayEra() {
-        let facts = Self.facts(from: Self.date(2026, 3, 14, hour: 10), to: Self.date(2026, 3, 14, hour: 16), places: ["Sydney"])
-        #expect(Self.narrator.title(for: facts) == "One day in March")
+    /// The title of a day in March 2026, a Saturday unless `day` says otherwise.
+    private static func dayTitle(_ day: DayFacts?) -> String {
+        var facts = facts(from: date(2026, 3, 14, hour: 10), to: date(2026, 3, 14, hour: 16), places: ["Sydney"])
+        facts.day = day
+        return narrator.title(for: facts)
+    }
+
+    @Test func aDayIsNamedAfterItsPlaceAndBestClue() {
+        var day = DayFacts(
+            weekday: 6, occasion: "Christmas Day", place: "Hobart", scene: .beach, artist: "Overmono", tripName: "Japan"
+        )
+        #expect(Self.dayTitle(day) == "Home from Japan")
+        day.tripName = nil
+        #expect(Self.dayTitle(day) == "Christmas Day in Hobart")
+        day.occasion = nil
+        #expect(Self.dayTitle(day) == "A beach day in Hobart")
+        day.scene = nil
+        // The suburb is precise enough without the music.
+        #expect(Self.dayTitle(day) == "A Friday in Hobart")
+        day.weekday = nil
+        #expect(Self.dayTitle(day) == "A day in Hobart")
+    }
+
+    @Test func aDayWithoutAPlaceUsesItsMonthOrWeekday() {
+        var day = DayFacts(weekday: 6, occasion: "Christmas Day", scene: .beach, artist: "Overmono")
+        #expect(Self.dayTitle(day) == "Christmas Day")
+        day.occasion = nil
+        #expect(Self.dayTitle(day) == "A beach day in March")
+        day.scene = nil
+        #expect(Self.dayTitle(day) == "Friday with Overmono")
+        day.weekday = nil
+        #expect(Self.dayTitle(day) == "A day with Overmono")
+        day.artist = nil
+        #expect(Self.dayTitle(day) == "A day in March")
+        // Nothing gathered: the date alone.
+        #expect(Self.dayTitle(nil) == "A Saturday in March")
+    }
+
+    @Test func aDaysLongNamesGiveWayToShorterOnes() {
+        let artist = "King Gizzard & The Lizard Wizard"
+        #expect(Self.dayTitle(DayFacts(weekday: 6, place: "Hobart", artist: artist)) == "A Friday in Hobart")
+        #expect(Self.dayTitle(DayFacts(weekday: 6, place: "North Wollongong Bay Heights", artist: "Air")) == "Friday with Air")
     }
 
     @Test func currentEraIsNeverJustOneDay() {
         let facts = Self.facts(from: Self.date(2026, 3, 14, hour: 10), to: Self.date(2026, 3, 14, hour: 16), isCurrent: true)
-        #expect(Self.narrator.title(for: facts) != "One day in March")
+        #expect(Self.narrator.title(for: facts) != "A Saturday in March")
     }
 
     @Test func movingSomewhereNew() {
@@ -206,6 +250,9 @@ struct TemplateNarratorTests {
             listening: Self.plays("Tame Impala", count: 30) + Self.plays("Fred again..", count: 20)
         )
         #expect(Self.narrator.title(for: facts) == "Tame Impala on repeat")
+        var placed = facts
+        placed.placeNames = ["Sydney"]
+        #expect(Self.narrator.title(for: placed) == "Sydney with Tame Impala")
     }
 
     @Test func noDominantArtistMeansASeasonTitle() {
@@ -226,16 +273,64 @@ struct TemplateNarratorTests {
         #expect(Self.narrator.title(for: unknown).contains("Winter"))
     }
 
-    @Test func seasonWordingIsChosenByEraIDAndNeverChanges() {
-        let titles = (1...40).map { number in
-            Self.narrator.title(for: Self.facts(
-                id: "m\(number)", from: Self.date(2026, 4, 1), to: Self.date(2026, 5, 20), places: ["Sydney"]
-            ))
-        }
-        #expect(Set(titles) == ["Autumn at home", "Autumn 2026", "Autumn in Sydney"])
+    /// An autumn in Sydney, or spring into summer when `isLong`.
+    private static func seasonTitle(_ season: SeasonFacts?, isLong: Bool = false, places: [String] = ["Sydney"], pace: Double? = nil) -> String {
+        var facts = isLong
+            ? facts(from: date(2025, 9, 20), to: date(2026, 1, 10), places: places)
+            : facts(from: date(2026, 4, 1), to: date(2026, 5, 20), places: places)
+        facts.season = season
+        facts.listeningPace = pace
+        return narrator.title(for: facts)
+    }
 
-        let again = Self.narrator.title(for: Self.facts(id: "m7", from: Self.date(2026, 4, 1), to: Self.date(2026, 5, 20), places: ["Sydney"]))
-        #expect(again == titles[6])
+    @Test func aSeasonsPreciseLocationComesBeforeItsMusic() {
+        var season = SeasonFacts(artist: "Bonobo", genre: "Folk", visited: "Wollongong", spot: "Newtown", song: "Roygbiv")
+        #expect(Self.seasonTitle(season, pace: 0.2) == "Autumn and Wollongong days")
+        season.visited = nil
+        #expect(Self.seasonTitle(season, pace: 0.2) == "Autumn in Newtown")
+        #expect(Self.seasonTitle(season, isLong: true) == "Spring into summer in Newtown")
+    }
+
+    @Test func theAreaAroundHomeTakesTheMusicThatStandsOut() {
+        var season = SeasonFacts(artist: "Bonobo", genre: "Folk", song: "Roygbiv")
+        #expect(Self.seasonTitle(season) == "Sydney with Bonobo")
+        season.artist = nil
+        #expect(Self.seasonTitle(season, pace: 0.2) == "A quiet autumn in Sydney")
+        #expect(Self.seasonTitle(season) == "A folk autumn in Sydney")
+        season.genre = nil
+        #expect(Self.seasonTitle(season) == "Autumn of “Roygbiv” in Sydney")
+        season.song = nil
+        #expect(Self.seasonTitle(season) == "Autumn in Sydney")
+        #expect(Self.seasonTitle(nil) == "Autumn in Sydney")
+    }
+
+    @Test func aSeasonWithoutAPlaceIsNamedAfterItsMusic() {
+        var season = SeasonFacts(artist: "Bonobo", genre: "Folk", song: "Roygbiv")
+        #expect(Self.seasonTitle(season, places: []) == "Autumn with Bonobo")
+        season.artist = nil
+        #expect(Self.seasonTitle(season, places: [], pace: 0.2) == "A quiet autumn")
+        #expect(Self.seasonTitle(season, places: []) == "A folk autumn")
+        season.genre = nil
+        #expect(Self.seasonTitle(season, places: []) == "Autumn of “Roygbiv”")
+        season.song = nil
+        #expect(Self.seasonTitle(season, places: []) == "Autumn at home")
+    }
+
+    @Test func aLongSeasonKeepsBothSeasonsWhenTheyFit() {
+        #expect(Self.seasonTitle(SeasonFacts(artist: "Bonobo", genre: "Folk"), isLong: true, places: []) == "Spring into summer with Bonobo")
+        // The season its middle is in, when only one fits.
+        #expect(Self.seasonTitle(SeasonFacts(artist: "Massive Attack"), isLong: true, places: []) == "Spring with Massive Attack")
+        // Two seasons don't take a genre.
+        #expect(Self.seasonTitle(SeasonFacts(genre: "Folk"), isLong: true) == "Spring into summer in Sydney")
+    }
+
+    @Test func aSeasonsLongNamesGiveWayToTheNextTitle() {
+        let long = "North Wollongong Bay Heights"
+        #expect(Self.seasonTitle(SeasonFacts(artist: "King Gizzard & The Lizard Wizard", song: "Roygbiv")) == "Autumn of “Roygbiv” in Sydney")
+        // The visited place, then the spot, then home.
+        #expect(Self.seasonTitle(SeasonFacts(visited: long, spot: "Newtown")) == "Autumn in Newtown")
+        #expect(Self.seasonTitle(SeasonFacts(artist: "Air", spot: long)) == "Sydney with Air")
+        #expect(Self.seasonTitle(SeasonFacts(genre: "Folk"), places: [long]) == "A folk autumn")
     }
 
     // MARK: - Summaries

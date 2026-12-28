@@ -36,6 +36,9 @@ struct DesignContrastTests {
             ("ink on record red", Theme.onAccent, Theme.recordRed),
             ("ink on sleeve teal", Theme.onAccent, Theme.sleeveTeal),
             ("ink on mustard", Theme.onAccent, Theme.sunsetMustard),
+            // The Notifications step's title, on the Photos step's sky.
+            ("title on the day sky", OnboardingStyle.palette(for: .light).title, SceneColors.colors(for: .light).sunsetSky),
+            ("title on the night sky", OnboardingStyle.palette(for: .dark).title, SceneColors.colors(for: .dark).sunsetSky),
             ("night ink on night paper", Theme.Night.ink, Theme.Night.paper),
             ("night inkSoft on night paper", Theme.Night.inkSoft, Theme.Night.paper),
             ("night ink on night card", Theme.Night.ink, Theme.Night.card),

@@ -43,11 +43,7 @@ struct EraCard: View {
                 .background(era.palette.ink)
                 .foregroundStyle(era.palette.paper)
 
-            Text(era.title)
-                .font(Theme.displayXL)
-                .lineHeight(.multiple(factor: 1.0))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+            WordFittingTitle(title: era.title)
                 .accessibilityAddTraits(.isHeader)
 
             // The first five moments, newest first.

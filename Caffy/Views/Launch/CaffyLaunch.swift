@@ -2,21 +2,26 @@
 //  CaffyLaunch.swift
 //  Caffy
 //
-//  The launch animation: the app icon comes to life, then the "caffy" wordmark
-//  flies into the screen's heading. About 2.4 seconds, on paper. The times below
-//  follow a 0.3s rest on the sleeve, which covers the system's fade-in.
+//  The launch animation: the app icon comes to life, the "caffy" wordmark blooms
+//  out of five pebbles below it, then flies into the screen's heading. About 3
+//  seconds, on paper. The times below follow a 0.3s rest on the sleeve, which
+//  covers the system's fade-in.
 //
 //  0–0.45s     The black record slides out of the teal sleeve.
 //  0.45–1.05s  It spins one full turn as the sleeve's dashed circle draws itself on.
-//  1.05–1.4s   The record settles, and the Fascinate "caffy" wordmark pops in below.
-//  1.4–1.8s    The paper and the art fade away to reveal the screen underneath,
+//              Meanwhile five pebbles land below, and the Fascinate "caffy" letters
+//              bloom up out of them.
+//  1.05–1.4s   The record settles while the letters hop, each at its own pace.
+//  1.4–2.05s   The last letters hop and come to rest.
+//  2.05–2.45s  The paper and the art fade away to reveal the screen underneath,
 //              while the wordmark glides and resizes into that screen's heading.
-//  1.8–2.1s    The real heading fades in under it, then the splash fades off.
+//  2.45–2.75s  The real heading fades in under it, then the splash fades off.
 //
 //  The sleeve and record are a Lottie animation, `RecordSleeveLaunch.json`, made by
-//  `tools/record-sleeve/generate.py`. The wordmark is SwiftUI, so it can fly to
-//  wherever the heading is. With Reduce Motion, the finished icon is shown still,
-//  then the splash cross-fades away.
+//  `tools/record-sleeve/generate.py`. The wordmark is `CaffyBloomWordmark` (its own
+//  Lottie file, played faster here), laid exactly over the SwiftUI text, so it can
+//  fly to wherever the heading is. With Reduce Motion, the finished icon and
+//  wordmark are shown still, then the splash cross-fades away.
 //
 //  Usage: `CaffyApp` wraps its root view in `CaffyLaunchContainer`. Home's heading
 //  is `CaffyTitle()`; onboarding's Welcome marks its heading with
@@ -277,9 +282,14 @@ extension View {
     /// for how long after the fade starts the glow begins.
     func caffyGlowIn(delay: Double = 0.6,
                      glowDelay: Double = 0.5,
-                     color: Color = Color(red: 0.86, green: 0.60, blue: 0.36)) -> some View {
+                     color: Color = .caffyGlow) -> some View {
         modifier(CaffyGlowInModifier(delay: delay, glowDelay: glowDelay, color: color))
     }
+}
+
+extension Color {
+    /// The warm halo `caffyGlowIn` leaves around a view.
+    static let caffyGlow = Color(red: 0.86, green: 0.60, blue: 0.36)
 }
 
 private struct CaffyGlowInModifier: ViewModifier {
@@ -317,8 +327,8 @@ private struct CaffyGlowInModifier: ViewModifier {
 
 // MARK: - Splash view
 
-/// The record slides out of its sleeve and spins, the wordmark pops in, then
-/// the wordmark glides to `target` as the paper and art fade away.
+/// The record slides out of its sleeve and spins while the wordmark blooms in
+/// below, then the wordmark glides to `target` as the paper and art fade away.
 struct CaffyRecordLaunch: View {
     /// Where the title should end up, in global (screen) coordinates. nil = fade out.
     var target: CGRect? = nil
@@ -328,8 +338,13 @@ struct CaffyRecordLaunch: View {
     /// The sleeve rests this long first, so the slide isn't lost in the system's
     /// fade from the launch screen.
     static let leadIn = 0.3
-    static let wordmarkAt = 1.05          // as the record settles
-    static let handOffAt = 1.4            // the Lottie file's last frame
+    static let wordmarkAt = 0.45          // the pebbles land as the record starts spinning
+    static let recordEndsAt = 1.4         // the record's Lottie file's last frame
+    /// The wordmark's bloom, sped up from its full length to about 1.6 s.
+    static let bloomLength = 1.6
+    static let bloomSpeed = CaffyBloomWordmark.duration / bloomLength
+    /// Once the record has settled and the letters have come to rest.
+    static let handOffAt = max(recordEndsAt, wordmarkAt + bloomLength)
     static let handOffDuration = 0.4      // fade away, title glides into place
     static let reducedMotionHold = 1.0    // how long the still shows with Reduce Motion
 
@@ -390,16 +405,13 @@ struct CaffyRecordLaunch: View {
 
     private var wordmark: some View {
         // A hidden copy holds the wordmark's place and measures it. The one you
-        // see is drawn over it: measuring that one would include its own pop and
+        // see is drawn over it: measuring that one would include its own hops and
         // glide, and every step of the glide would then move its own target.
         wordmarkText
             .hidden()
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordmarkFrame = $0 }
             .overlay {
-                wordmarkText
-                    // Pop in.
-                    .scaleEffect(wordmarkShown ? 1 : 0.6)
-                    .opacity(wordmarkShown ? 1 : 0)
+                CaffyBloomWordmark(speed: Self.bloomSpeed, isPlaying: wordmarkShown)
                     // Glide into the heading: line the top-left corners up, and match its height.
                     .scaleEffect(glide.scale, anchor: .topLeading)
                     .offset(glide.offset)
@@ -449,7 +461,7 @@ struct CaffyRecordLaunch: View {
         playing = true
 
         guard await sleep(Self.wordmarkAt) else { return }
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { wordmarkShown = true }
+        wordmarkShown = true
 
         guard await sleep(Self.handOffAt - Self.wordmarkAt) else { return }
         withAnimation(.easeInOut(duration: Self.handOffDuration)) { handingOff = true }

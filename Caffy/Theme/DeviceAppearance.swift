@@ -17,8 +17,11 @@ extension View {
     /// Shows the view in light appearance, so the status bar stays dark on
     /// the paper, and passes the phone's own setting down as
     /// `deviceColorScheme`.
-    func paperAppearance() -> some View {
-        modifier(PaperAppearance())
+    ///
+    /// - Parameter isPinned: false leaves the phone's own look for now, while
+    ///   something else covers the paper (see `EraReveal`).
+    func paperAppearance(isPinned: Bool = true) -> some View {
+        modifier(PaperAppearance(isPinned: isPinned))
     }
 
     /// Draws the view in the phone's own light or dark setting, inside
@@ -29,13 +32,14 @@ extension View {
 }
 
 private struct PaperAppearance: ViewModifier {
+    let isPinned: Bool
     @State private var deviceScheme: ColorScheme = .light
 
     func body(content: Content) -> some View {
         content
             .environment(\.deviceColorScheme, deviceScheme)
             .background {
-                LightRootPin(deviceScheme: $deviceScheme)
+                LightRootPin(isPinned: isPinned, deviceScheme: $deviceScheme)
                     .frame(width: 0, height: 0)
                     .accessibilityHidden(true)
             }
@@ -54,19 +58,25 @@ private struct FollowsDeviceAppearance: ViewModifier {
 /// reports the window's own style (the phone's setting) as it changes. Takes
 /// the pin off when it leaves, so onboarding's night look works again.
 private struct LightRootPin: UIViewRepresentable {
+    let isPinned: Bool
     @Binding var deviceScheme: ColorScheme
 
     func makeUIView(context: Context) -> PinView {
         let view = PinView()
+        view.isPinned = isPinned
         view.report = { deviceScheme = $0 }
         return view
     }
 
     func updateUIView(_ view: PinView, context: Context) {
+        view.isPinned = isPinned
         view.report = { deviceScheme = $0 }
     }
 
     final class PinView: UIView {
+        var isPinned = true {
+            didSet { if isPinned != oldValue { pin() } }
+        }
         var report: (ColorScheme) -> Void = { _ in }
         private var registration: (any UITraitChangeRegistration)?
 
@@ -82,14 +92,17 @@ private struct LightRootPin: UIViewRepresentable {
             super.didMoveToWindow()
             registration = nil
             guard let window else { return }
-            if let root = window.rootViewController {
-                root.overrideUserInterfaceStyle = .light
-                root.setNeedsStatusBarAppearanceUpdate()
-            }
+            pin()
             send(window.traitCollection)
             registration = window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (window: UIWindow, _: UITraitCollection) in
                 self?.send(window.traitCollection)
             }
+        }
+
+        private func pin() {
+            guard let root = window?.rootViewController else { return }
+            root.overrideUserInterfaceStyle = isPinned ? .light : .unspecified
+            root.setNeedsStatusBarAppearanceUpdate()
         }
 
         private func send(_ traits: UITraitCollection) {

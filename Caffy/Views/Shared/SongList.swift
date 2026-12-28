@@ -24,6 +24,10 @@ struct SongList: View {
     /// Whether a tap on a song opens it in Apple Music. Only the era sheet
     /// does this; on Home's cards a tap opens the sheet instead.
     var opensSongs = false
+    /// Loads each cover as its row nears the screen, for a list long enough
+    /// to scroll through. Home leaves this off: its short lists load with
+    /// their card (see `photosOnlyNearScreen()`).
+    var loadsCoversOnScroll = false
     /// Called by the "See all" row.
     var showAll: () -> Void = {}
 
@@ -46,12 +50,14 @@ struct SongList: View {
         listenButton: AnyView? = nil,
         limit: Int? = nil,
         opensSongs: Bool = false,
+        loadsCoversOnScroll: Bool = false,
         showAll: @escaping () -> Void = {}
     ) {
         self.sections = sections.filter { !$0.songs.isEmpty }
         self.listenButton = listenButton
         self.limit = limit
         self.opensSongs = opensSongs
+        self.loadsCoversOnScroll = loadsCoversOnScroll
         self.showAll = showAll
     }
 
@@ -92,7 +98,12 @@ struct SongList: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 ForEach(section.songs) { song in
-                    SongRow(song: song, opensInAppleMusic: opensSongs)
+                    if loadsCoversOnScroll {
+                        SongRow(song: song, opensInAppleMusic: opensSongs)
+                            .photosOnlyNearScreen()
+                    } else {
+                        SongRow(song: song, opensInAppleMusic: opensSongs)
+                    }
                 }
             }
 
@@ -182,7 +193,7 @@ struct SongRow: View {
                 row
                     .contentShape(.rect)
             }
-            .buttonStyle(SongRowButtonStyle())
+            .buttonStyle(DimmingRowButtonStyle())
             .accessibilityHint("Opens in Apple Music")
         } else {
             row
@@ -228,8 +239,8 @@ struct SongRow: View {
     }
 }
 
-/// A song row that dims while pressed, and otherwise looks like any other.
-private struct SongRowButtonStyle: ButtonStyle {
+/// A list row that dims while pressed, and otherwise looks like any other.
+struct DimmingRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.55 : 1)
@@ -239,6 +250,9 @@ private struct SongRowButtonStyle: ButtonStyle {
 
 /// A song's cover art, or a placeholder until it loads (and when there's
 /// none). Loaded through `ArtworkImageLoader`, at the size it's drawn.
+///
+/// While `loadsPhotos` is off it loads nothing and lets go of the cover it
+/// had, like `PhotoThumbnail`.
 struct SongArtwork: View {
     let url: URL?
     /// Picks the placeholder's tone.
@@ -247,7 +261,14 @@ struct SongArtwork: View {
     let side: CGFloat
 
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.loadsPhotos) private var loadsPhotos
     @State private var image: UIImage?
+
+    /// What decides which cover shows: a change of either loads again.
+    private struct Request: Equatable {
+        let url: URL?
+        let loads: Bool
+    }
 
     var body: some View {
         Group {
@@ -259,7 +280,11 @@ struct SongArtwork: View {
                 PhotoPlaceholder(seed: seed, showsIcon: false)
             }
         }
-        .task(id: url) {
+        .task(id: Request(url: url, loads: loadsPhotos)) {
+            guard loadsPhotos else {
+                image = nil
+                return
+            }
             let pixelSide = Int((side * displayScale).rounded(.up))
             if let cached = ArtworkImageLoader.shared.cachedImage(for: url, pixelSide: pixelSide) {
                 image = cached

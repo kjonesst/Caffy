@@ -17,11 +17,10 @@ struct MusicStep: View {
         OnboardingLayout(
             title: Copy.title,
             message: Copy.message,
+            sceneMinHeight: OnboardingStyle.visualMinHeight,
             primary: OnboardingAction(title: Copy.button, systemImage: "arrow.right", action: continueTapped),
             secondary: secondary
         ) {
-            OnboardingSymbolVisual(symbol: "music.note", badge: status?.tone)
-        } content: {
             if let status {
                 OnboardingStatusCard(status: status)
                     .transition(.opacity)
@@ -36,7 +35,8 @@ struct MusicStep: View {
             await permissions.refresh()
             guard isReadyForPlaylists else { return }
             isAutoAdvancing = true
-            try? await Task.sleep(for: .seconds(OnboardingStyle.autoAdvanceDelay))
+            // Counts from when the text is in, after the paper has slid.
+            try? await Task.sleep(for: .seconds(OnboardingStyle.textInDelay + OnboardingStyle.autoAdvanceDelay))
             // The task is cancelled if the step goes away first.
             if !Task.isCancelled, model.step == .music { model.next() }
         }

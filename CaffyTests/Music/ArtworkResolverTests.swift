@@ -77,15 +77,4 @@ struct ArtworkResolverTests {
         #expect(songs.first?.song.artworkURL == Self.art)
         #expect(songs.first?.evidence == .libraryAdded)
     }
-
-    @Test func burstTipsTakeCoversFirstAndKeepTheirCount() {
-        let fallback = BurstArtwork.placeholders(6)
-        let covers = [URL(string: "https://art.example/a.jpg")!, URL(string: "https://art.example/b.jpg")!]
-
-        let tips = BurstArtwork.filling(fallback, with: covers)
-
-        #expect(tips.count == 6)
-        if case .url(let first) = tips[0] { #expect(first == covers[0]) } else { Issue.record("Expected a cover first") }
-        if case .placeholder = tips[2] {} else { Issue.record("Expected placeholders after the covers") }
-    }
 }

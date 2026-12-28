@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import MapKit
 import Testing
 @testable import Caffy
 
@@ -63,6 +64,18 @@ struct AdapterTests {
         #expect(await lookup.asked == [
             PlaceNameCache.key(for: Self.sea), PlaceNameCache.key(for: offline), PlaceNameCache.key(for: offline)
         ])
+    }
+
+    /// "No such place" is remembered for good, so it has to be certain.
+    @Test func onlyACertainNoSuchPlaceIsRemembered() {
+        func error(_ code: MKError.Code) -> NSError { NSError(domain: MKErrorDomain, code: Int(code.rawValue)) }
+
+        #expect(MapKitPlaceLookup.result(for: error(.placemarkNotFound), isOnline: true) == .notFound)
+        #expect(MapKitPlaceLookup.result(for: error(.placemarkNotFound), isOnline: false) == .failed)
+        for code in [MKError.Code.loadingThrottled, .serverFailure, .unknown] {
+            #expect(MapKitPlaceLookup.result(for: error(code), isOnline: true) == .failed)
+        }
+        #expect(MapKitPlaceLookup.result(for: URLError(.notConnectedToInternet), isOnline: true) == .failed)
     }
 
     @Test func cacheSurvivesBetweenLaunches() async throws {

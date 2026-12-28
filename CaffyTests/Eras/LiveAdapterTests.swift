@@ -54,6 +54,35 @@ struct LiveAdapterTests {
         }
     }
 
+    /// The one place found so far where Apple Maps gives an error rather than
+    /// an empty name. It mustn't be looked up again on every sync.
+    @Test func mapKitFindsNothingAtTheSouthPole() async {
+        let result = await MapKitPlaceLookup().lookUp(Coordinate(latitude: -90, longitude: 0))
+        Self.note("MapKit South Pole: \(result)")
+        #expect(result == .notFound)
+    }
+
+    /// Only works on an iPhone: Vision can't recognise photos in the simulator.
+    @Test func whatPhotosShowIsReadOnceAndThenRemembered() async throws {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        try #require(status == .authorized || status == .limited, "Grant photo access to the simulator first")
+        var ids: [String] = []
+        let assets = PHAsset.fetchAssets(with: .image, options: nil)
+        for index in 0..<min(assets.count, 30) { ids.append(assets.object(at: index).localIdentifier) }
+        try #require(!ids.isEmpty, "The simulator's photo library is empty")
+        let file = FileManager.default.temporaryDirectory.appending(path: "PhotoScenes-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let clock = ContinuousClock()
+        var first: [String: Set<PhotoScene>] = [:], second = first
+        let firstTime = await clock.measure { first = await VisionSceneClassifier(cacheFile: file).scenes(ofPhotos: ids) }
+        // A new classifier with the same file, as after a relaunch.
+        let secondTime = await clock.measure { second = await VisionSceneClassifier(cacheFile: file).scenes(ofPhotos: ids) }
+        Self.note("Vision read \(first.count) of \(ids.count) photos in \(firstTime), then again in \(secondTime)")
+        try #require(!first.isEmpty, "Vision read nothing. It can't in the simulator, so use an iPhone")
+        #expect(second == first)
+    }
+
     @Test func photoKitThumbnailsGiveReadablePalettes() async throws {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         Self.note("Photos access: \(status.rawValue)")

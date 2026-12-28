@@ -1,6 +1,6 @@
 import Foundation
 
-/// The seven onboarding screens, in order.
+/// The eight onboarding screens, in order.
 enum OnboardingStep: Int, CaseIterable {
     case welcome
     case problem
@@ -8,10 +8,8 @@ enum OnboardingStep: Int, CaseIterable {
     case privacy
     case music
     case photos
+    case notifications
     case ready
-
-    /// Steps 2–6 show the progress bar.
-    var showsProgress: Bool { progressIndex != nil }
 
     /// Everything except the first and last screens can go back.
     var allowsBack: Bool { self != .welcome && self != .ready }
@@ -19,21 +17,14 @@ enum OnboardingStep: Int, CaseIterable {
     /// The explainer screens can skip straight to the permission asks.
     var allowsSkip: Bool { [.problem, .howItWorks, .privacy].contains(self) }
 
-    /// Position on the progress bar (1–5), or `nil` when it's hidden.
-    var progressIndex: Int? {
-        switch self {
-        case .welcome, .ready: nil
-        default: rawValue
-        }
-    }
-
-    /// How many steps the progress bar counts.
-    static let progressCount = 5
+    /// Place in the flow, from 1. The main button shows it as its fill.
+    var position: Int { rawValue + 1 }
+    static var count: Int { allCases.count }
 
     var next: OnboardingStep? { OnboardingStep(rawValue: rawValue + 1) }
     var previous: OnboardingStep? { OnboardingStep(rawValue: rawValue - 1) }
 
-    /// DEBUG only: the `-onboardingStep <1–7>` launch argument opens that step,
+    /// DEBUG only: the `-onboardingStep <1–8>` launch argument opens that step,
     /// so a single screen can be checked without tapping through the flow.
     static var launchStep: OnboardingStep {
         #if DEBUG

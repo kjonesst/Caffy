@@ -7,7 +7,7 @@ Every change proposed in the comparison of Caffy with the six-step habit framewo
 - [x] **New era notification:** "Your Lisbon trip has a soundtrack now: 23 songs from those 4 days." Fired when a sync adds a trip era. *(Phase 2)*
 - [x] **Era closed notification:** "The Hobart chapter is closed. Here's what it sounded like." Fired when a home era ends. *(Phase 2)*
 - [x] **On this day notification:** "A year ago today you were in Porto, playing *Song* by *Artist*." *(Phase 2)*
-- [x] **Notification rules:** at most one a day, never "we miss you", nothing in the first 48 hours, and permission asked after the first listen tap. *(Phase 2)*
+- [x] **Notification rules:** at most one a day, never "we miss you", nothing in the first 48 hours, and permission asked in onboarding, after Photos, or after the first listen for anyone who chose "Not now". *(Phase 2)*
 - [x] **Timed to the feeling:** trip notifications the evening after the last photo; "On this day" at the user's usual photo-taking hour. *(Phase 2)*
 - [ ] **Playlist description invites back:** end the Apple Music description with "…See the photos in Caffy." *(Phase 1)*
 - [x] **Emotional Home subtitle:** replace "Your photos, with the music of the time." with something like "Every chapter of your life, with the songs that played through it." *(Phase 1)*

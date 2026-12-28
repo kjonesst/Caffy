@@ -55,6 +55,12 @@ So Apple Music builds the cover from album art. Caffy shows a one-time guide aft
   - that Apple Music's photo picker shows the album
   - whether a limited Photos library allows making the album
 
+### Does a library playlist's `artwork` include covers Apple Music made itself?
+Open. The profile's playlist list reads `Playlist.artwork` from the library (`PlaylistCovers`) and falls back to Caffy's photo when it's `nil`. It isn't known yet whether MusicKit gives artwork for a playlist still on the automatic album-art cover, or only for one with a cover the user set.
+
+- **To answer it:** open the profile on a device with playlists of both kinds. The `covers` log category says how many of the listed playlists had a cover.
+- The artwork is drawn with `ArtworkImage` rather than loaded from `artwork.url(width:height:)`, since a library item's URL may not be an ordinary web address. That hasn't been checked either.
+
 ## Decisions
 
 ### Publishing happens on tap

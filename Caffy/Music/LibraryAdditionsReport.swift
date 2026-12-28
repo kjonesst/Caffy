@@ -42,6 +42,8 @@ nonisolated struct LibraryAdditionsReport: Equatable, Sendable {
         var added = 0
         var loose = 0
         var fates = FateCounts()
+        /// What a home era's title had to go on (see `SeasonFacts.clueText`).
+        var titleClues: String?
 
         init(
             total: Int = 0, near: Int = 0, multiMoment: Int = 0, observed: Int = 0,
@@ -308,6 +310,7 @@ nonisolated struct LibraryAdditionsReport: Equatable, Sendable {
                 lines.append("  \(row.raw) / \(row.played) / \(row.afterBulkDays) / \(row.afterAlbums)")
                 if let playlist = row.playlist {
                     lines.append("  \(playlist.text)")
+                    if let clues = playlist.titleClues { lines.append("  \(clues)") }
                     if playlist.seededOnly > 0 {
                         lines.append("  \(playlist.fates.text)")
                     }

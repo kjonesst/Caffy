@@ -55,7 +55,7 @@ struct EraListenButton: View {
             let state = publisher.state(for: era)
             let display = Self.display(
                 for: state,
-                hasPlaylist: era.playlist?.appleMusicID != nil,
+                hasPlaylist: era.playlist?.isInAppleMusic ?? false,
                 newAdditions: publisher.newAdditions(for: era),
                 showsFinished: showsFinished,
                 checkingIsSlow: checkingIsSlow

@@ -99,6 +99,28 @@ struct PlaylistLedgerTests {
         #expect(try ledger.relinkPlaylists() == 0)
     }
 
+    /// The profile lists playlists by their records, so a deleted one has to
+    /// be known there even when its era is gone.
+    @Test func aMissingPlaylistIsRecordedEvenWithoutItsEra() throws {
+        try ledger.save(Self.link, forEraID: "gone")
+
+        try ledger.setMissingFromAppleMusic(true, forEraID: "gone")
+        #expect(try records().map(\.isMissingFromAppleMusic) == [true])
+        #expect(try ledger.link(forEraID: "gone") == Self.link)
+
+        try ledger.setMissingFromAppleMusic(false, forEraID: "gone")
+        #expect(try records().map(\.isMissingFromAppleMusic) == [nil])
+    }
+
+    @Test func savingALinkMeansThePlaylistIsThere() throws {
+        try ledger.save(Self.link, forEraID: "e1")
+        try ledger.setMissingFromAppleMusic(true, forEraID: "e1")
+
+        try ledger.save(Self.link, forEraID: "e1")
+
+        #expect(try records().map(\.isMissingFromAppleMusic) == [nil])
+    }
+
     @Test func relinkingWithoutRecordsChangesNothing() throws {
         let era = insertEra("e1")
         try context.save()

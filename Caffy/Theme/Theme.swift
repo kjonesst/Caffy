@@ -53,7 +53,8 @@ enum Theme {
         static let shadow = Color(hex: 0x000000)
     }
 
-    /// The song lists on era cards are drawn as a piece of Apple Music: its
+    /// The song lists on era cards, and the playlists on the profile, are
+    /// drawn as a piece of Apple Music: its
     /// font (SF Pro) and its colours, which follow the phone's light and dark
     /// mode. This is the one deliberate exception to Shantell Sans and to the
     /// paper palette, so the list reads as Apple Music placed in the app.
@@ -141,7 +142,8 @@ enum Theme {
     /// "Caffy" on onboarding.
     static let wordmark = display(64, relativeTo: .largeTitle)
     /// Big screen titles.
-    static let displayXL = display(40, relativeTo: .largeTitle)
+    static let displayXL = display(displayXLSize, relativeTo: .largeTitle)
+    static let displayXLSize: CGFloat = 40
     /// Era names, section titles.
     static let displayLG = display(30, relativeTo: .title)
     /// Short card titles; the smallest Fascinate size.

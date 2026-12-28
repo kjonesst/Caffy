@@ -213,7 +213,21 @@ nonisolated struct EraStore {
     /// The `UserDefaults` key recording that frozen eras have been given
     /// titles in the current style, with no two the same. They're written
     /// once, by the first sync that doesn't find it (see `LibrarySync`).
-    static let retitledFrozenErasKey = "didRetitleFrozenEras"
+    /// A new key writes them once more: this one is from when places began to
+    /// come before music.
+    static let retitledFrozenErasKey = "didRetitleFrozenEras2"
+
+    /// The same, for one-day eras only, which used to be "One day in March".
+    /// A new key writes them once more, for when the wording rules change.
+    static let retitledFrozenDaysKey = "didRetitleFrozenDays2"
+
+    /// The same, for the other home eras, when their titles began to use their
+    /// playlists (see `SeasonFacts`).
+    static let retitledFrozenSeasonsKey = "didRetitleFrozenSeasons2"
+
+    /// The same, for eras that were told apart by a date ("Spring at home
+    /// 2025") before `EraTitles` found them another title instead.
+    static let retitledFrozenDatedKey = "didRetitleFrozenDated"
 
     /// The `UserDefaults` key (shared with `@AppStorage`) recording that
     /// `resetEmptyFrozenMomentSongs()` has run.

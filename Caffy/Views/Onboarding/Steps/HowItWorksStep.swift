@@ -7,18 +7,22 @@ import SwiftUI
 /// in from the left, the + and → appear, then the steps and the footnote
 /// drop into place. Continue works the whole time.
 ///
-/// It plays only once, ever. Coming back to the step (Back, or reopening the
-/// app mid-onboarding) shows the finished page straight away.
+/// It plays only once. Coming back to the step (Back, or reopening the app
+/// mid-onboarding) shows the finished page straight away. Only "Replay
+/// onboarding" in Profile (DEBUG) starts it afresh.
 struct HowItWorksStep: View {
+    /// Saved once the entrance has played.
+    static let entrancePlayedKey = "howItWorksEntrancePlayed"
+
     @Environment(OnboardingModel.self) private var model
     @Environment(\.caffySplashActive) private var splashActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @AppStorage(HowItWorksReveal.playedKey) private var entrancePlayed = false
+    @AppStorage(HowItWorksStep.entrancePlayedKey) private var entrancePlayed = false
     @State private var reveal: HowItWorksReveal
 
     init() {
-        let played = UserDefaults.standard.bool(forKey: HowItWorksReveal.playedKey)
+        let played = UserDefaults.standard.bool(forKey: Self.entrancePlayedKey)
         _reveal = State(initialValue: played ? .complete : HowItWorksReveal())
     }
 
@@ -26,7 +30,8 @@ struct HowItWorksStep: View {
         OnboardingLayout(
             title: OnboardingCopy.HowItWorks.title,
             message: OnboardingCopy.HowItWorks.message,
-            visualMinHeight: 150,
+            // Just clears the cards, so the page fits a small iPhone without scrolling.
+            visualMinHeight: 130,
             copyRevealed: reveal.copy,
             primary: OnboardingAction(title: OnboardingCopy.Common.next, systemImage: "arrow.right", action: model.next)
         ) {
@@ -57,7 +62,7 @@ struct HowItWorksStep: View {
 
         guard await pause(0.25) else { return }
         for card in 1...3 {
-            withAnimation(HowItWorksMotion.throwCard) { reveal.cardsLanded = card }
+            withAnimation(OnboardingStyle.throwAnimation) { reveal.cardsLanded = card }
             guard await pause(0.14) else { return }
         }
 
@@ -95,44 +100,18 @@ private struct HowItWorksReveal {
 
     static let complete = HowItWorksReveal(copy: true, cardsLanded: 3, signs: true, steps: 3, footnote: true)
 
-    /// Set once the entrance has played. Delete it in UserDefaults to see it again.
-    static let playedKey = "howItWorksEntrancePlayed"
-
     var isComplete: Bool { footnote }
 }
 
 private enum HowItWorksMotion {
-    /// A dealt card: fast, then a small settle as it lands.
-    static let throwCard = Animation.spring(response: 0.55, dampingFraction: 0.72)
     /// A step or the footnote dropping into place.
     static let drop = Animation.spring(response: 0.45, dampingFraction: 0.8)
 }
 
 private extension View {
-    /// Starts off the left edge, spun back, and lands at `restingAngle`.
-    func thrown(isLanded: Bool, restingAngle: Double) -> some View {
-        modifier(ThrowModifier(isLanded: isLanded, restingAngle: restingAngle))
-    }
-
     /// Starts a little higher and see-through, and drops into place.
     func droppedIn(_ shown: Bool) -> some View {
         modifier(DropModifier(shown: shown))
-    }
-}
-
-private struct ThrowModifier: ViewModifier {
-    let isLanded: Bool
-    let restingAngle: Double
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        // With Reduce Motion it fades in where it rests.
-        let flying = !isLanded && !reduceMotion
-        content
-            .rotationEffect(.degrees(flying ? restingAngle - 28 : restingAngle))
-            .offset(x: flying ? -480 : 0, y: flying ? -24 : 0)
-            .opacity(isLanded || !reduceMotion ? 1 : 0)
     }
 }
 
@@ -157,6 +136,7 @@ private struct MomentEquationVisual: View {
     let signsShown: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.topCovers) private var topCovers
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -176,9 +156,9 @@ private struct MomentEquationVisual: View {
     private func equation(printWidth: Double, tileWidth: Double, palette: OnboardingStyle.Palette) -> some View {
         HStack(spacing: 8) {
             MomentPrint(
+                app: .photos,
                 appIcon: "ApplePhotosAppIcon",
-                seed: "Bondi Beach",
-                icon: "photo",
+                fallback: StarterPhoto.latte,
                 caption: OnboardingCopy.HowItWorks.photoTime,
                 width: printWidth
             )
@@ -192,9 +172,9 @@ private struct MomentEquationVisual: View {
                 .modifier(SignModifier(shown: signsShown))
 
             MomentPrint(
+                app: .music,
                 appIcon: "AppleMusicAppIcon",
-                seed: "Golden Hour",
-                icon: "music.note",
+                fallback: topCovers[0].image,
                 caption: OnboardingCopy.HowItWorks.songTime,
                 width: printWidth
             )
@@ -224,13 +204,13 @@ private struct SignModifier: ViewModifier {
     }
 }
 
-/// A card-white print with a square picture and a time stamp under it. The
-/// picture is an app's icon when it's in the asset catalog, otherwise a
-/// placeholder.
+/// A card-white print with a square picture, and under it the app it's from,
+/// headed like the cards on the page before, and a time stamp. The picture is
+/// an app's icon when it's in the asset catalog, otherwise `fallback`.
 private struct MomentPrint: View {
+    let app: StarterApp
     let appIcon: String
-    let seed: String
-    let icon: String
+    let fallback: Image
     let caption: LocalizedStringResource
     let width: Double
 
@@ -239,11 +219,18 @@ private struct MomentPrint: View {
 
         VStack(spacing: 6) {
             picture(size: inner)
-            Text(caption)
-                .font(Theme.text(10, weight: .medium, relativeTo: .caption2))
-                .tracking(0.2)
-                .foregroundStyle(Theme.inkSoft)
-                .lineLimit(1)
+            VStack(spacing: 1) {
+                StarterAppLabel(app: app, size: width * 0.15)
+                    .labelIconToTitleSpacing(4)
+                    .minimumScaleFactor(0.7)
+                    // Never wider than the picture, so the card keeps its width.
+                    .frame(width: inner)
+                Text(caption)
+                    .font(Theme.text(10, weight: .medium, relativeTo: .caption2))
+                    .tracking(0.2)
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            .lineLimit(1)
         }
         .padding(EdgeInsets(top: 7, leading: 7, bottom: 9, trailing: 7))
         .sticker(Theme.card, radius: 10, stroke: Theme.Stroke.thin)
@@ -257,7 +244,7 @@ private struct MomentPrint: View {
                 .frame(width: size, height: size)
                 .clipShape(.rect(cornerRadius: size * 0.225, style: .continuous))
         } else {
-            BurstArtworkView(artwork: .placeholder(seed: seed), iconSymbol: icon, iconSize: size * 0.3)
+            StarterPicture(image: fallback)
                 .frame(width: size, height: size)
                 .clipShape(.rect(cornerRadius: 6))
         }
@@ -269,6 +256,7 @@ private struct PlaylistTile: View {
     let width: Double
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.topCovers) private var topCovers
 
     var body: some View {
         let palette = OnboardingStyle.palette(for: colorScheme)
@@ -277,12 +265,12 @@ private struct PlaylistTile: View {
         VStack(alignment: .leading, spacing: 6) {
             Grid(horizontalSpacing: 3, verticalSpacing: 3) {
                 GridRow {
-                    cover("Lisbon Tram")
-                    cover("Alfama")
+                    cover(3)
+                    cover(4)
                 }
                 GridRow {
-                    cover("Sintra")
-                    cover("Belém")
+                    cover(5)
+                    cover(6)
                 }
             }
             .frame(width: inner, height: inner * 0.64)
@@ -305,9 +293,9 @@ private struct PlaylistTile: View {
         .sticker(palette.card, radius: 18, stroke: Theme.Stroke.thin, line: palette.line, shadow: palette.buttonShadow)
     }
 
-    private func cover(_ seed: String) -> some View {
-        BurstArtworkView(artwork: .placeholder(seed: seed))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    /// The page before shows the chart's first three.
+    private func cover(_ index: Int) -> some View {
+        StarterPicture(image: topCovers[index].image)
             .clipShape(.rect(cornerRadius: 6))
     }
 }
@@ -421,7 +409,7 @@ private struct ListenElsewhereNote: View {
         let palette = OnboardingStyle.palette(for: colorScheme)
 
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "arrow.up.forward.app")
+            Image(systemName: "info.circle")
                 .accessibilityHidden(true)
             Text(OnboardingCopy.HowItWorks.footnote)
                 .fixedSize(horizontal: false, vertical: true)

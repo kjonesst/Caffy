@@ -2,13 +2,16 @@ import SwiftData
 import SwiftUI
 
 /// The profile: what Caffy has kept for the user, printed like a ticket
-/// stub, why it matters, and its iCloud Drive backup. Opened by the round
+/// stub, the playlists it has made, why it matters, and its iCloud Drive
+/// backup. Opened by the round
 /// button in the top corner.
 struct ProfileSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     /// `nil` in previews.
     @Environment(HistoryBackupStore.self) private var backups: HistoryBackupStore?
+    @Environment(PermissionsManager.self) private var permissions: PermissionsManager?
 
     @State private var stats: ProfileStats?
     @State private var restoredMessage: String?
@@ -24,6 +27,8 @@ struct ProfileSheet: View {
             VStack(alignment: .leading, spacing: 28) {
                 header
                 ProfileTicket(stats: stats ?? ProfileStats(), isLoading: stats == nil)
+                PublishedPlaylists()
+                if permissions?.notifications == .denied { notificationsOff }
                 why
                 backup
                 #if DEBUG
@@ -39,6 +44,7 @@ struct ProfileSheet: View {
         .background(PaperBackground().ignoresSafeArea())
         .background(Theme.paper.ignoresSafeArea())
         .presentationDragIndicator(.visible)
+        .task { await permissions?.refresh() }
         .task {
             stats = await ProfileStats.load(container: modelContext.container)
             await backups?.lookForOffer()
@@ -65,10 +71,23 @@ struct ProfileSheet: View {
 
     private var why: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Why this matters")
+            ProfileSectionTitle("Why this matters")
             Text("Apple Music only remembers the last time you played each song. Since you installed Caffy, it has kept every play, so your eras show what you were really listening to. That history isn't kept anywhere else.")
                 .font(Theme.text(16))
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// iOS only asks once, so after a "no" Settings is the only way back.
+    private var notificationsOff: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ProfileSectionTitle("Notifications")
+            Text("Notifications are off, so Caffy can't tell you when a new playlist is ready.")
+                .font(Theme.text(16))
+                .fixedSize(horizontal: false, vertical: true)
+            ProfileTextButton("Turn on in Settings") {
+                openURL(PermissionsManager.notificationSettingsURL)
+            }
         }
     }
 
@@ -77,13 +96,13 @@ struct ProfileSheet: View {
     @ViewBuilder
     private var backup: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Backup")
+            ProfileSectionTitle("Backup")
             Text(backupStatus)
                 .font(Theme.text(16))
                 .fixedSize(horizontal: false, vertical: true)
             if let backups {
                 HStack(spacing: 18) {
-                    textButton(backups.isWorking ? "Backing up…" : "Back up now") {
+                    ProfileTextButton(backups.isWorking ? "Backing up…" : "Back up now") {
                         await backups.backUpIfDue(force: true)
                     }
                     .disabled(backups.isWorking || backups.status == .iCloudOff)
@@ -93,7 +112,7 @@ struct ProfileSheet: View {
                         Text("Another install backed up \(offer.observedPlays) plays\(Self.span(offer.span)).")
                             .font(Theme.caption)
                             .foregroundStyle(Theme.inkSoft)
-                        textButton("Restore them") {
+                        ProfileTextButton("Restore them") {
                             if let added = await backups.restore() {
                                 restoredMessage = added == 1 ? "Restored 1 play." : "Restored \(added) plays."
                                 stats = await ProfileStats.load(container: modelContext.container)
@@ -138,9 +157,11 @@ struct ProfileSheet: View {
     #if DEBUG
     private var developer: some View {
         VStack(alignment: .leading, spacing: 4) {
-            sectionTitle("Developer")
+            ProfileSectionTitle("Developer")
             developerButton("Replay onboarding", systemImage: "arrow.counterclockwise") {
                 dismiss()
+                // A fresh run, so the How it works entrance plays again.
+                UserDefaults.standard.removeObject(forKey: HowItWorksStep.entrancePlayedKey)
                 withAnimation(.easeInOut(duration: 0.4)) { hasOnboarded = false }
             }
             developerButton("Listening coverage", systemImage: "waveform") { showsCoverage = true }
@@ -161,18 +182,36 @@ struct ProfileSheet: View {
         .buttonStyle(.plain)
     }
     #endif
+}
 
-    // MARK: - Pieces
+/// The small capitals over each of the profile's sections.
+struct ProfileSectionTitle: View {
+    private let title: String
 
-    private func sectionTitle(_ title: String) -> some View {
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
         Text(title.uppercased())
             .font(Theme.label)
             .tracking(Theme.labelTracking * 2)
             .foregroundStyle(Theme.inkSoft)
             .accessibilityAddTraits(.isHeader)
     }
+}
 
-    private func textButton(_ title: String, action: @escaping () async -> Void) -> some View {
+/// An underlined text button, for the profile's quieter actions.
+struct ProfileTextButton: View {
+    private let title: String
+    private let action: () async -> Void
+
+    init(_ title: String, action: @escaping () async -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
         Button {
             Task { await action() }
         } label: {

@@ -180,6 +180,61 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
     /// A trip's music is "all new" when at least this share of its plays are
     /// songs added to the library for it or during it.
     var newMusicShare: Double = 0.8
+    /// A one-day era this soon after a trip's last photo is "Home from" it.
+    var afterTripWindow: TimeInterval = 2 * 24 * 60 * 60
+    /// An artist needs at least this many of a one-day era's songs, and
+    /// `dayArtistShare` of them, to be in its title. Two of five songs isn't
+    /// a day "with" someone.
+    var dayArtistMinSongs: Int = 3
+    var dayArtistShare: Double = 0.5
+    /// How many of a one-day era's photos are looked at to see what they show.
+    var dayPhotoSample: Int = 6
+    /// The share of those that must show the same scene to title the era.
+    var daySceneShare: Double = 0.5
+    /// When photos were taken more than this many hours from the iPhone's time
+    /// zone, their weekday may be wrong, so a title leaves it out.
+    var dayTimeZoneSlack: Double = 3
+    /// An artist is in a season's title ("Spring with Bonobo") with at least
+    /// this many of its playlist's songs, this share of them, and this many
+    /// times as many as the next artist.
+    var seasonArtistMinSongs: Int = 5
+    var seasonArtistShare: Double = 1.0 / 3
+    var seasonArtistLead: Double = 2
+    /// A playlist needs this many songs to say anything about genres or songs.
+    var seasonMinSongs: Int = 5
+    /// A genre is in a season's title ("A folk winter") with at least this
+    /// share of its playlist, and this many times its usual share, given this
+    /// many other eras to tell what's usual.
+    var seasonGenreShare: Double = 0.4
+    var seasonGenreLead: Double = 1.75
+    var seasonGenreMinEras: Int = 3
+    /// A place is in a season's title ("Spring and Wollongong days") when it
+    /// has photos from at least this many days.
+    var seasonVisitMinDays: Int = 2
+    /// Photos within this many metres of each other are in the same spot
+    /// (about a suburb). A season's title names it ("Spring in Newtown") when
+    /// it has at least this share of the era's located photos, from at least
+    /// this many days.
+    var seasonSpotRadius: Double = 2_000
+    var seasonSpotMinShare: Double = 0.5
+    var seasonSpotMinDays: Int = 3
+    /// A song is in a season's title with at least this many plays, and this
+    /// many times as many as the next song.
+    var seasonSongMinPlays: Int = 10
+    var seasonSongLead: Double = 1.25
+    /// A song with a longer name than this is never in a title: it would take
+    /// the title over.
+    var seasonSongMaxLength: Int = 12
+    /// An era whose title is already another's can use weaker clues (see
+    /// `SpareClues`): an artist with this many songs, a song with this many
+    /// plays, a genre with this share of the playlist, or a place with photos
+    /// from this many days.
+    var spareArtistMinSongs: Int = 3
+    var spareSongMinPlays: Int = 3
+    var spareGenreShare: Double = 0.25
+    var spareVisitMinDays: Int = 1
+    /// How many artists, and how many songs, it can choose from.
+    var spareClueLimit: Int = 3
 
     static let standard = EraBuildConfig()
 }

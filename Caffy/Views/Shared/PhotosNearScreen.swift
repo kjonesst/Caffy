@@ -1,18 +1,23 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    /// Whether `PhotoThumbnail`s here load and hold their photos. Off for
-    /// cards far from the screen (see `photosOnlyNearScreen()`).
+    /// Whether the photos (`PhotoThumbnail`) and song covers (`SongArtwork`)
+    /// here are loaded and held. Off for cards far from the screen (see `photosOnlyNearScreen()`).
     @Entry var loadsPhotos = true
 }
 
 extension View {
-    /// Loads the photos in this view only while it's on or near the screen,
-    /// and lets go of them once it's scrolled well away.
+    /// Loads the photos and song covers in this view only while it's on or
+    /// near the screen, and lets go of them once it's scrolled well away.
     ///
     /// Home lays out every card at once, because its scrolling needs to know
-    /// where they all are. Without this, every era's photos would be loaded
-    /// and held in memory too, however many there are.
+    /// where they all are, and Library lays out every print. Without this,
+    /// every era's photos and covers would be loaded and held in memory too,
+    /// however many there are.
+    ///
+    /// Put it outside any rotation, which hides the scroll view from it, and
+    /// place the result with padding rather than an offset, which doesn't
+    /// move the frame it measures.
     func photosOnlyNearScreen() -> some View {
         modifier(PhotosNearScreen())
     }

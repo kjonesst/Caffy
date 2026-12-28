@@ -13,9 +13,20 @@ struct RecordSleeveLaunchTests {
         #expect(markers.contains(CaffyRecordLaunch.stillMarker))
     }
 
-    @Test func theWordmarkPopsInBeforeTheHandOver() {
-        #expect(CaffyRecordLaunch.wordmarkAt < CaffyRecordLaunch.handOffAt)
+    @Test func theRecordSequenceStaysShort() {
         // The design system keeps the record sequence under 1.5 seconds.
-        #expect(CaffyRecordLaunch.handOffAt < 1.5)
+        #expect(CaffyRecordLaunch.recordEndsAt < 1.5)
+    }
+
+    @Test func theWordmarkRestsBeforeTheHandOver() {
+        // The pebbles land while the record spins, and every letter has
+        // stopped hopping by the time the wordmark glides to the heading.
+        #expect(CaffyRecordLaunch.wordmarkAt < CaffyRecordLaunch.recordEndsAt)
+        let bloomEnds = CaffyRecordLaunch.wordmarkAt
+            + CaffyBloomWordmark.duration / CaffyRecordLaunch.bloomSpeed
+        #expect(bloomEnds <= CaffyRecordLaunch.handOffAt + 0.001)
+        #expect(CaffyRecordLaunch.recordEndsAt <= CaffyRecordLaunch.handOffAt)
+        // The whole launch, to the glide, stays under two and a half seconds.
+        #expect(CaffyRecordLaunch.leadIn + CaffyRecordLaunch.handOffAt < 2.5)
     }
 }

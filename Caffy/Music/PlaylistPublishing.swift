@@ -36,6 +36,12 @@ nonisolated struct PublishedPlaylist: Hashable, Sendable {
     }
 }
 
+/// A playlist known to be in the library, whose songs haven't been read yet.
+nonisolated struct FoundPlaylist: Sendable {
+    /// Reads the playlist with its songs, without looking it up again.
+    let read: @Sendable () async throws -> PublishedPlaylist
+}
+
 nonisolated enum PlaylistPublishingError: Error, Equatable {
     /// No playlist in the library has this id, for example because the user
     /// deleted it.
@@ -58,10 +64,20 @@ nonisolated protocol PlaylistPublishing: Sendable {
     /// The playlist as it is now, or `nil` when no playlist has this id.
     func playlist(id: String) async throws -> PublishedPlaylist?
 
+    /// Looks up many playlists at once, by id. One that isn't found is left
+    /// out. Songs are read afterwards, one playlist at a time, so they aren't
+    /// all held in memory and one that can't be read doesn't stop the rest.
+    func findPlaylists(ids: [String]) async throws -> [String: FoundPlaylist]
+
     /// Sets the playlist's tracks to exactly `catalogIDs`.
     func replaceTracks(of id: String, with catalogIDs: [String]) async throws -> PublishedPlaylist
 
     func rename(_ id: String, to name: String) async throws -> PublishedPlaylist
+
+    /// Whether another playlist in the library, Caffy's or not, already has
+    /// this name (compared by `EraContent.nameKey`). `id` is the playlist the
+    /// name is for, if it exists.
+    func isNameTaken(_ name: String, besides id: String?) async throws -> Bool
 }
 
 /// What Caffy remembers about a playlist it published: enough to find it
