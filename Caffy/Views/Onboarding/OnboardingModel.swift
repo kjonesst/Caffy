@@ -32,6 +32,12 @@ import Observation
         move(to: next, direction: .forward)
     }
 
+    /// Moves on, passing over `skipped` if it's the next step.
+    func next(skipping skipped: OnboardingStep) {
+        guard let next = step.next else { return }
+        move(to: next == skipped ? next.next ?? next : next, direction: .forward)
+    }
+
     func back() {
         guard step.allowsBack, let previous = step.previous else { return }
         move(to: previous, direction: .backward)

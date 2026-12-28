@@ -14,9 +14,9 @@ struct OnboardingProgressTests {
         OnboardingStep.allCases.map { track.stop(at: $0.position, of: count) }
     }
 
-    @Test func stepsCountFromOneToSeven() {
-        #expect(OnboardingStep.allCases.map { $0.position } == Array(1...7))
-        #expect(OnboardingStep.count == 7)
+    @Test func stepsCountFromOneToEight() {
+        #expect(OnboardingStep.allCases.map { $0.position } == Array(1...8))
+        #expect(OnboardingStep.count == 8)
     }
 
     @Test(arguments: [phone, OnboardingFillTrack(width: 900, labelEnd: 120, arrowStart: 850, arrowWidth: 20)])
@@ -61,6 +61,21 @@ struct OnboardingProgressTests {
         for (from, to) in zip(stops, stops.dropFirst()) { #expect(to.front > from.front) }
     }
 
+    /// "Turn on notifications" leaves no room for even stops on a small iPhone,
+    /// but its own stop, the last before the end, still clears the label.
+    @Test func longLabelKeepsTheSunOnTheStepBeforeTheLast() {
+        let track = OnboardingFillTrack(width: 327, labelEnd: 211, arrowStart: 286, arrowWidth: 17)
+        let step = OnboardingStep.notifications
+        #expect(step.position == Self.count - 1)
+        let stop = track.stop(at: step.position, of: Self.count)
+        #expect(stop.showsSun)
+        #expect(stop.sun - OnboardingFillTrack.sunRadius > track.labelEnd)
+        #expect(stop.sun + OnboardingFillTrack.sunRadius < track.arrowStart)
+        // Where "Continue" stops on the same step, so nothing jumps after an answer.
+        let short = OnboardingFillTrack(width: 327, labelEnd: 106, arrowStart: 286, arrowWidth: 17)
+        #expect(short.stop(at: step.position, of: Self.count) == stop)
+    }
+
     /// On a wide, short stage the drawing keeps its top and leaves room at the
     /// sides for `land`; on a phone it covers the stage.
     @Test func wideStagesKeepTheTopOfTheDrawing() {
@@ -89,7 +104,7 @@ struct OnboardingProgressTests {
         let boiling = ["RoadMountains", "RoadLane", "RoadPlantLeft", "RoadPlantRight"].flatMap { name in (0..<3).map { "\(name)\($0)" } }
         let layers = [
             "SunsetSun", "SunsetSunRing", "SunsetBird1", "SunsetBird2", "SunsetSea", "SunsetGlint1", "SunsetGlint2",
-            "SunsetSand", "RoadGround", "RoadMark", "PrintSunset", "PrintGig",
+            "SunsetSand", "RoadGround", "RoadMark", "PrintSunset", "PrintGig", "CaffyAppIcon",
         ]
         for name in people.map({ "Person\($0.rawValue)" }) + boiling + layers {
             #expect(UIImage(named: name) != nil, "\(name)")

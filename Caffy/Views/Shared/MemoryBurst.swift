@@ -160,7 +160,7 @@ struct MemoryBurst: View {
         GeometryReader { proxy in
             let printSide = min(proxy.size.width, proxy.size.height) * MemoryBurstStyle.printSide
             ZStack {
-                field(printSide: printSide)
+                field
                 centreStack(printSide: printSide)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -198,36 +198,120 @@ struct MemoryBurst: View {
 
     // MARK: Filaments
 
-    private func field(printSide: Double) -> some View {
+    private var field: some View {
         let isBreathing = phase == .breathing && breathes && !reduceMotion
         let isPaused = reduceMotion || !isVisible || splashActive || scenePhase != .active
             || (phase == .breathing && !breathes)
         let interval = phase == .bursting ? nil : MemoryBurstStyle.breathFrameInterval
-        let inset = printSide * MemoryBurstStyle.coreExtent * MemoryBurstStyle.coreInset
         let color = filamentColor
         let settleTime = layout.settleTime * duration
 
         return TimelineView(.animation(minimumInterval: interval, paused: isPaused)) { timeline in
             // Reduce Motion always draws the settled frame.
             let elapsed = reduceMotion ? settleTime + 1 : timeline.date.timeIntervalSince(startDate)
-            Canvas { context, size in
-                let breath = isBreathing
+            BurstFilaments(
+                layout: layout,
+                tipArtwork: tipArtwork,
+                duration: duration,
+                elapsed: elapsed,
+                breath: isBreathing
                     ? min(max((elapsed - settleTime) / MemoryBurstStyle.breathRamp, 0), 1)
-                    : 0
-                draw(in: &context, size: size, elapsed: elapsed, breath: breath, inset: inset, color: color)
-            } symbols: {
-                ForEach(tipArtwork.indices, id: \.self) { index in
-                    tipArtwork[index]
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: MemoryBurstStyle.chipSize, height: MemoryBurstStyle.chipSize)
-                        .clipShape(.rect(cornerRadius: MemoryBurstStyle.chipCorner))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: MemoryBurstStyle.chipCorner)
-                                .strokeBorder(MemoryBurstStyle.printBorder, lineWidth: MemoryBurstStyle.chipBorder)
-                        }
-                        .tag(index)
-                }
+                    : 0,
+                radius: radius,
+                color: color
+            )
+        }
+    }
+
+    // MARK: Centre stack
+
+    private func centreStack(printSide side: Double) -> some View {
+        BurstPrints(photo: photo, artwork: artwork, side: side)
+            .scaleEffect(centreScale)
+            .opacity(centreOpacity)
+    }
+
+    // MARK: Playback
+
+    /// The first play, and a fresh start when Reduce Motion changes.
+    /// `fadingIn` fades the burst in as it starts, for when it waited for the launch splash.
+    private func start(fadingIn: Bool = false) {
+        startDate = .now
+        phase = .bursting
+        if reduceMotion {
+            centreScale = 1
+            centreOpacity = 1
+            withAnimation(MemoryBurstStyle.calmFade) { isRevealed = true }
+        } else {
+            if fadingIn {
+                withAnimation(MemoryBurstStyle.afterSplashFade) { isRevealed = true }
+            } else {
+                isRevealed = true
+            }
+            withAnimation(MemoryBurstStyle.centreSpring) {
+                centreScale = 1
+                centreOpacity = 1
+            }
+        }
+    }
+
+    private func replay() {
+        if reduceMotion {
+            // No re-burst: a quick cross-fade back to the same still frame.
+            withAnimation(MemoryBurstStyle.calmFadeOut) {
+                isRevealed = false
+            } completion: {
+                withAnimation(MemoryBurstStyle.calmFade) { isRevealed = true }
+            }
+            return
+        }
+        startDate = .now
+        phase = .bursting
+        withAnimation(.snappy(duration: 0.12)) {
+            centreScale = MemoryBurstStyle.centreTapScale
+        } completion: {
+            withAnimation(MemoryBurstStyle.centreSpring) { centreScale = 1 }
+        }
+    }
+}
+
+// MARK: - Parts
+
+/// One frame of the burst's filaments, with the artwork on their tips.
+/// `MemoryBurst` plays them; the era reveal picks them up where they are,
+/// pulls them in and lets them go (see `EraRevealView`).
+struct BurstFilaments: View {
+    let layout: BurstLayout
+    let tipArtwork: [Image]
+    var duration = MemoryBurstStyle.duration
+    /// Seconds since the burst started.
+    let elapsed: Double
+    /// How strongly it breathes, from 0 to 1.
+    let breath: Double
+    var radius = MemoryBurstStyle.radius
+    let color: Color
+    /// How far the filaments reach, as a multiple of their usual length.
+    var stretch = 1.0
+    /// How far from the middle they start, as a multiple of the usual.
+    var hollow = 1.0
+    /// Where the burst sits in this view. `nil` fills it.
+    var area: CGRect?
+
+    var body: some View {
+        Canvas { context, size in
+            draw(in: &context, area: area ?? CGRect(origin: .zero, size: size))
+        } symbols: {
+            ForEach(tipArtwork.indices, id: \.self) { index in
+                tipArtwork[index]
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: MemoryBurstStyle.chipSize, height: MemoryBurstStyle.chipSize)
+                    .clipShape(.rect(cornerRadius: MemoryBurstStyle.chipCorner))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: MemoryBurstStyle.chipCorner)
+                            .strokeBorder(MemoryBurstStyle.printBorder, lineWidth: MemoryBurstStyle.chipBorder)
+                    }
+                    .tag(index)
             }
         }
     }
@@ -235,15 +319,15 @@ struct MemoryBurst: View {
     /// Paints one frame. A line-for-line port of the original's `paint`.
     private func draw(
         in context: inout GraphicsContext,
-        size: CGSize,
-        elapsed: Double,
-        breath: Double,
-        inset: Double,
-        color: Color
+        area: CGRect
     ) {
-        let centre = CGPoint(x: size.width / 2, y: size.height / 2)
-        let maxR = min(size.width, size.height) * radius
-        let inner = min(maxR * 0.92, inset)
+        let centre = CGPoint(x: area.midX, y: area.midY)
+        let side = min(area.width, area.height)
+        let maxR = side * radius
+        // Tucked under the prints (see `MemoryBurstStyle.coreExtent`).
+        let inset = side * MemoryBurstStyle.printSide * MemoryBurstStyle.coreExtent * MemoryBurstStyle.coreInset
+        let core = min(maxR * 0.92, inset)
+        let inner = core * hollow
         let field = sin(elapsed * MemoryBurstStyle.fieldSpeed) * MemoryBurstStyle.fieldAmount * breath
         let lineStyle = StrokeStyle(lineCap: .round)
         var chips: [(symbol: Int, point: CGPoint, scale: Double, tilt: Double, opacity: Double)] = []
@@ -252,7 +336,7 @@ struct MemoryBurst: View {
             let p = progress(of: tentacle, elapsed: elapsed)
             let wobble = sin(elapsed * MemoryBurstStyle.lineSpeed + tentacle.phase)
             let scale = 1 + field + wobble * MemoryBurstStyle.lineAmount * breath
-            let span = (maxR - inner) * tentacle.length * scale
+            let span = (maxR - core) * tentacle.length * scale * stretch
             let reach = inner + span * p
             guard reach > inner + 0.4 else { continue }
 
@@ -328,10 +412,16 @@ struct MemoryBurst: View {
         let c3 = c1 + 1
         return 1 + c3 * pow(t - 1, 3) + c1 * pow(t - 1, 2)
     }
+}
 
-    // MARK: Centre stack
+/// The burst's centre: a photo print with a playlist cover over its corner.
+struct BurstPrints: View {
+    let photo: Image
+    let artwork: Image
+    /// The photo's height. See `MemoryBurstStyle.printSide`.
+    let side: Double
 
-    private func centreStack(printSide side: Double) -> some View {
+    var body: some View {
         ZStack {
             print(
                 photo,
@@ -350,8 +440,6 @@ struct MemoryBurst: View {
             .rotationEffect(.degrees(MemoryBurstStyle.coverTilt))
             .offset(x: side * MemoryBurstStyle.coverOffset.width, y: side * MemoryBurstStyle.coverOffset.height)
         }
-        .scaleEffect(centreScale)
-        .opacity(centreOpacity)
     }
 
     private func print(
@@ -377,49 +465,6 @@ struct MemoryBurst: View {
                 radius: MemoryBurstStyle.printShadowRadius,
                 y: MemoryBurstStyle.printShadowY
             )
-    }
-
-    // MARK: Playback
-
-    /// The first play, and a fresh start when Reduce Motion changes.
-    /// `fadingIn` fades the burst in as it starts, for when it waited for the launch splash.
-    private func start(fadingIn: Bool = false) {
-        startDate = .now
-        phase = .bursting
-        if reduceMotion {
-            centreScale = 1
-            centreOpacity = 1
-            withAnimation(MemoryBurstStyle.calmFade) { isRevealed = true }
-        } else {
-            if fadingIn {
-                withAnimation(MemoryBurstStyle.afterSplashFade) { isRevealed = true }
-            } else {
-                isRevealed = true
-            }
-            withAnimation(MemoryBurstStyle.centreSpring) {
-                centreScale = 1
-                centreOpacity = 1
-            }
-        }
-    }
-
-    private func replay() {
-        if reduceMotion {
-            // No re-burst: a quick cross-fade back to the same still frame.
-            withAnimation(MemoryBurstStyle.calmFadeOut) {
-                isRevealed = false
-            } completion: {
-                withAnimation(MemoryBurstStyle.calmFade) { isRevealed = true }
-            }
-            return
-        }
-        startDate = .now
-        phase = .bursting
-        withAnimation(.snappy(duration: 0.12)) {
-            centreScale = MemoryBurstStyle.centreTapScale
-        } completion: {
-            withAnimation(MemoryBurstStyle.centreSpring) { centreScale = 1 }
-        }
     }
 }
 

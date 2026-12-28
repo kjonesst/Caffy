@@ -63,11 +63,12 @@ private enum SeparateAppsStyle {
     static let musicTilt = 3.0
     static let gapWidth = 40.0
     static let thumbCorner = 6.0
-    static let coverSize = 26.0
-    static let rowHeight = 28.0
-    static let labelFont = Font.custom(Theme.Weight.semibold.rawValue, fixedSize: 14)
-    static let titleFont = Font.custom(Theme.Weight.semibold.rawValue, fixedSize: 11)
-    static let artistFont = Font.custom(Theme.Weight.medium.rawValue, fixedSize: 10)
+    static let coverSize = 40.0
+    static let rowSpacing = 6.0
+    /// The system font at the sizes of Apple Music's own lists, so the card
+    /// reads as that app and not as Caffy.
+    static let titleFont = Font.system(size: 17)
+    static let artistFont = Font.system(size: 13)
     static let captionFont = Font.custom(Theme.Weight.medium.rawValue, fixedSize: 11)
     static let photos = [StarterPhoto.noodles, StarterPhoto.latte, StarterPhoto.cake, StarterPhoto.window]
     static let songCount = 3
@@ -86,7 +87,7 @@ private struct SeparateAppsVisual: View {
         let palette = OnboardingStyle.palette(for: colorScheme)
 
         HStack(spacing: 0) {
-            AppCard(label: OnboardingCopy.Problem.photosLabel, symbol: "photo.on.rectangle.angled") {
+            AppCard(app: .photos) {
                 Grid(horizontalSpacing: 5, verticalSpacing: 5) {
                     GridRow { thumb(0); thumb(1) }
                     GridRow { thumb(2); thumb(3) }
@@ -99,8 +100,8 @@ private struct SeparateAppsVisual: View {
                 .frame(width: SeparateAppsStyle.gapWidth)
                 .opacity(linkShown ? 1 : 0)
 
-            AppCard(label: OnboardingCopy.Problem.musicLabel, symbol: "music.note") {
-                VStack(alignment: .leading, spacing: 9) {
+            AppCard(app: .music) {
+                VStack(alignment: .leading, spacing: SeparateAppsStyle.rowSpacing) {
                     ForEach(0..<SeparateAppsStyle.songCount, id: \.self) { index in
                         albumRow(topCovers[index])
                     }
@@ -142,14 +143,14 @@ private struct SeparateAppsVisual: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                VStack(alignment: .leading, spacing: 5) {
-                    Capsule().fill(Theme.ink.opacity(0.7)).frame(height: 5)
-                    Capsule().fill(Theme.ink.opacity(0.25)).frame(height: 4).padding(.trailing, 24)
+                VStack(alignment: .leading, spacing: 7) {
+                    Capsule().fill(Theme.ink.opacity(0.7)).frame(height: 6)
+                    Capsule().fill(Theme.ink.opacity(0.25)).frame(height: 5).padding(.trailing, 24)
                 }
             }
         }
         // The same height either way, so the card doesn't move when names arrive.
-        .frame(height: SeparateAppsStyle.rowHeight)
+        .frame(height: SeparateAppsStyle.coverSize)
     }
 
     private func caption(_ text: LocalizedStringResource, symbol: String) -> some View {
@@ -166,19 +167,12 @@ private struct SeparateAppsVisual: View {
 
 /// A printed card standing in for an app.
 private struct AppCard<Content: View>: View {
-    let label: LocalizedStringResource
-    let symbol: String
+    let app: StarterApp
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label {
-                Text(label)
-            } icon: {
-                Image(systemName: symbol)
-            }
-            .font(SeparateAppsStyle.labelFont)
-            .foregroundStyle(Theme.ink)
+            StarterAppLabel(app: app)
             content
         }
         .padding(SeparateAppsStyle.cardPadding)

@@ -160,6 +160,7 @@ struct HomeView: View {
         ForEach(Array(eras.enumerated()), id: \.element.id) { index, era in
             EraCard(era: era, number: eras.count - index)
                 .photosOnlyNearScreen()
+                .eraRevealTarget(index == 0)
                 .onGeometryChange(for: CGRect.self) { proxy in
                     proxy.frame(in: .named(Self.contentSpace))
                 } action: { frame in

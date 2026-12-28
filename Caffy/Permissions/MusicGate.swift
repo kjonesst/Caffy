@@ -20,4 +20,8 @@ nonisolated enum MusicGate {
 extension PermissionsManager {
     /// See `MusicGate`.
     var isMusicLocked: Bool { MusicGate.isLocked(music: music, library: library) }
+
+    /// Whether Caffy has both things an era is made from. Without them there
+    /// is nothing to notify anyone about either.
+    var canMakeEras: Bool { photos.isGranted && !isMusicLocked }
 }

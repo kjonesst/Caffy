@@ -11,6 +11,8 @@ import UserNotifications
     /// listening history in another (see `CaffyStore`). A failure here shows
     /// `DatabaseErrorView` rather than crashing on every launch.
     @State private var database = AppDatabase()
+    /// The animation from onboarding's last step to Home.
+    @State private var reveal = EraReveal()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -32,18 +34,24 @@ import UserNotifications
                             ContentView()
                                 // Light, so the status bar stays dark on the paper;
                                 // song lists still follow the phone (`followsDeviceAppearance`).
-                                .paperAppearance()
+                                .paperAppearance(isPinned: reveal.showsHome)
                                 .transition(.opacity)
                         } else {
-                            OnboardingView(startingAt: .launchStep) {
-                                withAnimation(.easeInOut(duration: 0.4)) { hasOnboarded = true }
-                            }
-                            .transition(.opacity)
+                            OnboardingView(startingAt: .launchStep, onFinish: finishOnboarding)
+                                .transition(.opacity)
+                        }
+                    }
+                    .accessibilityHidden(reveal.isRunning)
+                    .overlay {
+                        if reveal.isRunning {
+                            EraRevealView(reveal: reveal)
+                                .transition(.opacity)
                         }
                     }
                 }
                 .environment(permissions)
                 .environment(database)
+                .environment(reveal)
                 // Makes the database available to every view through the environment.
                 .modelContainer(container)
             case .locked:
@@ -65,6 +73,16 @@ import UserNotifications
         .backgroundTask(.appRefresh(BackgroundRecording.taskID)) {
             await BackgroundRecording.run(in: database)
         }
+    }
+
+    /// "Open Caffy". With photos and Apple Music on, the user's eras come out
+    /// of the burst on the way to Home. Otherwise there are none to show yet.
+    private func finishOnboarding() {
+        guard permissions.photos.isGranted, !permissions.isMusicLocked else {
+            withAnimation(.easeInOut(duration: 0.4)) { hasOnboarded = true }
+            return
+        }
+        reveal.start { hasOnboarded = true }
     }
 }
 

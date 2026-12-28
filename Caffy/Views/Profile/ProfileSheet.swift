@@ -8,8 +8,10 @@ import SwiftUI
 struct ProfileSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     /// `nil` in previews.
     @Environment(HistoryBackupStore.self) private var backups: HistoryBackupStore?
+    @Environment(PermissionsManager.self) private var permissions: PermissionsManager?
 
     @State private var stats: ProfileStats?
     @State private var restoredMessage: String?
@@ -26,6 +28,7 @@ struct ProfileSheet: View {
                 header
                 ProfileTicket(stats: stats ?? ProfileStats(), isLoading: stats == nil)
                 PublishedPlaylists()
+                if permissions?.notifications == .denied { notificationsOff }
                 why
                 backup
                 #if DEBUG
@@ -41,6 +44,7 @@ struct ProfileSheet: View {
         .background(PaperBackground().ignoresSafeArea())
         .background(Theme.paper.ignoresSafeArea())
         .presentationDragIndicator(.visible)
+        .task { await permissions?.refresh() }
         .task {
             stats = await ProfileStats.load(container: modelContext.container)
             await backups?.lookForOffer()
@@ -71,6 +75,19 @@ struct ProfileSheet: View {
             Text("Apple Music only remembers the last time you played each song. Since you installed Caffy, it has kept every play, so your eras show what you were really listening to. That history isn't kept anywhere else.")
                 .font(Theme.text(16))
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// iOS only asks once, so after a "no" Settings is the only way back.
+    private var notificationsOff: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ProfileSectionTitle("Notifications")
+            Text("Notifications are off, so Caffy can't tell you when a new playlist is ready.")
+                .font(Theme.text(16))
+                .fixedSize(horizontal: false, vertical: true)
+            ProfileTextButton("Turn on in Settings") {
+                openURL(PermissionsManager.notificationSettingsURL)
+            }
         }
     }
 

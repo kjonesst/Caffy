@@ -1,6 +1,6 @@
 import Foundation
 
-/// The seven onboarding screens, in order.
+/// The eight onboarding screens, in order.
 enum OnboardingStep: Int, CaseIterable {
     case welcome
     case problem
@@ -8,6 +8,7 @@ enum OnboardingStep: Int, CaseIterable {
     case privacy
     case music
     case photos
+    case notifications
     case ready
 
     /// Everything except the first and last screens can go back.
@@ -23,7 +24,7 @@ enum OnboardingStep: Int, CaseIterable {
     var next: OnboardingStep? { OnboardingStep(rawValue: rawValue + 1) }
     var previous: OnboardingStep? { OnboardingStep(rawValue: rawValue - 1) }
 
-    /// DEBUG only: the `-onboardingStep <1–7>` launch argument opens that step,
+    /// DEBUG only: the `-onboardingStep <1–8>` launch argument opens that step,
     /// so a single screen can be checked without tapping through the flow.
     static var launchStep: OnboardingStep {
         #if DEBUG

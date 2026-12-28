@@ -82,6 +82,7 @@ struct OnboardingView: View {
         case .privacy: PrivacyStep()
         case .music: MusicStep()
         case .photos: PhotosStep()
+        case .notifications: NotificationsStep()
         case .ready: ReadyStep()
         }
     }

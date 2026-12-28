@@ -38,8 +38,15 @@ enum PhotoAccess: Equatable {
     var isGranted: Bool { self == .full || self == .limited }
 }
 
-/// Keeps track of Caffy's Apple Music and Photos permissions, and asks for
-/// them. Onboarding uses it now; the main app can use the same instance later.
+/// Whether Caffy may send notifications.
+enum NotificationAccess: Equatable {
+    case notDetermined
+    case allowed
+    case denied
+}
+
+/// Keeps track of Caffy's Apple Music, Photos and notification permissions,
+/// and asks for them. Onboarding uses it now; the main app can use the same instance later.
 ///
 /// The system calls sit behind `PermissionsClient`, so previews and the
 /// `-fakePermissions` launch argument can show every outcome without real
@@ -48,8 +55,12 @@ enum PhotoAccess: Equatable {
     private(set) var music: MusicAccess
     private(set) var library = MusicLibraryAccess.unknown
     private(set) var photos: PhotoAccess
+    /// iOS only answers this one in the background, so it's `.notDetermined`
+    /// until the first `refresh()`.
+    private(set) var notifications = NotificationAccess.notDetermined
     private(set) var isRequestingMusic = false
     private(set) var isRequestingPhotos = false
+    private(set) var isRequestingNotifications = false
 
     @ObservationIgnored private let client: any PermissionsClient
 
@@ -64,6 +75,7 @@ enum PhotoAccess: Equatable {
     func refresh() async {
         music = client.musicStatus()
         photos = client.photoStatus()
+        notifications = await client.notificationStatus()
         library = music == .authorized ? await client.libraryAccess() : .unknown
     }
 
@@ -89,8 +101,18 @@ enum PhotoAccess: Equatable {
         photos = await client.requestPhotos()
     }
 
+    /// Shows the notifications prompt, for alerts with a sound.
+    func requestNotifications() async {
+        guard !isRequestingNotifications else { return }
+        isRequestingNotifications = true
+        defer { isRequestingNotifications = false }
+        notifications = await client.requestNotifications()
+    }
+
     /// Caffy's page in the Settings app.
     static let settingsURL = URL(string: UIApplication.openSettingsURLString)!
+    /// Caffy's notification settings, one level further in.
+    static let notificationSettingsURL = URL(string: UIApplication.openNotificationSettingsURLString)!
 
     /// The manager the app starts with. DEBUG builds accept
     /// `-fakePermissions <preset>` to try each outcome in the simulator,

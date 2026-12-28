@@ -11,7 +11,7 @@ enum OnboardingScene: Equatable {
     /// What a step opens with. `nil` where the paper covers the whole screen.
     init?(step: OnboardingStep, permissions: PermissionsManager) {
         switch step {
-        case .welcome, .problem, .howItWorks:
+        case .welcome, .problem, .howItWorks, .notifications:
             return nil
         case .privacy:
             self = .road

@@ -1,13 +1,17 @@
 import SwiftUI
 
-/// Step 7: confirms what was set up. With both permissions it shows Caffy
-/// "building" the first collage (mock content for now); otherwise it explains
-/// what's missing and where to turn it on. No notification prompt here: that
-/// comes after the first playlist exists.
+/// Step 8: confirms what was set up. With both permissions it starts the
+/// first sync and shows Caffy building the first collage, which the era
+/// reveal carries on from (see `EraReveal`); otherwise it explains what's
+/// missing and where to turn it on. Notifications aren't on the checklist:
+/// Caffy works just as well without them.
 struct ReadyStep: View {
     @Environment(OnboardingModel.self) private var model
     @Environment(PermissionsManager.self) private var permissions
     @Environment(\.openURL) private var openURL
+    /// Both `nil` in previews.
+    @Environment(EraReveal.self) private var reveal: EraReveal?
+    @Environment(AppDatabase.self) private var database: AppDatabase?
 
     private typealias Copy = OnboardingCopy.Ready
 
@@ -42,6 +46,10 @@ struct ReadyStep: View {
             BuildingCollageVisual()
         } content: {
             ReadyChecklist(items: checklist)
+        }
+        // Again when the user comes back from Settings with everything on.
+        .task(id: outcome) {
+            if outcome == .everything, let database { reveal?.loadEras(in: database) }
         }
     }
 
@@ -100,7 +108,7 @@ struct ReadyStep: View {
 // MARK: - Building state
 
 /// The memory burst, with a line underneath stepping through what Caffy is
-/// doing. The stages are mock text until the real matching exists.
+/// doing. The sync doesn't say how far it is, so the stages are timed.
 private struct BuildingCollageVisual: View {
     @State private var stage = 0
     /// The paper has slid up over the last scene.
@@ -108,15 +116,14 @@ private struct BuildingCollageVisual: View {
 
     @Environment(\.caffySplashActive) private var splashActive
     @Environment(\.topCovers) private var topCovers
-    @Environment(\.colorScheme) private var colorScheme
+    /// `nil` in previews.
+    @Environment(EraReveal.self) private var reveal: EraReveal?
 
     private typealias Copy = OnboardingCopy.Ready
     private static let stageDuration = 1.8
 
     var body: some View {
-        let palette = OnboardingStyle.palette(for: colorScheme)
-
-        VStack(spacing: 10) {
+        VStack(spacing: BuildingCaption.spacing) {
             // The chart's covers, as on Welcome, even when onboarding is
             // replayed and there are eras with covers of their own.
             MemoryBurst(
@@ -128,28 +135,11 @@ private struct BuildingCollageVisual: View {
             // Waits for the paper as it would for the launch splash, so none
             // of the burst plays before anyone can see it.
             .environment(\.caffySplashActive, splashActive || !paperLanded)
+            // The era reveal's burst starts exactly here.
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reveal?.burstFrame = $0 }
 
-            VStack(spacing: 6) {
-                Text(Copy.building)
-                    .font(Theme.caption)
-                    .textCase(.uppercase)
-                    .tracking(0.8)
-                    .foregroundStyle(palette.title)
-
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    // A cross-fade between stages, which is calm enough to
-                    // keep under Reduce Motion.
-                    Text(Copy.buildingStages[stage])
-                        .id(stage)
-                        .transition(.opacity)
-                }
-                .font(Theme.caption)
-                .foregroundStyle(palette.body)
-                .animation(.easeInOut(duration: 0.4), value: stage)
-            }
-            .padding(.bottom, 8)
+            BuildingCaption(stage: stage)
+                .padding(.bottom, 8)
         }
         // VoiceOver hears one steady description, not every stage change.
         .accessibilityElement(children: .ignore)
@@ -162,6 +152,44 @@ private struct BuildingCollageVisual: View {
                 guard !Task.isCancelled else { return }
                 stage = next
             }
+        }
+    }
+}
+
+/// What Caffy is doing, under the burst.
+struct BuildingCaption: View {
+    /// Which of `OnboardingCopy.Ready.buildingStages` to show.
+    let stage: Int
+
+    /// Between the burst and this.
+    static let spacing = 10.0
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private typealias Copy = OnboardingCopy.Ready
+
+    var body: some View {
+        let palette = OnboardingStyle.palette(for: colorScheme)
+
+        VStack(spacing: 6) {
+            Text(Copy.building)
+                .font(Theme.caption)
+                .textCase(.uppercase)
+                .tracking(0.8)
+                .foregroundStyle(palette.title)
+
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                // A cross-fade between stages, which is calm enough to
+                // keep under Reduce Motion.
+                Text(Copy.buildingStages[stage])
+                    .id(stage)
+                    .transition(.opacity)
+            }
+            .font(Theme.caption)
+            .foregroundStyle(palette.body)
+            .animation(.easeInOut(duration: 0.4), value: stage)
         }
     }
 }

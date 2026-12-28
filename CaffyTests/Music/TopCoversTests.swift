@@ -39,7 +39,7 @@ struct TopCoversTests {
     }
 
     @Test func asksForEachCoverAtItsBiggestSpot() {
-        #expect(TopCovers.sides(in: CGSize(width: 390, height: 844), displayScale: 3) == [260, 90, 90, 123, 123, 123, 123])
+        #expect(TopCovers.sides(in: CGSize(width: 390, height: 844), displayScale: 3) == [260, 120, 120, 123, 123, 123, 123])
         // The front cover never goes under How it works' 78 points.
         #expect(TopCovers.sides(in: CGSize(width: 320, height: 568), displayScale: 2).first == 156)
     }

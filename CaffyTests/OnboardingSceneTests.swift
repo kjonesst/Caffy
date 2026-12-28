@@ -16,6 +16,11 @@ struct OnboardingSceneTests {
         #expect(Self.scene(.howItWorks) == nil)
     }
 
+    /// Its lock screen stands on the paper.
+    @Test func notificationsHaveNoScene() {
+        #expect(Self.scene(.notifications, .allGranted) == nil)
+    }
+
     @Test func middleStepsHaveTheirOwnScene() {
         #expect(Self.scene(.privacy) == .road)
         #expect(Self.scene(.music) == .crowd)
@@ -48,6 +53,24 @@ struct OnboardingSceneTests {
         model.next()
         model.back()
         #expect(model.previousStep == nil)
+    }
+
+    @Test func notificationsComeBetweenPhotosAndTheEnd() {
+        let model = OnboardingModel(step: .photos)
+        model.next()
+        #expect(model.step == .notifications)
+        model.back()
+        #expect(model.step == .photos)
+        model.next(skipping: .notifications)
+        #expect(model.step == .ready)
+        #expect(model.previousStep == .photos)
+    }
+
+    /// Skipping only passes over the step that's next.
+    @Test func skippingAnotherStepChangesNothing() {
+        let model = OnboardingModel(step: .music)
+        model.next(skipping: .notifications)
+        #expect(model.step == .photos)
     }
 
     @Test func onlyOutdoorScenesHaveStars() {

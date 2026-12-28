@@ -22,6 +22,7 @@ final class AppDatabase {
     @ObservationIgnored private let folder: URL?
     @ObservationIgnored private let reader: any MusicLibraryReader
     @ObservationIgnored private var sharedRecorder: ListeningRecorder?
+    @ObservationIgnored private var sharedSync: LibrarySync?
 
     /// - Parameter folder: where the stores go, for tests. `nil` is the app's
     ///   own place.
@@ -61,5 +62,15 @@ final class AppDatabase {
         }
         sharedRecorder = container.map { ListeningRecorder(modelContainer: $0, reader: reader) }
         return sharedRecorder
+    }
+
+    /// The one library sync everything shares. Onboarding's last step starts
+    /// it, and the main app carries on with it, so the first sync isn't made
+    /// twice. `nil` until the database is open.
+    func librarySync() -> LibrarySync? {
+        if let sharedSync { return sharedSync }
+        guard case .open(let container) = state else { return nil }
+        sharedSync = LibrarySync.live(context: container.mainContext, recorder: recorder())
+        return sharedSync
     }
 }

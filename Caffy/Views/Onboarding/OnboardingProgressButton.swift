@@ -139,7 +139,11 @@ nonisolated struct OnboardingFillTrack {
         let first = labelEnd + Self.clearance + Self.sunRadius
         let last = arrowStart - Self.clearance - Self.sunRadius
         let gaps = Double(count - 3)
-        guard gaps > 0, last - first >= gaps * Self.minSpacing else {
+        // The last stop before the end is always the same place, so it only
+        // needs the label to clear it. "Turn on notifications" is long enough
+        // on a small iPhone to leave no room for the stops before it.
+        let fits = last - first >= (position == count - 1 ? 0 : gaps * Self.minSpacing)
+        guard gaps > 0, fits else {
             // A very large label leaves no room beside it: the fill runs behind
             // it (ink reads on both colours), and there's no sun to cover it.
             // It still stops short of the arrow, which is white.

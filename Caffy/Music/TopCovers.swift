@@ -143,11 +143,13 @@ struct AlbumCover: Equatable {
         // first cover, 78 points wide, on phones without the Apple Music icon.
         let burst = min(size.width, size.height)
         let front = max(burst * MemoryBurstStyle.printSide * MemoryBurstStyle.coverScale, 78)
-        // The burst's tips, and from the fourth on, How it works' playlist.
+        // The burst's tips. The second and third are also on the problem
+        // step's Music card, and the rest in How it works' playlist.
         let tip = MemoryBurstStyle.chipSize
+        let card = 40.0
         let playlist = 41.0
         return (0..<needed).map { index in
-            let points = index == 0 ? front : index < 3 ? tip : max(tip, playlist)
+            let points = index == 0 ? front : index < 3 ? max(tip, card) : max(tip, playlist)
             return Int((points * displayScale).rounded(.up))
         }
     }

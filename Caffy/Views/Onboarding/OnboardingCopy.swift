@@ -36,7 +36,7 @@ enum OnboardingCopy {
 
     enum Problem {
         static let title: LocalizedStringResource = "You remember the trip. You forget what you were listening to."
-        static let message: LocalizedStringResource = "Your photos know where you were and when. Your music knows what you played. They live in separate apps, so the soundtrack to a summer, a move or a road trip quietly slips away."
+        static let message: LocalizedStringResource = "Your photos know where you were. Your music knows what you played. Caffy brings them back together."
         static let photosLabel: LocalizedStringResource = "Photos"
         static let photosCaption: LocalizedStringResource = "Lisbon · Aug"
         static let musicLabel: LocalizedStringResource = "Music"
@@ -51,17 +51,17 @@ enum OnboardingCopy {
             OnboardingPointContent(
                 symbol: "music.note",
                 title: "Connect Apple Music",
-                detail: "Caffy sees what you've been listening to."
+                detail: "Caffy uses your recently played."
             ),
             OnboardingPointContent(
                 symbol: "mappin.and.ellipse",
-                title: "Matched to your moments",
+                title: "Match your moments",
                 detail: "Caffy pairs your music with where and when your photos were taken."
             ),
             OnboardingPointContent(
                 symbol: "music.note.list",
-                title: "Playlists in your library",
-                detail: "Each one appears in Apple Music and keeps updating as life goes on."
+                title: "Find them in your library",
+                detail: "Each one shows up in Apple Music and keeps updating as life goes on."
             )
         ]
         static let footnote: LocalizedStringResource = "There's no player in Caffy. Listen where you already do, in Apple Music."
@@ -84,17 +84,17 @@ enum OnboardingCopy {
             OnboardingPointContent(
                 symbol: "nosign",
                 title: "No ads, no tracking",
-                detail: "Caffy is free, and nothing you do is measured or sold."
+                detail: "Caffy is free to use, nothing you do is measured or sold."
             ),
             OnboardingPointContent(
                 symbol: "chevron.left.forwardslash.chevron.right",
                 title: "Open source",
-                detail: "Anyone can read the code and check how it works."
+                detail: "Anyone can read the code github and check how it works."
             ),
             OnboardingPointContent(
                 symbol: "lock.iphone",
-                title: "Photos stay on your device",
-                detail: "Caffy reads where and when they were taken, and your photos aren't uploaded. Place names are looked up with Apple Maps."
+                title: "Everything stays on your phone",
+                detail: "Caffy matches your photos and songs right there, and nothing comes to us. Place names come from Apple Maps, and playlists sync through your own iCloud."
             )
         ]
     }
@@ -141,6 +141,30 @@ enum OnboardingCopy {
         static let restrictedDetail: LocalizedStringResource = "This iPhone doesn't let apps see photos. Caffy will still open, but can't find moments."
     }
 
+    enum Notifications {
+        static let title: LocalizedStringResource = "Know the moment a playlist is ready"
+        static let message: LocalizedStringResource = "Playlists take shape while you're busy living. Caffy lets you know when there's one to hear."
+        static let button: LocalizedStringResource = "Turn on notifications"
+        static let notNow: LocalizedStringResource = "Not now"
+        static let notNowHint: LocalizedStringResource = "Caffy may ask again after your first listen"
+
+        // The lock screen. The notification on it is a real one (`NotificationCopy`).
+        static let lockScreenDate: LocalizedStringResource = "Sunday 6 September"
+        static let lockScreenTime: LocalizedStringResource = "6:12"
+        static let examplePlace: LocalizedStringResource = "Lisbon"
+        static let limit: LocalizedStringResource = "One a day at most"
+
+        static func visualLabel(title: String, body: String) -> LocalizedStringResource {
+            "An example notification on a lock screen: \(title). \(body) One a day at most."
+        }
+
+        static let allowedTitle: LocalizedStringResource = "Notifications are on"
+        static let allowedDetail: LocalizedStringResource = "Caffy will let you know when there's something to hear."
+
+        static let deniedTitle: LocalizedStringResource = "Notifications are off for Caffy"
+        static let deniedDetail: LocalizedStringResource = "Caffy still makes your playlists. You can turn notifications on anytime in Settings."
+    }
+
     enum Ready {
         static let button: LocalizedStringResource = "Open Caffy"
 
@@ -153,6 +177,7 @@ enum OnboardingCopy {
             "Matching songs to moments…",
             "Laying out the prints…"
         ]
+        static let skipRevealHint: LocalizedStringResource = "Goes straight to your eras"
 
         // Only Apple Music.
         static let musicOnlyTitle: LocalizedStringResource = "Almost there"

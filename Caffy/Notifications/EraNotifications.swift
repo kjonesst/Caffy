@@ -7,8 +7,10 @@ import UserNotifications
 /// decides, and keeps the `NotificationLedger` on the device.
 ///
 /// Caffy plans after each sync, when the user comes back, and as they leave,
-/// so an era they've just opened is never announced. Permission is asked
-/// for once, after their first listen, when they come back to Caffy.
+/// so an era they've just opened is never announced. Onboarding asks for
+/// permission (see `NotificationsStep`). Anyone who chose "Not now" there, or
+/// never saw that step, is asked once more after their first listen, when
+/// they come back to Caffy.
 enum EraNotifications {
     private static let logger = Logger(subsystem: "com.kjonesst.caffy", category: "notifications")
     private static let ledgerKey = "notificationLedger"
@@ -18,6 +20,8 @@ enum EraNotifications {
     private static let askedKey = "notificationsAsked"
     /// Every request Caffy schedules starts with this.
     private static let idPrefix = "caffy."
+    /// What Caffy asks to do, wherever it asks.
+    nonisolated static let authorizationOptions: UNAuthorizationOptions = [.alert, .sound]
     nonisolated private static let previewPrefix = "caffy.preview."
 
     /// The plan in progress, so two plans never interleave.
@@ -114,7 +118,7 @@ enum EraNotifications {
         let center = UNUserNotificationCenter.current()
         guard await center.notificationSettings().authorizationStatus == .notDetermined else { return false }
         do {
-            return try await center.requestAuthorization(options: [.alert, .sound])
+            return try await center.requestAuthorization(options: authorizationOptions)
         } catch {
             logger.error("Asking for notifications failed: \(String(describing: error), privacy: .public)")
             return false
@@ -145,7 +149,7 @@ enum EraNotifications {
     static func preview(context: ModelContext) async {
         let center = UNUserNotificationCenter.current()
         if await center.notificationSettings().authorizationStatus == .notDetermined {
-            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            _ = try? await center.requestAuthorization(options: authorizationOptions)
         }
         let planner = NotificationPlanner(calendar: .current, now: .now)
         let inputs = Inputs(context: context, planner: planner, places: await PlaceNames.load(), everyEra: true)

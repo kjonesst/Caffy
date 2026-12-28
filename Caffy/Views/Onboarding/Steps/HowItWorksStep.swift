@@ -30,7 +30,8 @@ struct HowItWorksStep: View {
         OnboardingLayout(
             title: OnboardingCopy.HowItWorks.title,
             message: OnboardingCopy.HowItWorks.message,
-            visualMinHeight: 150,
+            // Just clears the cards, so the page fits a small iPhone without scrolling.
+            visualMinHeight: 130,
             copyRevealed: reveal.copy,
             primary: OnboardingAction(title: OnboardingCopy.Common.next, systemImage: "arrow.right", action: model.next)
         ) {
@@ -155,6 +156,7 @@ private struct MomentEquationVisual: View {
     private func equation(printWidth: Double, tileWidth: Double, palette: OnboardingStyle.Palette) -> some View {
         HStack(spacing: 8) {
             MomentPrint(
+                app: .photos,
                 appIcon: "ApplePhotosAppIcon",
                 fallback: StarterPhoto.latte,
                 caption: OnboardingCopy.HowItWorks.photoTime,
@@ -170,6 +172,7 @@ private struct MomentEquationVisual: View {
                 .modifier(SignModifier(shown: signsShown))
 
             MomentPrint(
+                app: .music,
                 appIcon: "AppleMusicAppIcon",
                 fallback: topCovers[0].image,
                 caption: OnboardingCopy.HowItWorks.songTime,
@@ -201,10 +204,11 @@ private struct SignModifier: ViewModifier {
     }
 }
 
-/// A card-white print with a square picture and a time stamp under it. The
-/// picture is an app's icon when it's in the asset catalog, otherwise
-/// `fallback`.
+/// A card-white print with a square picture, and under it the app it's from,
+/// headed like the cards on the page before, and a time stamp. The picture is
+/// an app's icon when it's in the asset catalog, otherwise `fallback`.
 private struct MomentPrint: View {
+    let app: StarterApp
     let appIcon: String
     let fallback: Image
     let caption: LocalizedStringResource
@@ -215,11 +219,18 @@ private struct MomentPrint: View {
 
         VStack(spacing: 6) {
             picture(size: inner)
-            Text(caption)
-                .font(Theme.text(10, weight: .medium, relativeTo: .caption2))
-                .tracking(0.2)
-                .foregroundStyle(Theme.inkSoft)
-                .lineLimit(1)
+            VStack(spacing: 1) {
+                StarterAppLabel(app: app, size: width * 0.15)
+                    .labelIconToTitleSpacing(4)
+                    .minimumScaleFactor(0.7)
+                    // Never wider than the picture, so the card keeps its width.
+                    .frame(width: inner)
+                Text(caption)
+                    .font(Theme.text(10, weight: .medium, relativeTo: .caption2))
+                    .tracking(0.2)
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            .lineLimit(1)
         }
         .padding(EdgeInsets(top: 7, leading: 7, bottom: 9, trailing: 7))
         .sticker(Theme.card, radius: 10, stroke: Theme.Stroke.thin)
@@ -398,7 +409,7 @@ private struct ListenElsewhereNote: View {
         let palette = OnboardingStyle.palette(for: colorScheme)
 
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "arrow.up.forward.app")
+            Image(systemName: "info.circle")
                 .accessibilityHidden(true)
             Text(OnboardingCopy.HowItWorks.footnote)
                 .fixedSize(horizontal: false, vertical: true)

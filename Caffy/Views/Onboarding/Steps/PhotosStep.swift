@@ -28,8 +28,11 @@ struct PhotosStep: View {
     private func continueTapped() {
         if permissions.photos == .notDetermined {
             Task { await permissions.requestPhotos() }
-        } else {
+        } else if permissions.canMakeEras {
             model.next()
+        } else {
+            // With photos or music off there'd be nothing to notify them about.
+            model.next(skipping: .notifications)
         }
     }
 

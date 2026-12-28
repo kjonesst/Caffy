@@ -97,6 +97,9 @@ struct OnboardingLayout<Visual: View, Content: View>: View {
                 .frame(minHeight: proxy.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
+            // Text fades out under the buttons. The automatic style is a flat
+            // band, which hides the paper's texture.
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
         }
         .preference(key: OnboardingActionsKey.self, value: [actions])
     }

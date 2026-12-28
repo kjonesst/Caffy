@@ -158,7 +158,8 @@ struct ContentView: View {
     /// changes). Without it, shows the sample eras instead.
     private func showEras() async {
         if permissions.photos.isGranted {
-            let sync = librarySync ?? LibrarySync.live(context: modelContext, recorder: database?.recorder())
+            // Usually already started by onboarding's last step on a first run.
+            let sync = librarySync ?? database?.librarySync() ?? LibrarySync.live(context: modelContext)
             librarySync = sync
             switch await sync.sync() {
             case .synced, .queued, .failed:
