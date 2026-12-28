@@ -4,8 +4,8 @@
 <dict>
 	<!--
 		Only the keys Xcode can't generate from the build settings; it merges
-		the rest in. The background keys are for recording
-		(`BackgroundRecording`); the launch screen is paper, so it runs straight
+		the rest in. The background keys are for recording plays and
+		planning notifications (`BackgroundRecording`); the launch screen is paper, so it runs straight
 		into the launch animation (`CaffyLaunch`). The photos key stops iOS
 		asking people who shared only some photos to pick more at launch; they
 		can still add more from Settings (`EraEndCard`, `PhotosStep`).

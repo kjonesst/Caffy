@@ -92,7 +92,7 @@ struct ContentView: View {
             // after the eras do. (`showEras` returns once the first sync is
             // saved; the photo library is then watched in the background.)
             await showEras()
-            await EraNotifications.replan(context: modelContext)
+            await planNotifications()
             if historyBackups == nil {
                 historyBackups = HistoryBackupStore(container: modelContext.container)
             }
@@ -110,7 +110,17 @@ struct ContentView: View {
         .task { await permissions.refresh() }
         // Apple Music just became usable: find the eras' songs now.
         .onChange(of: permissions.isMusicLocked) { wasLocked, isLocked in
-            if wasLocked && !isLocked { Task { await librarySync?.sync() } }
+            if wasLocked && !isLocked {
+                Task {
+                    await librarySync?.sync()
+                    await planNotifications()
+                }
+            }
+        }
+        // The subscription lapsed or came back, or was just checked. Without
+        // one, nothing may be sent about eras that are now locked.
+        .onChange(of: permissions.library) {
+            Task { await planNotifications() }
         }
         // A tapped notification opens its era's card.
         .onChange(of: notificationRouter.pendingEraID, initial: true) { _, eraID in
@@ -127,7 +137,7 @@ struct ContentView: View {
         .onChange(of: scenePhase) { old, phase in
             // Leaving: plan notifications around the eras just opened.
             if phase == .background {
-                Task { await EraNotifications.replan(context: modelContext) }
+                Task { await planNotifications() }
                 // About once a day, as the user leaves.
                 Task { await historyBackups?.backUpIfDue() }
             }
@@ -139,9 +149,13 @@ struct ContentView: View {
                 // Back from the first listen: ask for notifications now.
                 _ = await EraNotifications.askIfDue()
                 await librarySync?.catchUp()
-                await EraNotifications.replan(context: modelContext)
+                await planNotifications()
             }
         }
+    }
+
+    private func planNotifications() async {
+        await EraNotifications.replan(context: modelContext, sync: librarySync, permissions: permissions)
     }
 
     /// Opens the era a tapped notification is about, if it's still there.

@@ -159,7 +159,7 @@ enum OnboardingCopy {
         }
 
         static let allowedTitle: LocalizedStringResource = "Notifications are on"
-        static let allowedDetail: LocalizedStringResource = "Caffy will let you know when there's something to hear."
+        static let allowedDetail: LocalizedStringResource = "You're all set. We'll only ping you when a playlist's ready."
 
         static let deniedTitle: LocalizedStringResource = "Notifications are off for Caffy"
         static let deniedDetail: LocalizedStringResource = "Caffy still makes your playlists. You can turn notifications on anytime in Settings."
@@ -170,12 +170,12 @@ enum OnboardingCopy {
 
         // Both granted.
         static let allTitle: LocalizedStringResource = "You're all set"
-        static let allMessage: LocalizedStringResource = "Caffy is matching your photos and music now. Your first playlist will appear in Apple Music when it's ready."
-        static let building: LocalizedStringResource = "Building your first collage"
+        static let allMessage: LocalizedStringResource = "Your playlist will be waiting in Caffy. Add the ones you love to Apple Music."
+        static let building: LocalizedStringResource = "Building your first playlist"
         static let buildingStages: [LocalizedStringResource] = [
             "Reading places and dates…",
             "Matching songs to moments…",
-            "Laying out the prints…"
+            "Putting your playlists in order…"
         ]
         static let skipRevealHint: LocalizedStringResource = "Goes straight to your eras"
 

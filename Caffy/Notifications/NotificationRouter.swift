@@ -33,16 +33,22 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// While Caffy is open, its notifications stay quiet: the user is
-    /// already here. DEBUG previews show anyway.
+    /// While Caffy is open, its notifications still show, since each is only
+    /// ever sent once. An era opened just before cancels its own (see
+    /// `NotificationScheduler.noteOpened`).
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        let options: UNNotificationPresentationOptions =
-            EraNotifications.isPreview(notification.request.identifier) ? [.banner, .sound] : []
+        let options = Self.presentation(of: notification.request.identifier)
         Self.onMain { completionHandler(options) }
+    }
+
+    /// A banner, kept in Notification Center, without a sound: the user is
+    /// already here. DEBUG previews sound as they would outside Caffy.
+    nonisolated static func presentation(of identifier: String) -> UNNotificationPresentationOptions {
+        EraNotifications.isPreview(identifier) ? [.banner, .list, .sound] : [.banner, .list]
     }
 
     /// Runs `work` on the main thread: right away if already there (iOS

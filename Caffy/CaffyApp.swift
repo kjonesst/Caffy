@@ -69,9 +69,10 @@ import UserNotifications
             default: break
             }
         }
-        // Records plays now and then while Caffy is closed.
+        // Now and then while Caffy is closed: records plays, reads new photos
+        // and plans notifications.
         .backgroundTask(.appRefresh(BackgroundRecording.taskID)) {
-            await BackgroundRecording.run(in: database)
+            await BackgroundRecording.run(in: database, permissions: permissions)
         }
     }
 
