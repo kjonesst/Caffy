@@ -45,7 +45,6 @@ final class NotificationScheduler {
     private static let lapsedKey = "notificationsMusicLapsed"
     /// Every request Caffy schedules starts with this.
     static let idPrefix = "caffy."
-    nonisolated static let previewPrefix = "caffy.preview."
 
     private let center: any NotificationCenterClient
     private let defaults: UserDefaults
@@ -143,7 +142,7 @@ final class NotificationScheduler {
             )
         } while openings != openingsRead
         let pending = await center.pendingIDs()
-            .filter { $0.hasPrefix(Self.idPrefix) && !$0.hasPrefix(Self.previewPrefix) }
+            .filter { $0.hasPrefix(Self.idPrefix) }
 
         // Nothing waits between loading the ledger and saving it, so an era
         // opened while the above was waiting is in it, and one opened later
@@ -252,24 +251,22 @@ nonisolated struct NotificationInputs: Sendable {
     /// - Parameters:
     ///   - places: names for the eras' and photos' places.
     ///   - openCounts: how often each era has been opened (see `EraVisits`).
-    ///   - everyMemory: include photos from any day of the year, not only the
-    ///     days the planner looks ahead to.
     @concurrent
     static func read(
         from container: ModelContainer, planner: NotificationPlanner, places: PlaceNames,
-        openCounts: [String: Int], everyMemory: Bool = false
+        openCounts: [String: Int]
     ) async -> NotificationInputs {
         // Named, so it outlives the eras read from it.
         let context = ModelContext(container)
         return NotificationInputs(
             eras: (try? Era.fetchWhole(in: context)) ?? [], planner: planner, places: places,
-            openCounts: openCounts, everyMemory: everyMemory
+            openCounts: openCounts
         )
     }
 
     init(
         eras saved: [Era], planner: NotificationPlanner, places: PlaceNames,
-        openCounts: [String: Int], everyMemory: Bool = false
+        openCounts: [String: Int]
     ) {
         let all = saved.filter { !$0.isSample }
         let memoryDays = planner.memoryDays
@@ -297,7 +294,7 @@ nonisolated struct NotificationInputs: Sendable {
                 isBackHome: era.kind == .trip && lastAtHome.map { $0 > lastPhoto } ?? false
             ))
 
-            for moment in moments where everyMemory || memoryDays.contains(MonthDay(moment.date, calendar: planner.calendar)) {
+            for moment in moments where memoryDays.contains(MonthDay(moment.date, calendar: planner.calendar)) {
                 guard !moment.songsAreLoose, let song = moment.songs?.first else { continue }
                 memories.append(.init(
                     eraID: id, date: moment.date, placeName: Self.placeName(of: moment, in: places),

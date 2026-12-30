@@ -23,10 +23,10 @@ Very likely yes, from indirect evidence. Not yet confirmed by `LiveAdapterTests/
 - Since a working token gives a real answer, `.unknown` now only means the check failed (offline, a server error). Onboarding no longer treats it as ready to publish playlists.
 
 ### Does a playlist's ID stay valid after it's renamed?
-Open. Answered by the spike's rename test.
+Open. The spike's rename test was meant to answer it, but the spike has been removed from the app.
 
 ### How does `MusicLibrary.edit` behave when it replaces the whole track list?
-Open: does it replace, append or dedupe, and are order and duplicates kept? Answered by the spike's edit test.
+Open: does it replace, append or dedupe, and are order and duplicates kept? The spike's edit test was meant to answer it, but the spike has been removed from the app.
 
 ### Does a created playlist have a `url`, and does it open in Apple Music?
 **It has one** (20 Nov 2026). Whether it opens in Apple Music gets checked in Task 3.
@@ -67,7 +67,7 @@ Open. The profile's playlist list reads `Playlist.artwork` from the library (`Pl
 Decided 20 Nov 2026. Every era with songs shows "Listen in Apple Music". The first tap creates its playlist, and later taps bring it up to date and open it. A tap first checks the playlist is still in the on-device library, and makes it again if it was deleted. Nothing is published without a tap. Playlists were first named after the era's title alone, which could repeat. Since 11 Dec 2026 the name also has the era's date label ("Spring at home · 2025"), so playlists published before then are renamed on their next tap. Whether an id survives a rename is still open (above), so check it on one playlist first.
 
 ### Fallback for songs without a catalog ID
-**Proposed, not decided.** For now, `PlaylistSongMatcher` leaves these songs out, giving the reason `noCatalogID`, and the spike's preview lists them.
+**Proposed, not decided.** For now, `PlaylistSongMatcher` leaves these songs out, giving the reason `noCatalogID`.
 
 The proposal, for songs whose id is `library-<persistentID>`:
 
@@ -117,4 +117,4 @@ How much it matters: on 19 Nov 2026, 7 of 1,518 library songs (0.5%) had no cata
 
 **It didn't happen again.** On 20 Nov 2026, the same 244 IDs in the same batches of 100 all decoded on the first try. So the cause wasn't the batch size, and wasn't a particular ID. Most likely it was a temporary problem on Apple's side or the network's.
 
-`CatalogBatcher` stays in as a safety net. It splits any batch that fails to decode and retries it, down to single IDs. A repeat of this failure then costs a few extra requests instead of the whole lookup, and the spike's preview logs which sizes and IDs failed. Any other error, such as being offline, is still thrown without splitting.
+`CatalogBatcher` stays in as a safety net. It splits any batch that fails to decode and retries it, down to single IDs. A repeat of this failure then costs a few extra requests instead of the whole lookup. Any other error, such as being offline, is still thrown without splitting.

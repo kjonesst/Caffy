@@ -41,15 +41,12 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        let options = Self.presentation(of: notification.request.identifier)
-        Self.onMain { completionHandler(options) }
+        Self.onMain { completionHandler(Self.presentation) }
     }
 
     /// A banner, kept in Notification Center, without a sound: the user is
-    /// already here. DEBUG previews sound as they would outside Caffy.
-    nonisolated static func presentation(of identifier: String) -> UNNotificationPresentationOptions {
-        EraNotifications.isPreview(identifier) ? [.banner, .list, .sound] : [.banner, .list]
-    }
+    /// already here.
+    nonisolated static let presentation: UNNotificationPresentationOptions = [.banner, .list]
 
     /// Runs `work` on the main thread: right away if already there (iOS
     /// calls the delegate there), otherwise as soon as it can.

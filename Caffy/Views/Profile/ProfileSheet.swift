@@ -19,7 +19,6 @@ struct ProfileSheet: View {
     #if DEBUG
     @AppStorage("hasOnboarded") private var hasOnboarded = true
     @State private var showsCoverage = false
-    @State private var showsSpike = false
     #endif
 
     var body: some View {
@@ -51,7 +50,6 @@ struct ProfileSheet: View {
         }
         #if DEBUG
         .sheet(isPresented: $showsCoverage) { ListeningCoverageView() }
-        .sheet(isPresented: $showsSpike) { MusicKitSpikeView() }
         #endif
     }
 
@@ -165,10 +163,6 @@ struct ProfileSheet: View {
                 withAnimation(.easeInOut(duration: 0.4)) { hasOnboarded = false }
             }
             developerButton("Listening coverage", systemImage: "waveform") { showsCoverage = true }
-            developerButton("MusicKit spike", systemImage: "music.note.list") { showsSpike = true }
-            developerButton("Preview notifications", systemImage: "bell.badge") {
-                Task { await EraNotifications.preview(context: modelContext) }
-            }
         }
     }
 

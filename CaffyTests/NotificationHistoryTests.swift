@@ -321,9 +321,11 @@ struct NotificationSchedulerTests {
         for era in try phone.eras() { phone.container.mainContext.delete(era) }
         try phone.container.mainContext.save()
 
+        // A year on, so the first weeks' photos are "on this day" memories.
+        let later = try #require(Self.life.calendar.date(byAdding: .year, value: 1, to: Self.life.start))
         let inputs = NotificationInputs(
-            eras: saved, planner: NotificationPlanner(calendar: Self.life.calendar, now: Self.life.now),
-            places: .empty, openCounts: [:], everyMemory: true
+            eras: saved, planner: NotificationPlanner(calendar: Self.life.calendar, now: later),
+            places: .empty, openCounts: [:]
         )
         #expect(inputs.eras.count == saved.count)
         #expect(!inputs.memories.isEmpty)
@@ -338,7 +340,7 @@ struct NotificationSchedulerTests {
     }
 
     @Test func notificationsShowWhileCaffyIsOpen() {
-        #expect(NotificationRouter.presentation(of: "caffy.newTrip:1") == [.banner, .list])
+        #expect(NotificationRouter.presentation == [.banner, .list])
     }
 
     /// iOS cancels a background run whose time is up; it must end then.
