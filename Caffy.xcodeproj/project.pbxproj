@@ -342,6 +342,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Caffy-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Caffy;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Caffy matches the music you listen to with your photos' places and moments, then builds playlists in your Apple Music library.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Caffy reads where and when your photos were taken to match them with your music, and adds the cover photos of your playlists to a \"Caffinated\" album. Your photos aren't uploaded.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -373,7 +374,7 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -392,6 +393,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Caffy-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Caffy;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Caffy matches the music you listen to with your photos' places and moments, then builds playlists in your Apple Music library.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Caffy reads where and when your photos were taken to match them with your music, and adds the cover photos of your playlists to a \"Caffinated\" album. Your photos aren't uploaded.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -423,7 +425,7 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -445,7 +447,7 @@
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Caffy.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Caffy";
 			};
 			name = Debug;
@@ -468,7 +470,7 @@
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Caffy.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Caffy";
 				VALIDATE_PRODUCT = YES;
 			};
