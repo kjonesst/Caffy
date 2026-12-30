@@ -57,6 +57,26 @@ struct ArtworkFillerTests {
         #expect(await lookup.lookups.map(Set.init) == [["1", "2", "3"]])
     }
 
+    /// Home's cards keep copies of their songs, which need the art too, even
+    /// if an earlier fill was stopped after the moments had theirs.
+    @Test func fillingPutsArtOnTheSongsHomeLists() async throws {
+        let (era, moment) = try insertLibrary()
+        era.cardSongs = [Self.song("1"), Self.song("3")]
+        try context.save()
+        let lookup = FakeCatalogLookup(knowing: ["1", "3"])
+
+        let filled = try await filler(lookup).fill(now: Self.now).filled
+        #expect(filled == 2)
+        #expect(era.cardSongs?.map(\.artworkURL) == [Self.art("1"), Self.art("3")])
+
+        era.cardSongs = [Self.song("1")]
+        try context.save()
+        #expect(moment.songs?.first?.artworkURL == Self.art("1"))
+        try await filler(lookup).fill(now: Self.now)
+        #expect(era.cardSongs?.first?.artworkURL == Self.art("1"))
+        #expect(await lookup.lookups.count == 1)
+    }
+
     /// Song 2 isn't in the catalog, so it's worth asking again in a week.
     @Test func fillingSaysWhenToCheckAgain() async throws {
         try insertLibrary()

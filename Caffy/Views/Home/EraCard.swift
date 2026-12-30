@@ -6,9 +6,6 @@ struct EraCard: View {
     /// The era's position counting from the oldest, starting at 1.
     let number: Int
 
-    /// How many songs the card lists before "See all".
-    private static let songLimit = 10
-
     @Environment(EraPresenter.self) private var presenter: EraPresenter?
 
     private var tag: String {
@@ -51,8 +48,9 @@ struct EraCard: View {
 
             EraListenButton(era: era, style: .pill(era.palette))
 
-            let songs = era.songs(in: moments).map(\.song)
-            SongList(songs: songs + era.appleMusicAdditions(besides: songs), limit: Self.songLimit) {
+            // Saved with the era, so the playlist isn't built here.
+            let list = era.cardList(in: moments)
+            SongList(songs: list.songs, total: list.total) {
                 presenter?.present(era)
             }
 

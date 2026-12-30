@@ -111,8 +111,10 @@ struct ArtworkFiller {
     private static func songsWithoutArt(in container: ModelContainer) async throws -> ([Song], [String: ArtworkCacheEntry]) {
         let context = ModelContext(container)
         let momentSongs = try context.fetch(FetchDescriptor<Moment>()).flatMap { $0.songs ?? [] }
-        let addedSongs = try context.fetch(FetchDescriptor<Era>()).flatMap { ($0.addedSongs ?? []).map(\.song) }
-        let missing = (momentSongs + addedSongs).filter { $0.artworkURL == nil }
+        // Home's copies too (`cardSongs`): they'd stay without art if a sync
+        // stopped `applyToSavedSongs` between the moments and the eras.
+        let eraSongs = try context.fetch(FetchDescriptor<Era>()).flatMap { ($0.addedSongs ?? []).map(\.song) + ($0.cardSongs ?? []) }
+        let missing = (momentSongs + eraSongs).filter { $0.artworkURL == nil }
         return (missing, missing.isEmpty ? [:] : try cache(in: context))
     }
 
@@ -120,6 +122,9 @@ struct ArtworkFiller {
     private nonisolated struct Updates: Sendable {
         var moments: [PersistentIdentifier: [Song]] = [:]
         var eras: [PersistentIdentifier: [EraSong]] = [:]
+        /// The songs Home's cards list (`Era.cardSongs`): copies, so they
+        /// aren't counted in `songs`.
+        var cards: [PersistentIdentifier: [Song]] = [:]
         /// How many songs get art.
         var songs = 0
     }
@@ -136,6 +141,10 @@ struct ArtworkFiller {
             updates.moments[moment.persistentModelID] = updated
         }
         for era in try context.fetch(FetchDescriptor<Era>()) {
+            if let listed = era.cardSongs {
+                let updated = ArtworkResolver.apply(urls, to: listed)
+                if updated != listed { updates.cards[era.persistentModelID] = updated }
+            }
             guard let added = era.addedSongs else { continue }
             let updated = ArtworkResolver.apply(urls, to: added)
             guard updated != added else { continue }
@@ -156,10 +165,11 @@ struct ArtworkFiller {
             try context.save()
             await Task.yield()
         }
-        for ids in Self.batches(of: Array(updates.eras.keys)) {
+        for ids in Self.batches(of: Array(Set(updates.eras.keys).union(updates.cards.keys))) {
             try Task.checkCancellation()
             for era in try context.fetch(FetchDescriptor<Era>(predicate: #Predicate { ids.contains($0.persistentModelID) })) {
                 if let songs = updates.eras[era.persistentModelID] { era.assign(songs, to: \.addedSongs) }
+                if let songs = updates.cards[era.persistentModelID] { era.assign(songs, to: \.cardSongs) }
             }
             try context.save()
             await Task.yield()

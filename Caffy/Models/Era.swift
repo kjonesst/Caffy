@@ -89,6 +89,11 @@ nonisolated final class Era {
     /// building every playlist. `nil` until counted.
     var songCount: Int?
 
+    /// The playlist's first songs, as many as the era's card on Home lists
+    /// (`cardSongLimit`). Saved with `songCount`, so Home doesn't build every
+    /// playlist to open. `nil` until saved. Use `cardList(in:)`.
+    var cardSongs: [Song]?
+
     /// The photos and songs in this era. Deleting an era deletes its moments.
     @Relationship(deleteRule: .cascade, inverse: \Moment.era)
     var moments: [Moment] = []
@@ -165,6 +170,31 @@ nonisolated final class Era {
             added: addedSongs ?? [],
             returned: Set(returnedSongIDs ?? [])
         )
+    }
+
+    /// How many songs the era's card on Home lists before "See all".
+    static let cardSongLimit = 10
+
+    /// The songs the era's card lists, and how many there are in all.
+    ///
+    /// Usually these are saved. The playlist is only built for an era saved
+    /// before they were, or one the user added songs to in Apple Music:
+    /// those are checked against the whole playlist, so none counts twice.
+    func cardList(in momentsNewestFirst: [Moment]) -> (songs: [Song], total: Int) {
+        if let cardSongs, let songCount, (playlist?.addedInAppleMusic ?? []).isEmpty {
+            return (cardSongs, songCount)
+        }
+        let songs = songs(in: momentsNewestFirst).map(\.song)
+        let all = songs + appleMusicAdditions(besides: songs)
+        return (Array(all.prefix(Self.cardSongLimit)), all.count)
+    }
+
+    /// Saves what Home and Library show of the playlist (`songs`), so they
+    /// don't have to build it.
+    func saveCounts(of songs: [EraSong]) {
+        assign(GenreRiver.EraMix(songs: songs).saved, to: \.genreCounts)
+        assign(songs.count, to: \.songCount)
+        assign(songs.prefix(Self.cardSongLimit).map(\.song), to: \.cardSongs)
     }
 }
 
@@ -249,6 +279,7 @@ nonisolated extension Era {
         private let returnedSongIDs: [String]?
         private let genreCounts: [GenreCount]?
         private let songCount: Int?
+        private let cardSongs: [Song]?
 
         init(_ era: Era) {
             eraID = era.eraID
@@ -268,6 +299,7 @@ nonisolated extension Era {
             returnedSongIDs = era.returnedSongIDs
             genreCounts = era.genreCounts
             songCount = era.songCount
+            cardSongs = era.cardSongs
         }
 
         /// A new era with these values, not yet in any context.
@@ -296,6 +328,7 @@ nonisolated extension Era {
             era.assign(returnedSongIDs, to: \.returnedSongIDs)
             era.assign(genreCounts, to: \.genreCounts)
             era.assign(songCount, to: \.songCount)
+            era.assign(cardSongs, to: \.cardSongs)
         }
     }
 }

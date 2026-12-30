@@ -600,6 +600,72 @@ struct EraStoreTests {
         #expect(try context.fetch(FetchDescriptor<CaffyPlaylist>()).count == result.eras.count)
     }
 
+    // MARK: - What Home's cards list
+
+    /// What a card would list if it built the era's playlist.
+    private func builtList(of era: Era) -> (songs: [Song], total: Int) {
+        let songs = era.songs.map(\.song)
+        let all = songs + era.appleMusicAdditions(besides: songs)
+        return (Array(all.prefix(Era.cardSongLimit)), all.count)
+    }
+
+    private func expectCardsMatchPlaylists() throws {
+        for era in try eras() {
+            let list = era.cardList(in: era.momentsNewestFirst)
+            let built = builtList(of: era)
+            #expect(era.cardSongs == Array(era.songs.prefix(Era.cardSongLimit).map(\.song)))
+            #expect(list.songs == built.songs)
+            #expect(list.total == built.total)
+        }
+    }
+
+    @Test func cardsListTheirPlaylistsFirstSongs() async throws {
+        try await sync(Self.musicShift)
+        try expectCardsMatchPlaylists()
+        #expect(try eras().contains { !($0.cardSongs ?? []).isEmpty })
+
+        // And again once more photos and listening change the newest era.
+        try await sync(Self.musicShift.listen(to: "Air", genre: "Electronic").live(at: .sydney, days: 10))
+        try expectCardsMatchPlaylists()
+    }
+
+    /// The saved songs are used as they are: a card doesn't build anything.
+    @Test func aCardUsesTheSavedSongs() async throws {
+        try await sync(Self.musicShift)
+        let era = try #require(try eras().first)
+        era.cardSongs = [Song(id: "saved", title: "Saved", artist: "Artist")]
+        era.songCount = 40
+
+        let list = era.cardList(in: era.momentsNewestFirst)
+        #expect(list.songs.map(\.id) == ["saved"])
+        #expect(list.total == 40)
+    }
+
+    @Test func erasSavedWithoutCardSongsGetThemOnTheNextSync() async throws {
+        try await sync(Self.musicShift)
+        for era in try eras() { era.cardSongs = nil }
+        try context.save()
+        // Until then a card builds the playlist, so it lists the same songs.
+        for era in try eras() {
+            #expect(era.cardList(in: era.momentsNewestFirst).songs == builtList(of: era).songs)
+        }
+
+        try await sync(Self.musicShift)
+        try expectCardsMatchPlaylists()
+    }
+
+    /// One the playlist already has isn't listed or counted twice.
+    @Test func songsAddedInAppleMusicCountOnACard() async throws {
+        try await sync(Self.musicShift)
+        let era = try #require(try eras().first { !$0.songs.isEmpty })
+        let own = era.songs.map(\.song)
+        era.playlist?.addedInAppleMusic = [try #require(own.last), Song(id: "extra", title: "Extra", artist: "Someone")]
+
+        let list = era.cardList(in: era.momentsNewestFirst)
+        #expect(list.total == own.count + 1)
+        #expect(list.songs == Array((own + [Song(id: "extra", title: "Extra", artist: "Someone")]).prefix(Era.cardSongLimit)))
+    }
+
     // MARK: - Reading while a sync deletes
 
     /// The profile's numbers and Library's song counts are read in a

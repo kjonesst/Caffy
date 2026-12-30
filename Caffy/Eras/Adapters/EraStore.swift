@@ -108,17 +108,17 @@ nonisolated struct EraStore {
             }
 
             // The songs now, built only where they could have changed, or
-            // where they were never counted (eras saved before `genreCounts`
-            // or `songCount` was kept). Counting them here, off the main
-            // actor, means Home and Library never build playlists to draw
-            // the river or to hide eras with no songs.
+            // where they were never counted (eras saved before `genreCounts`,
+            // `songCount` or `cardSongs` was kept). Counting them here, off
+            // the main actor, means Home and Library rarely build playlists
+            // to draw the river or the cards, or to hide eras with no songs.
             let before = songIDsBefore[era.persistentModelID]
             var songsNow: [EraSong]?
-            if reusedEra == nil || before != nil || era.genreCounts == nil || era.songCount == nil {
+            let isUncounted = era.genreCounts == nil || era.songCount == nil || era.cardSongs == nil
+            if reusedEra == nil || before != nil || isUncounted {
                 let songs = era.songs
                 songsNow = songs
-                era.assign(GenreRiver.EraMix(songs: songs).saved, to: \.genreCounts)
-                era.assign(songs.count, to: \.songCount)
+                era.saveCounts(of: songs)
             }
 
             if let playlist = era.playlist {
