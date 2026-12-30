@@ -34,16 +34,23 @@ struct ArtworkFiller {
         try cache(in: ModelContext(container)).compactMapValues(\.url)
     }
 
-    /// Looks up missing art and puts it on saved songs. Returns how many
-    /// songs got art.
+    /// What `fill(now:)` did.
+    struct Check {
+        /// How many songs got art.
+        let filled: Int
+        /// When filling again could next find any, if no song changes.
+        let nextCheck: Date
+    }
+
+    /// Looks up missing art and puts it on saved songs.
     ///
     /// If a lookup fails, this keeps and uses what the others found before it
     /// throws. If the task is cancelled, it throws without writing anything
     /// more, so a sync can cancel it and go ahead without waiting.
     @discardableResult
-    func fill(now: Date) async throws -> Int {
+    func fill(now: Date) async throws -> Check {
         var (missing, cache) = try await Self.songsWithoutArt(in: context.container)
-        guard !missing.isEmpty else { return 0 }
+        guard !missing.isEmpty else { return Check(filled: 0, nextCheck: .distantFuture) }
 
         let (fetched, failure) = await lookUp(resolver.idsToFetch(missing, cache: cache, now: now), now: now)
         try Task.checkCancellation()
@@ -53,7 +60,7 @@ struct ArtworkFiller {
         // the catalog has none for, so there's no need to go through them all.
         let filled = Self.anyCanGetArt(missing, from: urls) ? try await applyToSavedSongs(urls) : 0
         if let failure { throw failure }
-        return filled
+        return Check(filled: filled, nextCheck: resolver.nextLookup(for: missing, cache: cache))
     }
 
     /// Looks up `ids` a few batches at a time, and caches each batch as it

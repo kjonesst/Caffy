@@ -25,12 +25,14 @@ enum EraNotifications {
 
     // MARK: - Planning
 
-    /// Works out the coming notifications and replaces the scheduled ones.
+    /// Works out the coming notifications and replaces the scheduled ones,
+    /// unless nothing has changed since the last time.
     ///
     /// - Parameter sync: the library sync, which knows how fresh the eras are.
     static func replan(context: ModelContext, sync: LibrarySync?, permissions: PermissionsManager) async {
         await scheduler.replan(
-            context: context, photosReadAt: sync?.lastPhotoRead, music: permissions.music, library: permissions.library
+            context: context, photosReadAt: sync?.lastPhotoRead, music: permissions.music, library: permissions.library,
+            erasVersion: sync?.erasVersion
         )
     }
 
@@ -79,8 +81,9 @@ enum EraNotifications {
         }
         let planner = NotificationPlanner(calendar: .current, now: .now)
         let places = await PlaceNames.load()
-        var ledger = NotificationLedger(firstUsed: .now)
-        let inputs = NotificationInputs(context: context, planner: planner, places: places, ledger: &ledger, everyEra: true)
+        let inputs = await NotificationInputs.read(
+            from: context.container, planner: planner, places: places, openCounts: EraVisits.counts(), everyMemory: true
+        )
         var samples: [NotificationPlanner.Planned] = []
         if let newest = inputs.eras.filter({ $0.songCount > 0 }).max(by: { $0.lastPhoto < $1.lastPhoto }) {
             samples.append(.init(

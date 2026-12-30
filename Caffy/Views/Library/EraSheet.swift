@@ -17,19 +17,16 @@ struct EraSheet: View {
 
     /// `nil` in previews, which then show no listen button.
     @Environment(EraPublisher.self) private var publisher: EraPublisher?
-    /// The content's height, so short eras get a short card.
-    @State private var contentHeight: CGFloat = 420
-    /// The listen bar has reached the top, so the pill is showing instead.
-    @State private var isPinned = false
+    /// The content's height, and whether the pill is pinned. Kept out of
+    /// `body` (only the modifiers at the end of this file read it), because
+    /// redrawing `body` works out the whole playlist again.
+    @State private var layout = SheetLayout()
     /// How far the list is pulled down past its top.
     @State private var overscroll: CGFloat = 0
     /// How far the card has been dragged down by its top strip. Kept out of
     /// `body` (only `SheetDragOffset` reads it), so a drag moves the card
     /// without rebuilding its songs on every frame.
     @State private var cardDrag = SheetDrag()
-    /// The list is pulled far enough past its bottom that letting go throws
-    /// the card away. Only flips at the threshold, for the haptic.
-    @State private var throwArmed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let cornerRadius: CGFloat = 40
@@ -54,8 +51,6 @@ struct EraSheet: View {
     private static var landedFade: Double { DustPuff.duration - landedPause }
 
     private var hasPublisher: Bool { publisher != nil }
-    /// Only a list that scrolls can bring its bar up to the top.
-    private var canPin: Bool { contentHeight > maxHeight }
 
     var body: some View {
         // A sync can delete this era while it's on screen. Draw nothing for
@@ -71,7 +66,7 @@ struct EraSheet: View {
         ScrollView {
             content
         }
-        .frame(height: min(contentHeight, maxHeight))
+        .modifier(SheetHeight(layout: layout, maxHeight: maxHeight))
         // Always bounces, so even a short era can be pulled down to close.
         .scrollBounceBehavior(.always)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
@@ -100,7 +95,7 @@ struct EraSheet: View {
         }
         .background(era.palette.paper)
         .overlay(alignment: .top) {
-            grabHandle
+            GrabHandle(layout: layout, color: era.palette.ink)
         }
         .overlay(alignment: .top) {
             dragStrip
@@ -110,17 +105,13 @@ struct EraSheet: View {
         .overlay(alignment: .top) {
             if hasPublisher {
                 EraListenButton(era: era, style: .compactPill)
-                    .modifier(PillPop(isPinned: isPinned))
+                    .modifier(PinnedPill(layout: layout))
                     .padding(.horizontal, 28)
                     .offset(y: -Self.pillOverhang)
             }
         }
         .modifier(SheetDragOffset(drag: cardDrag))
-        .sensoryFeedback(.impact(weight: .light), trigger: isPinned)
-        .sensoryFeedback(.impact(weight: .medium), trigger: throwArmed) { _, armed in armed }
-        .onChange(of: canPin) { _, canPin in
-            if !canPin { isPinned = false }
-        }
+        .modifier(SheetHaptics(layout: layout, drag: cardDrag))
     }
 
     private var content: some View {
@@ -166,7 +157,7 @@ struct EraSheet: View {
         .padding(.bottom, 30)
         .foregroundStyle(era.palette.ink)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
-            contentHeight = height
+            layout.contentHeight = height
         }
     }
 
@@ -194,7 +185,7 @@ struct EraSheet: View {
         guard !cardDrag.isThrown else { return }
         cardDrag.bottomPull = pulled
         let armed = pulled > Self.pullToThrow
-        if armed != throwArmed { throwArmed = armed }
+        if armed != cardDrag.throwArmed { cardDrag.throwArmed = armed }
     }
 
     /// Tosses the card up the way the finger was going and lands it on the
@@ -232,32 +223,19 @@ struct EraSheet: View {
     /// The plain listen bar, which tucks away as the pill takes its place.
     private var listenBar: some View {
         EraListenButton(era: era, style: .plain)
-            .modifier(RectTuck(isPinned: isPinned))
+            .modifier(TuckedBar(layout: layout))
             // Where the bar sits in the visible part of the list. It pins as
             // its top meets the card's top, and unpins once it's 2pt clear,
             // so it can't flicker while resting on the line.
             .onGeometryChange(for: CGFloat.self) { geometry in
                 geometry.frame(in: .scrollView).minY
             } action: { top in
-                if !isPinned, top <= 0, canPin {
-                    isPinned = true
-                } else if isPinned, top > 2 {
-                    isPinned = false
+                if !layout.isPinned, top <= 0, layout.canPin(under: maxHeight) {
+                    layout.isPinned = true
+                } else if layout.isPinned, top > 2 {
+                    layout.isPinned = false
                 }
             }
-    }
-
-    /// The little bar at the top centre that shows the card can be dragged.
-    /// The pinned pill sits right over it, so it fades out while pinned.
-    private var grabHandle: some View {
-        Capsule()
-            .fill(era.palette.ink.opacity(0.3))
-            .frame(width: 36, height: 5)
-            .padding(.top, 7)
-            .opacity(isPinned ? 0 : 1)
-            .animation(.easeOut(duration: 0.15), value: isPinned)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 
     /// An invisible strip along the card's top, under the grab handle, that
@@ -300,11 +278,91 @@ private final class SheetDrag {
     var opacity: Double = 1
     /// The card has been thrown away, and is landing or fading.
     var isThrown = false
+    /// The list is pulled far enough past its bottom that letting go throws
+    /// the card away. Only flips at the threshold, for the haptic.
+    var throwArmed = false
     /// When the thrown card landed, which starts its puff of dust.
     var dustStart: Date?
 
     /// How far the list is pulled past its bottom. Only read in callbacks.
     @ObservationIgnored var bottomPull: CGFloat = 0
+}
+
+/// An `EraSheet`'s size and pin state, which change as it opens and scrolls.
+/// Each modifier below reads only what it draws, so a change updates that
+/// modifier rather than the card and its playlist.
+@Observable
+private final class SheetLayout {
+    /// The content's height, so short eras get a short card.
+    var contentHeight: CGFloat = 420
+    /// The listen bar has reached the top, so the pill is showing instead.
+    var isPinned = false
+
+    /// Only a list that scrolls can bring its bar up to the top.
+    func canPin(under maxHeight: CGFloat) -> Bool { contentHeight > maxHeight }
+}
+
+/// Makes the card as tall as its content, up to `maxHeight`.
+private struct SheetHeight: ViewModifier {
+    let layout: SheetLayout
+    let maxHeight: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .frame(height: min(layout.contentHeight, maxHeight))
+            .onChange(of: layout.canPin(under: maxHeight)) { _, canPin in
+                if !canPin { layout.isPinned = false }
+            }
+    }
+}
+
+/// Pops the compact pill up while pinned.
+private struct PinnedPill: ViewModifier {
+    let layout: SheetLayout
+
+    func body(content: Content) -> some View {
+        content.modifier(PillPop(isPinned: layout.isPinned))
+    }
+}
+
+/// Tucks the plain listen bar away while pinned.
+private struct TuckedBar: ViewModifier {
+    let layout: SheetLayout
+
+    func body(content: Content) -> some View {
+        content.modifier(RectTuck(isPinned: layout.isPinned))
+    }
+}
+
+/// A tap as the pill pins or unpins, and a firmer one as letting go would
+/// throw the card away.
+private struct SheetHaptics: ViewModifier {
+    let layout: SheetLayout
+    let drag: SheetDrag
+
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.impact(weight: .light), trigger: layout.isPinned)
+            .sensoryFeedback(.impact(weight: .medium), trigger: drag.throwArmed) { _, armed in armed }
+    }
+}
+
+/// The little bar at the top centre that shows the card can be dragged.
+/// The pinned pill sits right over it, so it fades out while pinned.
+private struct GrabHandle: View {
+    let layout: SheetLayout
+    let color: Color
+
+    var body: some View {
+        Capsule()
+            .fill(color.opacity(0.3))
+            .frame(width: 36, height: 5)
+            .padding(.top, 7)
+            .opacity(layout.isPinned ? 0 : 1)
+            .animation(.easeOut(duration: 0.15), value: layout.isPinned)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 }
 
 /// Moves the card by the drag. Only this reads `SheetDrag`, so each frame of

@@ -228,20 +228,15 @@ nonisolated struct NotificationPlanner {
         return days
     }
 
-    /// Whether an era ended recently enough that the planner could announce
-    /// it, so the caller only counts the songs of those.
-    ///
-    /// - Parameters:
-    ///   - closedAt: see `EraSummary.closedAt`.
-    ///   - isBackHome: see `EraSummary.isBackHome`.
-    func mightAnnounce(kind: EraKind, end: Date?, lastPhoto: Date, closedAt: Date?, isBackHome: Bool) -> Bool {
-        switch kind {
+    /// Whether an era ended recently enough to announce it.
+    private func mightAnnounce(_ era: EraSummary) -> Bool {
+        switch era.kind {
         case .trip:
-            hasEnded(tripWithLastPhoto: lastPhoto, isBackHome: isBackHome)
-                && now.timeIntervalSince(lastPhoto) <= Self.tripGap + Self.tripRecency
+            hasEnded(tripWithLastPhoto: era.lastPhoto, isBackHome: era.isBackHome)
+                && now.timeIntervalSince(era.lastPhoto) <= Self.tripGap + Self.tripRecency
         case .home:
-            end.map { end in
-                let closed = closedAt ?? end
+            era.end.map { end in
+                let closed = era.closedAt ?? end
                 return closed <= now && now.timeIntervalSince(closed) <= Self.closeRecency
             } ?? false
         }
@@ -281,10 +276,6 @@ nonisolated struct NotificationPlanner {
 
         /// Calendar days the trip covered, counting both ends.
         var days: Int = 1
-    }
-
-    private func mightAnnounce(_ era: EraSummary) -> Bool {
-        mightAnnounce(kind: era.kind, end: era.end, lastPhoto: era.lastPhoto, closedAt: era.closedAt, isBackHome: era.isBackHome)
     }
 
     /// The era to announce as the first playlist, if that's still to come:

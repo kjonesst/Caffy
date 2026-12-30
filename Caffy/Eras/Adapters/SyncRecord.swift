@@ -16,6 +16,9 @@ nonisolated struct SyncRecord: Codable, Equatable, Sendable {
     /// What was in the database afterwards. If it's different, the database
     /// was replaced or cleared since.
     let saved: SavedCounts
+    /// When a saved song without cover art is next worth looking up. `nil`
+    /// until the songs have been checked, or if that failed.
+    var artworkCheckDue: Date? = nil
 
     struct SavedCounts: Codable, Equatable, Sendable {
         var eras: Int

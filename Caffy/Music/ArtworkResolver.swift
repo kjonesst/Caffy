@@ -38,6 +38,16 @@ nonisolated struct ArtworkResolver: Sendable {
         }
     }
 
+    /// When any of `songs`, which still have no art, is next due a lookup:
+    /// once one the catalog had no art for has waited long enough.
+    func nextLookup(for songs: [Song], cache: [String: ArtworkCacheEntry]) -> Date {
+        songs.lazy
+            .compactMap { PlaylistSongMatcher.catalogID(of: $0).flatMap { cache[$0] } }
+            .filter { $0.url == nil }
+            .map { $0.fetchedAt.addingTimeInterval(retryNotFoundAfter) }
+            .min() ?? .distantFuture
+    }
+
     /// Looks up `ids` and returns an entry for every one of them: its art,
     /// or `nil` if the catalog gave none. If the lookup fails, this throws
     /// and none of them should be cached, so the next try asks again.

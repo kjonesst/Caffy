@@ -270,6 +270,65 @@ struct NotificationSchedulerTests {
         #expect(phone.center.keys.isEmpty)
     }
 
+    /// Launching, leaving and coming back each ask for a plan.
+    @Test func aPlanIsOnlyMadeAgainOnceSomethingChanges() async throws {
+        let phone = try await phone()
+        let now = Self.life.now
+        let eras = UUID()
+        await phone.replan(erasVersion: eras)
+        let planned = phone.center.keys.sorted()
+        let added = phone.center.added
+        try #require(planned.contains { $0.hasPrefix("newTrip") })
+        await phone.replan(erasVersion: eras)
+        #expect(phone.center.added == added)
+
+        // Each of these could change the plan.
+        await phone.replan(erasVersion: UUID())
+        #expect(phone.center.added == added + planned.count)
+        await phone.replan(library: .needsSubscription(canSubscribe: true), erasVersion: eras)
+        #expect(phone.center.keys.isEmpty)
+        await phone.replan(erasVersion: eras)
+        #expect(phone.center.keys.sorted() == planned)
+        let before = phone.center.added
+        phone.clock.now = now.addingTimeInterval(59 * 60)
+        await phone.replan(erasVersion: eras)
+        #expect(phone.center.added == before)
+        phone.clock.now = now.addingTimeInterval(61 * 60)
+        await phone.replan(erasVersion: eras)
+        #expect(phone.center.added > before)
+        phone.scheduler.noteOpened(try #require(try phone.trip()), now: phone.clock.now)
+        await phone.replan(erasVersion: eras)
+        #expect(!phone.center.keys.contains { $0.hasPrefix("newTrip") })
+    }
+
+    @Test func aNotificationIOSRefusedIsTriedAgain() async throws {
+        let phone = try await phone()
+        let eras = UUID()
+        phone.center.refuses = true
+        await phone.replan(erasVersion: eras)
+        #expect(phone.center.keys.isEmpty)
+        phone.center.refuses = false
+        await phone.replan(erasVersion: eras)
+        #expect(!phone.center.keys.isEmpty)
+    }
+
+    /// The eras are read off the main actor, so a sync can delete some
+    /// halfway. Moments not read by then would crash SwiftData.
+    @Test func erasDeletedWhileTheyAreReadDoNotCrash() async throws {
+        let phone = try await phone()
+        let background = ModelContext(phone.container)
+        let saved = NotificationInputs.savedEras(in: background)
+        for era in try phone.eras() { phone.container.mainContext.delete(era) }
+        try phone.container.mainContext.save()
+
+        let inputs = NotificationInputs(
+            eras: saved, planner: NotificationPlanner(calendar: Self.life.calendar, now: Self.life.now),
+            places: .empty, openCounts: [:], everyMemory: true
+        )
+        #expect(inputs.eras.count == saved.count)
+        #expect(!inputs.memories.isEmpty)
+    }
+
     @Test func aNotificationIOSRefusedDoesNotCountAsSent() async throws {
         let phone = try await phone()
         phone.center.refuses = true
@@ -309,7 +368,7 @@ private final class TestPhone {
     let clock: PhoneClock
     let center: FakeNotificationCenter
     let scheduler: NotificationScheduler
-    private let container: ModelContainer
+    let container: ModelContainer
     private let sync: LibrarySync
 
     private struct Library: PhotoLibraryReader {
@@ -374,9 +433,12 @@ private final class TestPhone {
         try await openCaffy(at: date)
     }
 
-    func replan(music: MusicAccess = .authorized, library: MusicLibraryAccess = .canAddToLibrary) async {
+    func replan(
+        music: MusicAccess = .authorized, library: MusicLibraryAccess = .canAddToLibrary, erasVersion: UUID? = nil
+    ) async {
         await scheduler.replan(
-            context: container.mainContext, photosReadAt: sync.lastPhotoRead, music: music, library: library, now: clock.now
+            context: container.mainContext, photosReadAt: sync.lastPhotoRead, music: music, library: library,
+            erasVersion: erasVersion, now: clock.now
         )
     }
 
@@ -410,6 +472,8 @@ private final class FakeNotificationCenter: NotificationCenterClient {
     private var pending: [String: Delivered] = [:]
     private(set) var delivered: [Delivered] = []
     var refuses = false
+    /// How many notifications have been added in all.
+    private(set) var added = 0
     /// Run once, the next time each is called.
     var onIsAllowed: (() -> Void)?
     var onAdd: (() -> Void)?
@@ -429,6 +493,7 @@ private final class FakeNotificationCenter: NotificationCenterClient {
 
     func add(_ request: UNNotificationRequest) async throws {
         if refuses { throw CancellationError() }
+        added += 1
         onAdd?()
         onAdd = nil
         let trigger = try #require(request.trigger as? UNCalendarNotificationTrigger)

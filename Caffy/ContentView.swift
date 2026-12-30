@@ -144,7 +144,7 @@ struct ContentView: View {
             guard timeAway.phaseChanged(from: old, to: phase) else { return }
             Task { await permissions.refresh() }
             // Songs added to Caffy's playlists in Apple Music while away.
-            Task { await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music) }
+            Task { await eraPublisher?.refreshAdditionsOnReturn(music: permissions.music) }
             Task {
                 // Back from the first listen: ask for notifications now.
                 _ = await EraNotifications.askIfDue()

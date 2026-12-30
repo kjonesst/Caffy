@@ -106,6 +106,9 @@ final class LibrarySync {
     /// When the photos the saved eras come from were read. Notifications need
     /// it to tell a trip that has ended from one Caffy hasn't looked at lately.
     @ObservationIgnored private(set) var lastPhotoRead: Date?
+    /// Changes whenever this sync may have changed the saved eras, so a reader
+    /// can tell whether what it worked out from them still stands.
+    @ObservationIgnored private(set) var erasVersion = UUID()
     /// `catchUp()` reads the photos again after this long, even with no new
     /// plays. While Caffy is open, `observeLibraryChanges()` keeps up.
     private static let photoReadLifetime: TimeInterval = 6 * 60 * 60
@@ -195,11 +198,18 @@ final class LibrarySync {
         // requests, so it's looked up after the eras are saved and this
         // returns, rather than holding up the sync. A sync that failed may have
         // interrupted the last lookup, so it carries on then too.
-        if outcome != .noAccess {
+        if outcome != .noAccess, !isArtworkUpToDate {
             fillArtworkLater()
         }
         startNamingEras()
         return outcome
+    }
+
+    /// Whether the saved songs were checked for missing art since they last
+    /// changed, and none is due another try. Checking reads every moment.
+    private var isArtworkUpToDate: Bool {
+        guard skipsUnchanged, let due = SyncRecord.load(from: defaults)?.artworkCheckDue else { return false }
+        return now() < due
     }
 
     /// Waits for cover art the last sync started looking up. For tests.
@@ -272,6 +282,8 @@ final class LibrarySync {
             era.name(in: &titles, from: results, ownResults: ownResults, narrator: narrator)
             let before = eraTitles.unique(narrator: narrator)
             let changed = titles.unique(narrator: narrator).filter { before[$0.key] != $0.value }
+            // Even with no title changed: the places now have names.
+            defer { erasVersion = UUID() }
             do {
                 try store.rename(changed, named: era.id, hasUnknownPlaces: hasUnknownPlaces)
                 eraTitles = titles
@@ -446,6 +458,8 @@ final class LibrarySync {
 
     /// Saves what `result` changes, having compared it off the main actor.
     private func save(_ result: EraPipelineResult, moments: [PhotoMoment], now: Date) async throws {
+        // Even if it fails, which could be partway through.
+        defer { erasVersion = UUID() }
         let changes = try await EraChanges.prepare(result, moments: moments, now: now, container: container)
         do {
             try changes.apply(to: context)
@@ -472,7 +486,12 @@ final class LibrarySync {
     private func fillArtwork(now: Date) async {
         guard let artwork else { return }
         do {
-            try await artwork.fill(now: now)
+            let check = try await artwork.fill(now: now)
+            // Still about the songs as the last full sync saved them: a new
+            // one cancels this before it changes any.
+            guard !Task.isCancelled, skipsUnchanged, var record = SyncRecord.load(from: defaults) else { return }
+            record.artworkCheckDue = check.nextCheck
+            record.save(to: defaults)
         } catch {
             context.rollback()
             guard !Task.isCancelled else { return }
