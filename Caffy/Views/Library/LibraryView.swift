@@ -134,8 +134,7 @@ struct LibraryView: View {
         in container: ModelContainer
     ) async -> [PersistentIdentifier: (genres: [GenreCount], songs: Int)] {
         let context = ModelContext(container)
-        let descriptor = FetchDescriptor<Era>(predicate: #Predicate { ids.contains($0.persistentModelID) })
-        let eras = (try? context.fetch(descriptor)) ?? []
+        let eras = (try? Era.fetchWhole(where: #Predicate { ids.contains($0.persistentModelID) }, in: context)) ?? []
         return Dictionary(
             eras.map { era in
                 let songs = era.songs

@@ -169,6 +169,16 @@ nonisolated final class Era {
 }
 
 nonisolated extension Era {
+    /// Saved eras with their moments and playlists, all read now. Use this
+    /// to read eras in a background context while a sync may be running:
+    /// SwiftData normally reads an era's moments and playlist only when
+    /// they're first asked for, and crashes if a sync has deleted them by then.
+    static func fetchWhole(where predicate: Predicate<Era>? = nil, in context: ModelContext) throws -> [Era] {
+        var descriptor = FetchDescriptor<Era>(predicate: predicate)
+        descriptor.relationshipKeyPathsForPrefetching = [\.moments, \.playlist]
+        return try context.fetch(descriptor)
+    }
+
     /// Copies an era worked out by the pipeline, except its moments and
     /// playlist. Only what changed is set (see `assign`).
     func update(from built: BuiltEra) {

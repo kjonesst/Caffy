@@ -262,18 +262,9 @@ nonisolated struct NotificationInputs: Sendable {
         // Named, so it outlives the eras read from it.
         let context = ModelContext(container)
         return NotificationInputs(
-            eras: savedEras(in: context), planner: planner, places: places,
+            eras: (try? Era.fetchWhole(in: context)) ?? [], planner: planner, places: places,
             openCounts: openCounts, everyMemory: everyMemory
         )
-    }
-
-    /// Every saved era, with its moments read at the same time. Moments read
-    /// later, one era after another, crash SwiftData if a sync deletes them
-    /// in between.
-    static func savedEras(in context: ModelContext) -> [Era] {
-        var descriptor = FetchDescriptor<Era>()
-        descriptor.relationshipKeyPathsForPrefetching = [\.moments]
-        return (try? context.fetch(descriptor)) ?? []
     }
 
     init(

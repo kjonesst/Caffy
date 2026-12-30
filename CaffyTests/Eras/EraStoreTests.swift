@@ -599,4 +599,39 @@ struct EraStoreTests {
         #expect(try allMoments().allSatisfy { $0.momentID != nil })
         #expect(try context.fetch(FetchDescriptor<CaffyPlaylist>()).count == result.eras.count)
     }
+
+    // MARK: - Reading while a sync deletes
+
+    /// The profile's numbers and Library's song counts are read in a
+    /// background context, so a sync can delete eras halfway.
+    @Test func erasReadWholeOutliveBeingDeleted() async throws {
+        try await sync(Self.weekendAway)
+        let songs = Dictionary(uniqueKeysWithValues: try eras().map { ($0.eraID, $0.songs.map(\.song.id)) })
+        let momentCount = try allMoments().count
+
+        let background = ModelContext(container)
+        let read = try Era.fetchWhole(in: background)
+        for era in try eras() { context.delete(era) }
+        try context.save()
+        #expect(try allMoments().isEmpty)
+
+        #expect(read.count == songs.count)
+        #expect(read.flatMap(\.moments).map(\.date).count == momentCount)
+        for era in read { #expect(era.songs.map(\.song.id) == songs[era.eraID]) }
+    }
+
+    /// `hasSongs` asks the playlist of an era without songs of its own.
+    @Test func playlistsReadWholeOutliveBeingDeleted() async throws {
+        try await sync(Self.weekendAway)
+        for era in try eras() { era.songCount = 0 }
+        try context.save()
+
+        let background = ModelContext(container)
+        let read = try Era.fetchWhole(in: background)
+        for era in try eras() { context.delete(era) }
+        try context.save()
+
+        #expect(!read.isEmpty)
+        #expect(read.allSatisfy { !$0.hasSongs })
+    }
 }

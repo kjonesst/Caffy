@@ -317,7 +317,7 @@ struct NotificationSchedulerTests {
     @Test func erasDeletedWhileTheyAreReadDoNotCrash() async throws {
         let phone = try await phone()
         let background = ModelContext(phone.container)
-        let saved = NotificationInputs.savedEras(in: background)
+        let saved = try Era.fetchWhole(in: background)
         for era in try phone.eras() { phone.container.mainContext.delete(era) }
         try phone.container.mainContext.save()
 

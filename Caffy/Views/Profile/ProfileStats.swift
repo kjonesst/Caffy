@@ -60,7 +60,7 @@ nonisolated struct ProfileStats: Equatable, Sendable {
         // Restored plays can be older than this install's first read.
         let since = [firstSeen, plays.map(\.recordedAt).min()].compactMap { $0 }.min()
 
-        let eras = ((try? context.fetch(FetchDescriptor<Era>())) ?? []).filter { !$0.isSample }
+        let eras = ((try? Era.fetchWhole(in: context)) ?? []).filter { !$0.isSample }
         var moments: [MomentFact] = []
         // One coordinate per cache key (about 1 km), so each spot is read once.
         var coordinates: [String: Coordinate] = [:]
