@@ -31,6 +31,7 @@ struct TempHomeTimingTests {
                 }
                 let all = era.songs
                 era.saveCounts(of: all)
+                era.cardPhotos = era.newestPhotos
             }
             try context.save()
         }
@@ -41,10 +42,9 @@ struct TempHomeTimingTests {
             let fetch = try clock.measure { eras = try context.fetch(FetchDescriptor<Era>(sortBy: [SortDescriptor(\.startDate, order: .reverse)])) }
             var sorting = Duration.zero, songs = Duration.zero, photos = 0, listed = 0
             for era in eras {
-                var moments: [Moment] = []
-                sorting += clock.measure { moments = era.momentsNewestFirst; photos += moments.prefix(5).filter { $0.photoAssetIdentifier != nil }.count }
+                sorting += clock.measure { photos += era.collagePhotos.filter { $0.assetIdentifier != nil }.count }
                 songs += clock.measure {
-                    listed += era.cardList(in: moments).songs.count
+                    listed += era.cardList.songs.count
                 }
             }
             print("TIMING run \(run): fetch \(fetch), moments+sort \(sorting), songs \(songs), photos \(photos), listed \(listed)")

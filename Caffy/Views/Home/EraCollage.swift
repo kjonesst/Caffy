@@ -73,13 +73,13 @@ nonisolated struct CollageSlot {
 struct EraCollage: View {
     private static let canvasWidth = 338.0
 
-    let moments: [Moment]
+    let photos: [CardPhoto]
     let tapeColor: Color
 
     private var slots: [CollageSlot] {
         CollageSlot.layout(
-            forPhotoCount: moments.count,
-            firstPhotoAspectRatio: moments.first?.photoAspectRatio ?? 1
+            forPhotoCount: photos.count,
+            firstPhotoAspectRatio: photos.first?.aspectRatio ?? 1
         )
     }
 
@@ -94,7 +94,7 @@ struct EraCollage: View {
                 GeometryReader { geometry in
                     let scale = geometry.size.width / Self.canvasWidth
                     ForEach(Array(zip(slots.indices, slots)), id: \.0) { index, slot in
-                        print(of: moments[index], in: slot, scale: scale)
+                        print(of: photos[index], in: slot, scale: scale)
                             .modifier(DriftingPrint(tilt: slot.tilt, drift: slot.drift(index: index)))
                             .position(
                                 x: (slot.x + slot.width / 2) * scale,
@@ -105,14 +105,14 @@ struct EraCollage: View {
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("\(moments.count) photos")
+            .accessibilityLabel("\(photos.count) photos")
     }
 
-    private func print(of moment: Moment, in slot: CollageSlot, scale: Double) -> some View {
+    private func print(of photo: CardPhoto, in slot: CollageSlot, scale: Double) -> some View {
         let size = CGSize(width: slot.width * scale, height: slot.height * scale)
         return PhotoThumbnail(
-            assetIdentifier: moment.photoAssetIdentifier,
-            seed: "\(moment.date.timeIntervalSince1970)",
+            assetIdentifier: photo.assetIdentifier,
+            seed: "\(photo.date.timeIntervalSince1970)",
             size: size
         )
             .frame(width: size.width, height: size.height)

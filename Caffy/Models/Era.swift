@@ -91,8 +91,13 @@ nonisolated final class Era {
 
     /// The playlist's first songs, as many as the era's card on Home lists
     /// (`cardSongLimit`). Saved with `songCount`, so Home doesn't build every
-    /// playlist to open. `nil` until saved. Use `cardList(in:)`.
+    /// playlist to open. `nil` until saved. Use `cardList`.
     var cardSongs: [Song]?
+
+    /// The photos in the era's collage on Home, newest first; the first also
+    /// stands for the era in Library. Saved so neither has to read all of an
+    /// era's moments. `nil` until saved. Use `collagePhotos`.
+    var cardPhotos: [CardPhoto]?
 
     /// The photos and songs in this era. Deleting an era deletes its moments.
     @Relationship(deleteRule: .cascade, inverse: \Moment.era)
@@ -180,13 +185,29 @@ nonisolated final class Era {
     /// Usually these are saved. The playlist is only built for an era saved
     /// before they were, or one the user added songs to in Apple Music:
     /// those are checked against the whole playlist, so none counts twice.
-    func cardList(in momentsNewestFirst: [Moment]) -> (songs: [Song], total: Int) {
+    var cardList: (songs: [Song], total: Int) {
         if let cardSongs, let songCount, (playlist?.addedInAppleMusic ?? []).isEmpty {
             return (cardSongs, songCount)
         }
-        let songs = songs(in: momentsNewestFirst).map(\.song)
+        let songs = songs.map(\.song)
         let all = songs + appleMusicAdditions(besides: songs)
         return (Array(all.prefix(Self.cardSongLimit)), all.count)
+    }
+
+    /// How many photos the era's collage shows at most.
+    static let cardPhotoLimit = 5
+
+    /// The photos in the era's collage, newest first. The moments are only
+    /// read for an era saved before these were.
+    var collagePhotos: [CardPhoto] { cardPhotos ?? newestPhotos }
+
+    /// The newest moments' photos, worked out from the moments. Moments at
+    /// the same time go by id, so the order is the same every time.
+    var newestPhotos: [CardPhoto] {
+        moments.filter(\.isLive)
+            .sorted { ($0.date, $0.momentID ?? "") > ($1.date, $1.momentID ?? "") }
+            .prefix(Self.cardPhotoLimit)
+            .map { CardPhoto(assetIdentifier: $0.photoAssetIdentifier, date: $0.date, aspectRatio: $0.photoAspectRatio) }
     }
 
     /// Saves what Home and Library show of the playlist (`songs`), so they
@@ -280,6 +301,7 @@ nonisolated extension Era {
         private let genreCounts: [GenreCount]?
         private let songCount: Int?
         private let cardSongs: [Song]?
+        private let cardPhotos: [CardPhoto]?
 
         init(_ era: Era) {
             eraID = era.eraID
@@ -300,6 +322,7 @@ nonisolated extension Era {
             genreCounts = era.genreCounts
             songCount = era.songCount
             cardSongs = era.cardSongs
+            cardPhotos = era.cardPhotos
         }
 
         /// A new era with these values, not yet in any context.
@@ -329,6 +352,7 @@ nonisolated extension Era {
             era.assign(genreCounts, to: \.genreCounts)
             era.assign(songCount, to: \.songCount)
             era.assign(cardSongs, to: \.cardSongs)
+            era.assign(cardPhotos, to: \.cardPhotos)
         }
     }
 }

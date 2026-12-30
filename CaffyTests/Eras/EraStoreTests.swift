@@ -611,11 +611,16 @@ struct EraStoreTests {
 
     private func expectCardsMatchPlaylists() throws {
         for era in try eras() {
-            let list = era.cardList(in: era.momentsNewestFirst)
+            let list = era.cardList
             let built = builtList(of: era)
             #expect(era.cardSongs == Array(era.songs.prefix(Era.cardSongLimit).map(\.song)))
             #expect(list.songs == built.songs)
             #expect(list.total == built.total)
+
+            let newest = era.momentsNewestFirst.prefix(5)
+            #expect(era.cardPhotos?.map(\.assetIdentifier) == newest.map(\.photoAssetIdentifier))
+            #expect(era.cardPhotos?.map(\.date) == newest.map(\.date))
+            #expect(era.cardPhotos?.map(\.aspectRatio) == newest.map(\.photoAspectRatio))
         }
     }
 
@@ -629,6 +634,25 @@ struct EraStoreTests {
         try expectCardsMatchPlaylists()
     }
 
+    /// When an era splits in two, the older one keeps its saved object and
+    /// the newer one takes some of its moments, with their songs.
+    @Test func cardsMatchAfterAnEraSplits() async throws {
+        let before = Scenario()
+            .listen(to: "Tame Impala", genre: "Psychedelic")
+            .live(at: .sydney, days: 63)
+            .listen(to: "Fred again..", genre: "Electronic")
+        try await sync(before.live(at: .sydney, days: 14))
+        #expect(try eras().count == 1)
+
+        try await sync(before.live(at: .sydney, days: 56))
+        #expect(try eras().count == 2)
+        try expectCardsMatchPlaylists()
+        for era in try eras() {
+            #expect(era.songCount == era.songs.count)
+            #expect(era.genreCounts == GenreRiver.EraMix(songs: era.songs).saved)
+        }
+    }
+
     /// The saved songs are used as they are: a card doesn't build anything.
     @Test func aCardUsesTheSavedSongs() async throws {
         try await sync(Self.musicShift)
@@ -636,7 +660,7 @@ struct EraStoreTests {
         era.cardSongs = [Song(id: "saved", title: "Saved", artist: "Artist")]
         era.songCount = 40
 
-        let list = era.cardList(in: era.momentsNewestFirst)
+        let list = era.cardList
         #expect(list.songs.map(\.id) == ["saved"])
         #expect(list.total == 40)
     }
@@ -647,11 +671,46 @@ struct EraStoreTests {
         try context.save()
         // Until then a card builds the playlist, so it lists the same songs.
         for era in try eras() {
-            #expect(era.cardList(in: era.momentsNewestFirst).songs == builtList(of: era).songs)
+            #expect(era.cardList.songs == builtList(of: era).songs)
         }
 
         try await sync(Self.musicShift)
         try expectCardsMatchPlaylists()
+    }
+
+    @Test func erasSavedWithoutCardPhotosGetThemOnTheNextSync() async throws {
+        try await sync(Self.musicShift)
+        let saved = try eras().map(\.cardPhotos)
+        for era in try eras() { era.cardPhotos = nil }
+        try context.save()
+        // Until then the collage reads the moments, so it looks the same.
+        #expect(try eras().map(\.collagePhotos) == saved.map { $0 ?? [] })
+
+        try await sync(Self.musicShift)
+        try expectCardsMatchPlaylists()
+    }
+
+    /// Even in a frozen era, whose songs stay as they are.
+    @Test func aDeletedPhotoLeavesItsErasCollage() async throws {
+        try await sync(Self.musicShift)
+        let era = try #require(try eras().first { $0.isFrozen })
+        let deleted = try #require(era.cardPhotos?.first)
+        let left = Self.musicShift.moments.filter { $0.coverID != deleted.assetIdentifier }
+        #expect(left.count == Self.musicShift.moments.count - 1)
+
+        try await sync(Self.musicShift, moments: left)
+        #expect(era.cardPhotos?.contains(deleted) == false)
+        #expect(era.cardPhotos?.count == Era.cardPhotoLimit)
+        try expectCardsMatchPlaylists()
+    }
+
+    /// What's read back from the database is exactly what was saved, or every
+    /// sync would save every era again.
+    @Test func cardPhotosReadBackTheSame() async throws {
+        try await sync(Self.musicShift)
+        let read = try Era.fetchWhole(in: ModelContext(container))
+        #expect(!read.isEmpty)
+        for era in read { #expect(era.cardPhotos == era.newestPhotos) }
     }
 
     /// One the playlist already has isn't listed or counted twice.
@@ -661,7 +720,7 @@ struct EraStoreTests {
         let own = era.songs.map(\.song)
         era.playlist?.addedInAppleMusic = [try #require(own.last), Song(id: "extra", title: "Extra", artist: "Someone")]
 
-        let list = era.cardList(in: era.momentsNewestFirst)
+        let list = era.cardList
         #expect(list.total == own.count + 1)
         #expect(list.songs == Array((own + [Song(id: "extra", title: "Extra", artist: "Someone")]).prefix(Era.cardSongLimit)))
     }

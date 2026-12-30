@@ -26,11 +26,9 @@ struct EraCard: View {
         }
     }
 
-    @ViewBuilder
+    /// The photos and songs are saved with the era, so drawing the card
+    /// reads none of its moments and builds no playlist.
     private var content: some View {
-        // Sorted once per update and shared by the collage and the songs.
-        let moments = era.momentsNewestFirst
-
         VStack(alignment: .leading, spacing: 16) {
             Text(tag.uppercased())
                 .font(Theme.label)
@@ -43,13 +41,11 @@ struct EraCard: View {
             WordFittingTitle(title: era.title)
                 .accessibilityAddTraits(.isHeader)
 
-            // The first five moments, newest first.
-            EraCollage(moments: Array(moments.prefix(5)), tapeColor: era.palette.tape)
+            EraCollage(photos: era.collagePhotos, tapeColor: era.palette.tape)
 
             EraListenButton(era: era, style: .pill(era.palette))
 
-            // Saved with the era, so the playlist isn't built here.
-            let list = era.cardList(in: moments)
+            let list = era.cardList
             SongList(songs: list.songs, total: list.total) {
                 presenter?.present(era)
             }
