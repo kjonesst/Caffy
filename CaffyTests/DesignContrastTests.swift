@@ -16,12 +16,6 @@ struct DesignContrastTests {
         rgb(a).contrastRatio(with: rgb(b))
     }
 
-    @Test func genreNamesReadOnTheirBands() {
-        for (index, tone) in (GenreRiver.palette + [GenreRiver.otherTone]).enumerated() {
-            #expect(Self.contrast(tone.fill, tone.ink) >= 4.5, "genre tone \(index)")
-        }
-    }
-
     @Test func textPairingsPassAA() {
         let pairs: [(String, Color, Color)] = [
             ("ink on paper", Theme.ink, Theme.paper),

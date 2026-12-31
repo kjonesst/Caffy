@@ -28,7 +28,7 @@ struct LibraryView: View {
                     Text("library")
                         .font(Theme.displayXL)
                         .accessibilityAddTraits(.isHeader)
-                    Text("How your listening has moved. Tap an era to open its music.")
+                    Text("How your listening has moved. Tap an era to open its music, or the river to see its genres.")
                         .font(Theme.callout)
                         .foregroundStyle(Theme.inkSoft)
                 }
@@ -37,6 +37,7 @@ struct LibraryView: View {
                 .padding(.trailing, 96)  // clear of the profile button
                 .padding(.top, 8)
                 .padding(.bottom, 18)
+                .dimmedByRiverKey()
 
                 if isLocked {
                     skeletons
@@ -46,13 +47,25 @@ struct LibraryView: View {
                     EraEndCard(canRediscover: Rediscovery.canRediscover(among: eras)) {
                         rediscovery?.rediscover(among: eras)
                     }
+                    .dimmedByRiverKey()
                     .padding(.horizontal, 18)
                 }
             }
             .padding(.bottom, 120)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(PaperBackground())
+            .background {
+                PaperBackground()
+                // Under the river, so it stays bright while the page dims.
+                // Runs past both ends as the paper does.
+                RiverKeyDim()
+                    .padding(.vertical, -400)
+            }
+            .overlay {
+                RiverKeyTapCatcher()
+                    .padding(.vertical, -400)
+            }
         }
+        .closesRiverKeyOnScroll()
         .scrollIndicators(.hidden)
         .background(Theme.paper)
         .overlay {
@@ -82,12 +95,13 @@ struct LibraryView: View {
         return GeometryReader { geometry in
             let scale = geometry.size.width / 390
 
-            ZStack(alignment: .topLeading) {
-                GenreRiverView(river: genreRiver, layout: layout, stamps: eras.map(stamp))
-
+            GenreRiverView(river: genreRiver, layout: layout, stamps: eras.map(stamp)) {
                 ForEach(Array(eras.enumerated()), id: \.element.id) { index, era in
                     let resting = Self.resting[index % Self.resting.count]
                     EraPrint(era: era)
+                        // A plain rectangle over each square print: cheaper
+                        // while scrolling than a colour effect on them all.
+                        .overlay { RiverKeyDim() }
                         .modifier(DriftingPrint(tilt: resting.tilt, drift: Self.drift(tilt: resting.tilt)))
                         // Every print is laid out at once, so without this
                         // every era's photo would load too.

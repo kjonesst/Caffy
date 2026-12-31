@@ -19,6 +19,8 @@ struct ContentView: View {
     @State private var eraPublisher: EraPublisher?
     /// The era card open over everything, if any.
     @State private var eraPresenter = EraPresenter()
+    /// The card saying which genre each colour of the river is, if open.
+    @State private var riverKey = RiverKeyPresenter()
     /// Rediscover's requests to scroll Home to an era.
     @State private var rediscovery = Rediscovery()
     /// Backs the listening history up to iCloud Drive, and restores it.
@@ -52,17 +54,22 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.25), value: permissions.isMusicLocked)
         .overlay(alignment: .bottom) {
             FloatingTabBar(selection: $selectedTab)
+                .controlUnderRiverKey()
                 .padding(.bottom, 4)
         }
         .overlay(alignment: .topTrailing) {
             // The circle sits 20pt in from the edge and 10pt down, as before;
             // its tap area fills the rest.
             ProfileButton()
+                .controlUnderRiverKey()
                 .padding(.trailing, 12)
                 .padding(.top, 2)
         }
-        // While an era's card is open, VoiceOver reads only the card.
-        .accessibilityHidden(eraPresenter.era != nil)
+        // While a card is open, VoiceOver reads only the card.
+        .accessibilityHidden(eraPresenter.era != nil || riverKey.isOpen)
+        .overlay {
+            RiverKeyOverlay(selectedTab: selectedTab)
+        }
         // Above the floating controls, so the card covers them as a sheet would.
         .overlay {
             EraCardOverlay()
@@ -71,6 +78,7 @@ struct ContentView: View {
         .environment(librarySync)
         .environment(eraPublisher)
         .environment(eraPresenter)
+        .environment(riverKey)
         .environment(rediscovery)
         .environment(historyBackups)
         // Restored plays can give moments songs, so the eras are rebuilt.

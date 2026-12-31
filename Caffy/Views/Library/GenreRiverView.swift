@@ -1,27 +1,31 @@
 import SwiftUI
 
-/// The genre river and the month ruler running down its left edge.
+/// The genre river, the month ruler running down its left edge, and the eras'
+/// `prints` resting on it.
 ///
 /// The river keeps moving: it flows slowly on its own (not in Low Power
 /// Mode), sways and leans as the page scrolls, and eases into its new shape
 /// when an era's songs change. Reduce Motion keeps it still.
-struct GenreRiverView: View {
+///
+/// Tapping it sends a ripple along it and opens `RiverKeyCard`, which says
+/// which genre each colour is. While that card is open, the river comes in
+/// front of the prints, so all of its colours can be seen.
+struct GenreRiverView<Prints: View>: View {
     let river: GenreRiver
     let layout: RiverLayout
     /// The date stamp beside each era's notch, such as "Apr\n2026".
     let stamps: [String]
+    @ViewBuilder let prints: Prints
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             // The ruler never moves, so it's drawn once on its own and isn't
             // redrawn with every frame of the river.
             RiverRuler(layout: layout, stamps: stamps)
-            FlowingRiver(river: river, height: layout.height)
+                .accessibilityHidden(true)
+            FlowingRiver(river: river, height: layout.height, prints: prints)
         }
         .frame(height: layout.height)
-        .accessibilityElement()
-        .accessibilityLabel("Genre river")
-        .accessibilityValue(river.spokenSummary)
     }
 }
 
@@ -30,34 +34,51 @@ private nonisolated struct ScrollPlace: Equatable {
     /// The river's top, from the top of the screen. Negative once scrolled past.
     var top: Double
     var viewportHeight: Double
+    /// The river's top on the whole screen, for placing the genre card.
+    var screenTop: Double
+    var width: Double
 }
 
-/// The river's bands and names, animated.
+/// The river's bands, animated, with the prints on top.
 ///
 /// It's one continuous river, drawn in one `Canvas`. Only the part on screen
 /// (plus a margin) is drawn each frame, so a long river costs no more to
 /// animate than a short one.
-private struct FlowingRiver: View {
+///
+/// While the genre card is open, the same river is drawn a second time above
+/// the prints. Views can't fade from one layer to another, so that copy fades
+/// in and out instead. The prints are in here so both copies share one clock,
+/// and always line up.
+private struct FlowingRiver<Prints: View>: View {
     let river: GenreRiver
     let height: Double
+    let prints: Prints
 
     /// The river is drawn on a 390-point width, then stretched to fit.
-    private static let designWidth = 390.0
+    private static var designWidth: Double { 390.0 }
     /// Drawn this far past the screen's edges, so nothing pops in.
-    private static let margin = 140.0
+    private static var margin: Double { 140.0 }
     /// The river is sampled every this many points down the screen.
-    private static let sampleSpacing = 4.0
-    private static let changeDuration = 0.8
+    private static var sampleSpacing: Double { 4.0 }
+    private static var changeDuration: Double { 0.8 }
     /// The idle flow's frame rate: 30 a second.
-    private static let idleFrameInterval = 1.0 / 30
+    private static var idleFrameInterval: Double { 1.0 / 30 }
     /// How much band edges breathe while flowing.
-    private static let breathing = 0.035
+    private static var breathing: Double { 0.035 }
     /// How far the river can lean while scrolling, in points.
-    private static let maximumLean = 12.0
+    private static var maximumLean: Double { 12.0 }
+    /// The rings from a tap: how many, how far apart they start, how long
+    /// each lasts, and how far it spreads in points.
+    private static var ringCount: Int { 3 }
+    private static var ringDelay: Double { 0.13 }
+    private static var ringDuration: Double { 0.9 }
+    private static var ringReach: Double { 130.0 }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The era card that's open over the Library, if any. `nil` in previews.
     @Environment(EraPresenter.self) private var presenter: EraPresenter?
+    /// The card of genres the river opens. `nil` in previews.
+    @Environment(RiverKeyPresenter.self) private var key: RiverKeyPresenter?
 
     @State private var place: ScrollPlace?
     /// Scroll speed in points a second, smoothed, and when it was last read.
@@ -75,6 +96,12 @@ private struct FlowingRiver: View {
     @State private var previous: GenreRiver?
     @State private var changeStart: Date?
 
+    /// Where the river was last tapped, and when its ripple began.
+    @State private var tapPoint = CGPoint.zero
+    @State private var rippleStart: Date?
+    /// Counts taps on the river, for the haptic.
+    @State private var taps = 0
+
     private var isFlowing: Bool { !reduceMotion && !isLowPower }
 
     /// Flowing, and not hidden under an era's card. The card covers nearly
@@ -82,44 +109,35 @@ private struct FlowingRiver: View {
     private var isMoving: Bool { isFlowing && presenter?.era == nil }
 
     var body: some View {
-        let window = visibleWindow
-        let isChanging = changeStart != nil
+        ZStack(alignment: .topLeading) {
+            bands
+                .contentShape(.rect)
+                .gesture(SpatialTapGesture().onEnded { tapped(at: $0.location) })
+                .accessibilityElement()
+                .accessibilityLabel("Genre river")
+                .accessibilityValue(river.spokenSummary)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Lists the genres and their colours")
+                .accessibilityAction { key?.open(river.bands, tapY: nil) }
 
-        // The idle flow is slow enough to look the same at 30 frames a second,
-        // so it runs at that rate. A change easing in runs at the full rate.
-        // Scrolling redraws on every frame anyway, as `place` changes.
-        let schedule = AnimationTimelineSchedule(
-            minimumInterval: isChanging ? nil : Self.idleFrameInterval,
-            paused: !isMoving && !isChanging
-        )
+            prints
 
-        TimelineView(schedule) { timeline in
-            Canvas { context, size in
-                draw(in: &context, size: size, window: window, date: timeline.date)
-            } symbols: {
-                // Laid out once and reused every frame, rather than set again
-                // as text on each one.
-                ForEach(labelBands, id: \.name) { band in
-                    Text(band.name)
-                        .font(Theme.text(12, weight: .semibold, relativeTo: .caption))
-                        .foregroundStyle(band.ink)
-                        .tag(band.name)
-                }
-            }
+            bandsInFront
         }
-        .frame(height: max(0, window.upperBound - window.lowerBound))
-        .offset(y: window.lowerBound)
-        .frame(height: height, alignment: .top)
-        .allowsHitTesting(false)
+        .frame(height: height, alignment: .topLeading)
+        .sensoryFeedback(.impact(weight: .light), trigger: taps)
         .onGeometryChange(for: ScrollPlace.self) { geometry in
             ScrollPlace(
                 top: geometry.frame(in: .scrollView).minY,
-                viewportHeight: Double(geometry.bounds(of: .scrollView)?.height ?? 844)
+                viewportHeight: Double(geometry.bounds(of: .scrollView)?.height ?? 844),
+                screenTop: geometry.frame(in: .global).minY,
+                width: geometry.size.width
             )
         } action: { newPlace in
             noteScroll(to: newPlace)
         }
-        .onChange(of: river) { old, _ in
+        .onChange(of: river) { old, new in
+            key?.update(new.bands)
             guard !reduceMotion else { return }
             previous = old
             changeStart = .now
@@ -132,6 +150,13 @@ private struct FlowingRiver: View {
             previous = nil
             changeStart = nil
         }
+        .task(id: rippleStart) {
+            guard rippleStart != nil else { return }
+            try? await Task.sleep(for: .seconds(GenreRiver.Ripple.duration + 0.05))
+            guard !Task.isCancelled else { return }
+            rippleStart = nil
+        }
+        .onDisappear { key?.dismiss() }
         .onChange(of: isMoving) { _, moving in
             let now = Date.now.timeIntervalSinceReferenceDate
             if moving {
@@ -147,12 +172,41 @@ private struct FlowingRiver: View {
         }
     }
 
-    /// Every band that can have a name on screen: the river's, and any
-    /// leaving it while a change eases in.
-    private var labelBands: [GenreRiver.Band] {
-        let names = Set(river.bands.map(\.name))
-        let leaving = (previous?.bands ?? []).filter { !names.contains($0.name) }
-        return (river.bands + leaving).filter { $0.labelPosition != nil }
+    /// The river above the prints, only while the genre card is open.
+    private var bandsInFront: some View {
+        let isOpen = key?.isOpen ?? false
+        return ZStack {
+            if isOpen {
+                bands.transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.3), value: isOpen)
+        // The river underneath takes the taps and speaks for both.
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var bands: some View {
+        let window = visibleWindow
+        let isChanging = changeStart != nil || rippleStart != nil
+
+        // The idle flow is slow enough to look the same at 30 frames a second,
+        // so it runs at that rate. A change easing in, or a ripple, runs at
+        // the full rate.
+        // Scrolling redraws on every frame anyway, as `place` changes.
+        let schedule = AnimationTimelineSchedule(
+            minimumInterval: isChanging ? nil : Self.idleFrameInterval,
+            paused: !isMoving && !isChanging
+        )
+
+        return TimelineView(schedule) { timeline in
+            Canvas { context, size in
+                draw(in: &context, size: size, window: window, date: timeline.date)
+            }
+        }
+        .frame(height: max(0, window.upperBound - window.lowerBound))
+        .offset(y: window.lowerBound)
+        .frame(height: height, alignment: .top)
     }
 
     /// The stretch of the river to draw, in its own points.
@@ -216,45 +270,52 @@ private struct FlowingRiver: View {
             context.fill(path, with: .color(band.fill))
         }
 
-        drawLabels(of: shape, flow: flow, window: window, horizontalScale: horizontalScale, in: &context)
+        if let ripple = flow.ripple, let left = lefts.first, let right = rights.last {
+            var outline = Path()
+            outline.addLines(left + right.reversed())
+            outline.closeSubpath()
+            let point = CGPoint(x: tapPoint.x, y: tapPoint.y - top)
+            drawRings(around: point, age: ripple.age, within: outline, in: context)
+        }
     }
 
-    /// Each band's name, fading and rising in as it nears the middle of the
-    /// screen.
-    private func drawLabels(
-        of shape: GenreRiver.Blend,
-        flow: GenreRiver.Flow,
-        window: ClosedRange<Double>,
-        horizontalScale: Double,
-        in context: inout GraphicsContext
-    ) {
-        let middle = place.map { -$0.top + $0.viewportHeight / 2 }
-        let halfScreen = (place?.viewportHeight ?? 844) / 2
-
-        for (index, band) in shape.bands.enumerated() {
-            guard let position = band.labelPosition else { continue }
-            let y = position * height
-            guard window.contains(y) else { continue }
-
-            // Leaving bands fade their names with them.
-            let widths = shape.widths(at: position)
-            let presence = min(1, widths[index] / GenreRiver.minimumLabelWidth)
-            guard presence > 0.05 else { continue }
-
-            var alive = 1.0
-            if !reduceMotion, let middle {
-                let distance = abs(y - middle) / halfScreen
-                alive = min(1, max(0, (1.15 - distance) / 0.5))
-            }
-
-            guard let label = context.resolveSymbol(id: band.name) else { continue }
-            let edge = GenreRiver.edges(widths: widths, at: position, flow: flow)[index]
-            let x = (edge.left + edge.right) / 2 * horizontalScale
-
-            var labelContext = context
-            labelContext.opacity = presence * (0.3 + 0.7 * alive)
-            labelContext.draw(label, at: CGPoint(x: x, y: y - window.lowerBound + (1 - alive) * 6))
+    /// Rings spreading from the tap, a little uneven as if drawn by hand, and
+    /// kept inside the river. Cream over a faint dark edge, so they show on
+    /// both light and dark bands.
+    private func drawRings(around point: CGPoint, age: Double, within river: Path, in context: GraphicsContext) {
+        var context = context
+        context.clip(to: river)
+        for ring in 0..<Self.ringCount {
+            let progress = (age - Double(ring) * Self.ringDelay) / Self.ringDuration
+            guard progress > 0, progress < 1 else { continue }
+            let radius = 6 + (1 - pow(1 - progress, 2)) * Self.ringReach
+            var path = Path()
+            path.addLines((0..<60).map { step in
+                let angle = Double(step) / 60 * 2 * .pi
+                let uneven = 1 + 0.03 * sin(angle * 3 + Double(ring) * 2) + 0.02 * sin(angle * 5 + Double(ring))
+                return CGPoint(x: point.x + cos(angle) * radius * uneven, y: point.y + sin(angle) * radius * uneven)
+            })
+            path.closeSubpath()
+            let fade = 1 - progress
+            context.stroke(path, with: .color(Theme.ink.opacity(0.35 * fade)), lineWidth: 5)
+            context.stroke(path, with: .color(Theme.card.opacity(0.95 * fade)), lineWidth: 2.5)
         }
+    }
+
+    // MARK: - Tapping
+
+    /// Ripples the river and opens the card that says which genre is which,
+    /// if the tap landed on the river.
+    private func tapped(at point: CGPoint) {
+        guard let place, place.width > 0, height > 0 else { return }
+        let x = point.x / place.width * Self.designWidth
+        guard river.contains(x: x, at: point.y / height, flow: flow(at: .now)) else { return }
+        taps += 1
+        if !reduceMotion {
+            tapPoint = point
+            rippleStart = .now
+        }
+        key?.open(river.bands, tapY: place.screenTop + point.y)
     }
 
     /// The river's shape now: partway through a change, or settled.
@@ -281,6 +342,9 @@ private struct FlowingRiver: View {
             let settle = exp(-max(0, date.timeIntervalSince(lastScroll)) * 5)
             let lean = scrollSpeed * 0.012 * settle
             flow.lean = min(Self.maximumLean, max(-Self.maximumLean, lean))
+        }
+        if let rippleStart {
+            flow.ripple = GenreRiver.Ripple(y: tapPoint.y, height: height, age: date.timeIntervalSince(rippleStart))
         }
         return flow
     }

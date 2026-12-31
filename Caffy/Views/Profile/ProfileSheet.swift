@@ -240,15 +240,7 @@ struct ProfileTicket: View {
                 TicketRow(label: row.label, value: isLoading ? "…" : row.value)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 18)
-        // A ticket stub sticker, with a dashed perforation inside the outline.
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.md - 6)
-                .strokeBorder(Theme.inkSoft.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                .padding(6)
-        }
-        .sticker(Theme.card, radius: Theme.Radius.md)
+        .ticketStub()
         .accessibilityElement(children: .contain)
     }
 
