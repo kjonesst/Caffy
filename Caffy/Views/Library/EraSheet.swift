@@ -56,6 +56,8 @@ struct EraSheet: View {
     /// takes: it's gone as the dust clears (`DustPuff.duration`).
     private static let landedPause = 0.3
     private static var landedFade: Double { DustPuff.duration - landedPause }
+    /// How long the hint arrow takes to fade once the card has landed.
+    private static let hintFade = 0.25
 
     private var hasPublisher: Bool { publisher != nil }
 
@@ -100,8 +102,9 @@ struct EraSheet: View {
             } else if cardDrag.bottomPull > Self.pullToThrow {
                 throwAway()
             }
-            // A thrown card keeps its arrow as it flies.
-            if !cardDrag.isThrown { cardDrag.showsThrowHint = false }
+            // A thrown card keeps its arrow until it lands (`throwAway`).
+            // With Reduce Motion the card only fades, so the arrow goes now.
+            if !cardDrag.isThrown || reduceMotion { cardDrag.showsThrowHint = false }
         }
         .background(era.palette.paper)
         .overlay(alignment: .top) {
@@ -233,6 +236,10 @@ struct EraSheet: View {
             cardDrag.scale = Self.throwScale
         } completion: {
             cardDrag.dustStart = .now
+            // Gone before the card starts to fade.
+            withAnimation(.easeOut(duration: Self.hintFade)) {
+                cardDrag.hintOpacity = 0
+            }
             withAnimation(.easeOut(duration: Self.landedFade).delay(Self.landedPause)) {
                 cardDrag.opacity = 0
             } completion: {
@@ -305,6 +312,8 @@ private final class SheetDrag {
     /// The list is being pulled past its bottom, so the arrow that hints at
     /// the throw is drawn. Only flips as a pull starts and ends.
     var showsThrowHint = false
+    /// Fades the arrow out once a thrown card has landed.
+    var hintOpacity: Double = 1
     /// When the thrown card landed, which starts its puff of dust.
     var dustStart: Date?
 
@@ -375,12 +384,23 @@ private struct SheetHaptics: ViewModifier {
 
 /// Draws the arrow under the playlist while it's pulled past its bottom. Only
 /// this reads `showsThrowHint`, so the playlist isn't worked out again.
+///
+/// The list springs back as the card is thrown, which leaves less room under
+/// the playlist, so the arrow shrinks up into it rather than being cut off by
+/// the card's edge.
 private struct ThrowHint: View {
     let drag: SheetDrag
     let color: Color
 
+    private static let tuckedScale: CGFloat = 0.6
+    private static let tuckedRise: CGFloat = 8
+
     var body: some View {
         ThrowHintArrow(isDrawn: drag.showsThrowHint, color: color)
+            .scaleEffect(drag.isThrown ? Self.tuckedScale : 1, anchor: .top)
+            .offset(y: drag.isThrown ? -Self.tuckedRise : 0)
+            .animation(.easeOut(duration: 0.15), value: drag.isThrown)
+            .opacity(drag.hintOpacity)
     }
 }
 
