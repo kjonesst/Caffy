@@ -40,6 +40,13 @@ struct EraSheet: View {
     /// A pull past this many points at the bottom of the list throws the
     /// card away. Less than `pullToClose`: the list's rubber band is stiff.
     private static let pullToThrow: CGFloat = 70
+    /// A drag past this many points at the bottom draws the arrow that hints
+    /// at the throw.
+    private static let pullToHint: CGFloat = 6
+    /// The gap between the playlist and that arrow.
+    private static let hintGap: CGFloat = 14
+    /// The space under the playlist, inside the list.
+    private static let bottomPadding: CGFloat = 30
     /// How far a thrown card is tossed up, and how far it turns and shrinks,
     /// before it lands on the page.
     private static let tossHeight: CGFloat = 140
@@ -86,12 +93,15 @@ struct EraSheet: View {
             pullPastBottom(pulled)
         }
         .onScrollPhaseChange { old, new in
+            cardDrag.isTouched = new == .interacting
             guard old == .interacting, new != .interacting else { return }
             if overscroll > Self.pullToClose {
                 onClose()
             } else if cardDrag.bottomPull > Self.pullToThrow {
                 throwAway()
             }
+            // A thrown card keeps its arrow as it flies.
+            if !cardDrag.isThrown { cardDrag.showsThrowHint = false }
         }
         .background(era.palette.paper)
         .overlay(alignment: .top) {
@@ -154,7 +164,13 @@ struct EraSheet: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 20)
-        .padding(.bottom, 30)
+        .padding(.bottom, Self.bottomPadding)
+        // Under the playlist and moving with it. An overlay, so it doesn't
+        // make the list any longer.
+        .overlay(alignment: .bottom) {
+            ThrowHint(drag: cardDrag, color: era.palette.ink)
+                .offset(y: ThrowHintArrow.size.height + Self.hintGap - Self.bottomPadding)
+        }
         .foregroundStyle(era.palette.ink)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
             layout.contentHeight = height
@@ -175,8 +191,8 @@ struct EraSheet: View {
         return max(0, offsetY - bottomOffset)
     }
 
-    /// Tracks the pull past the list's bottom, and arms the throw once it's
-    /// far enough.
+    /// Tracks the pull past the list's bottom: draws the hint arrow as it
+    /// starts, and arms the throw once it's far enough.
     ///
     /// The card stays put while pulled: moving, turning or scaling it shifts
     /// how much of it overlaps the home indicator, which changes the list's
@@ -186,6 +202,11 @@ struct EraSheet: View {
         cardDrag.bottomPull = pulled
         let armed = pulled > Self.pullToThrow
         if armed != cardDrag.throwArmed { cardDrag.throwArmed = armed }
+        // Only under a finger: a flick that bounces off the bottom isn't a
+        // pull. Once drawn it stays until the pull is all the way back, so it
+        // can't flicker on the line.
+        let hints = cardDrag.isTouched && pulled > (cardDrag.showsThrowHint ? 0 : Self.pullToHint)
+        if hints != cardDrag.showsThrowHint { cardDrag.showsThrowHint = hints }
     }
 
     /// Tosses the card up the way the finger was going and lands it on the
@@ -281,11 +302,16 @@ private final class SheetDrag {
     /// The list is pulled far enough past its bottom that letting go throws
     /// the card away. Only flips at the threshold, for the haptic.
     var throwArmed = false
+    /// The list is being pulled past its bottom, so the arrow that hints at
+    /// the throw is drawn. Only flips as a pull starts and ends.
+    var showsThrowHint = false
     /// When the thrown card landed, which starts its puff of dust.
     var dustStart: Date?
 
     /// How far the list is pulled past its bottom. Only read in callbacks.
     @ObservationIgnored var bottomPull: CGFloat = 0
+    /// A finger is dragging the list. Only read in callbacks.
+    @ObservationIgnored var isTouched = false
 }
 
 /// An `EraSheet`'s size and pin state, which change as it opens and scrolls.
@@ -344,6 +370,17 @@ private struct SheetHaptics: ViewModifier {
         content
             .sensoryFeedback(.impact(weight: .light), trigger: layout.isPinned)
             .sensoryFeedback(.impact(weight: .medium), trigger: drag.throwArmed) { _, armed in armed }
+    }
+}
+
+/// Draws the arrow under the playlist while it's pulled past its bottom. Only
+/// this reads `showsThrowHint`, so the playlist isn't worked out again.
+private struct ThrowHint: View {
+    let drag: SheetDrag
+    let color: Color
+
+    var body: some View {
+        ThrowHintArrow(isDrawn: drag.showsThrowHint, color: color)
     }
 }
 
