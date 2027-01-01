@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// Each era sets the river's shape at its notch on the ruler: one band per
 /// genre, as wide as that genre's share of the era's songs. Between eras the
-/// widths ease smoothly from one mix to the next. The five biggest genres
+/// widths ease smoothly from one mix to the next. The eight biggest genres
 /// across all eras get their own band; the rest share one "Other" band.
 ///
 /// Plain values with no views, so it stays easy to test. Motion (`Flow`) is
@@ -60,13 +60,9 @@ nonisolated struct GenreRiver: Equatable {
         /// The band's width at each of the river's `stops`, in points on a
         /// 390-point-wide screen.
         let widths: [Double]
-        /// How far down the river the name sits, from 0 to 1, or `nil` when
-        /// the band is never wide enough to hold it.
-        let labelPosition: Double?
 
         var isOther: Bool { paletteIndex == nil }
-        var fill: Color { paletteIndex.map { GenreRiver.palette[$0].fill } ?? GenreRiver.otherTone.fill }
-        var ink: Color { paletteIndex.map { GenreRiver.palette[$0].ink } ?? GenreRiver.otherTone.ink }
+        var fill: Color { paletteIndex.map { GenreRiver.palette[$0] } ?? GenreRiver.otherTone }
     }
 
     /// How the river is moving right now. `still` draws it at rest.
@@ -82,6 +78,8 @@ nonisolated struct GenreRiver: Equatable {
         /// The river position at the middle of the screen, and how far either
         /// side of it bands gently swell. `nil` swells nothing.
         var focus: (t: Double, span: Double)?
+        /// The ripple from the last tap, while it lasts.
+        var ripple: Ripple?
 
         static let still = Flow()
 
@@ -89,39 +87,67 @@ nonisolated struct GenreRiver: Equatable {
         var phase: Double { time * 0.25 + scroll * 0.0022 }
     }
 
-    /// Dark names on light bands: `Theme.ink`, written out because `Theme`
-    /// belongs to the main actor.
-    private static let darkInk = Color(hex: 0x1C1C1C)
-    /// Light names on dark bands: `Theme.card`.
-    private static let lightInk = Color(hex: 0xFBF7EE)
+    /// A wave running up and down the river from where it was tapped. Each
+    /// stretch of the river is still until the wave reaches it, and the whole
+    /// ripple dies away over `duration`.
+    struct Ripple {
+        /// How far down the river the tap was, in points.
+        var y: Double
+        /// The river's full height, in points.
+        var height: Double
+        /// Seconds since the tap.
+        var age: Double
+
+        static let duration = 1.2
+        /// How fast the wave travels, in points a second.
+        static let speed = 460.0
+        /// The most a band's width changes, as a fraction of it.
+        static let strength = 0.22
+
+        /// How far bands swell (above 0) or pinch (below 0) at position `t`,
+        /// as a fraction of their width.
+        func swell(at t: Double) -> Double {
+            guard age > 0, age < Self.duration else { return 0 }
+            // How long ago, in points travelled, the wave passed here.
+            let behind = age * Self.speed - abs(t * height - y)
+            guard behind > 0 else { return 0 }
+            let fade = 1 - age / Self.duration
+            return Self.strength * fade * exp(-behind / 130) * sin(behind / 22)
+        }
+    }
 
     /// The colours a genre can be painted, from the icon and the era colours.
     /// The first five alternate dark and light so neighbours stand apart.
-    /// Every name passes 4.5:1 on its band (see `GenreRiverContrastTests`).
-    static let palette: [(fill: Color, ink: Color)] = [
-        (Color(hex: 0x2B3A55), lightInk), // navy
-        (Color(hex: 0x7FB7A4), darkInk), // sleeve teal
-        (Color(hex: 0xE5533D), darkInk), // record red
-        (Color(hex: 0x5A5B2E), lightInk), // olive
-        (Color(hex: 0xF2B545), darkInk), // sunset mustard
-        (Color(hex: 0x5B2E2A), lightInk), // oxblood
-        (Color(hex: 0x2F6B5B), lightInk), // deep teal
-        (Color(hex: 0xD9822B), darkInk) // orange
+    static let palette: [Color] = [
+        Color(hex: 0x2B3A55), // navy
+        Color(hex: 0x7FB7A4), // sleeve teal
+        Color(hex: 0xE5533D), // record red
+        Color(hex: 0x5A5B2E), // olive
+        Color(hex: 0xF2B545), // sunset mustard
+        Color(hex: 0x5B2E2A), // oxblood
+        Color(hex: 0x2F6B5B), // deep teal
+        Color(hex: 0xD9822B) // orange
     ]
     /// The quiet hairline tone for the genres too small for a band of their own.
-    static let otherTone = (fill: Color(hex: 0xD9CDB6), ink: darkInk)
+    static let otherTone = Color(hex: 0xD9CDB6)
 
+    /// The band for genres without one of their own. Songs the library itself
+    /// files under "Other" go here too, so there's only ever one.
     static let otherName = "Other"
-    /// Genres with a band of their own; the rest go into "Other".
-    static let maxGenres = 5
+    /// Genres with a band of their own; the rest go into "Other". No more than
+    /// `palette` has colours, so no two bands share one.
+    static let maxGenres = 8
     /// The river's width for an era with few songs, and with many, on a
     /// 390-point width.
     static let narrowest = 40.0
     static let widest = 230.0
     /// An era with this many songs that have a genre fills `widest`.
     static let fullSongCount = 40.0
-    /// A band narrower than this where its name would sit gets no name.
-    static let minimumLabelWidth = 44.0
+    /// The river answers taps at least this far either side of its middle, so
+    /// it's never too narrow to hit.
+    static let minimumTapReach = 22.0
+    /// How far past the river's edges a tap still counts.
+    static let tapSlop = 6.0
     /// The middle of the screen on the 390-point width.
     static let centreX = 195.0
 
@@ -142,8 +168,10 @@ nonisolated struct GenreRiver: Equatable {
             return
         }
         let eras = Array(eras.prefix(count))
-        let ranked = Self.rankedGenres(eras)
-        guard !ranked.isEmpty else {
+        // No band of its own for "Other", so this can be empty while the
+        // river isn't.
+        let ranked = Self.rankedGenres(eras).filter { !Self.isFiledUnderOther($0) }
+        guard eras.contains(where: { $0.songCount > 0 }) else {
             stops = [0, 1]
             bands = []
             return
@@ -187,8 +215,7 @@ nonisolated struct GenreRiver: Equatable {
             return Band(
                 name: name,
                 paletteIndex: colours[name],
-                widths: widths,
-                labelPosition: Self.labelPosition(name: name, widths: widths, stops: stops)
+                widths: widths
             )
         }
     }
@@ -231,9 +258,13 @@ nonisolated struct GenreRiver: Equatable {
             let distance = (t - focus.t) / focus.span
             swell += 0.04 * exp(-distance * distance)
         }
+        let ripple = flow.ripple?.swell(at: t) ?? 0
         for index in widths.indices {
             let breath = flow.breathing * sin(flow.time * 0.6 + t * 11 + Double(index) * 1.7)
-            widths[index] *= swell * (1 + breath)
+            // Neighbours move against each other, so the edges between bands
+            // ripple as well as the river's banks.
+            let wobble = index.isMultiple(of: 2) ? ripple : -ripple * 0.4
+            widths[index] *= swell * (1 + breath) * (1 + wobble)
         }
 
         let lean = flow.lean * sin(t * 4 + flow.phase * 0.5)
@@ -245,10 +276,20 @@ nonisolated struct GenreRiver: Equatable {
         }
     }
 
+    /// Whether a tap at `x` (on a 390-point width) and position `t` lands on
+    /// the river as `flow` has it now.
+    func contains(x: Double, at t: Double, flow: Flow = .still) -> Bool {
+        guard t >= 0, t <= 1 else { return false }
+        let edges = Self.edges(widths: widths(at: t), at: t, flow: flow)
+        guard let left = edges.first?.left, let right = edges.last?.right else { return false }
+        let reach = max(Self.minimumTapReach, (right - left) / 2 + Self.tapSlop)
+        return abs(x - (left + right) / 2) <= reach
+    }
+
     /// Spoken by VoiceOver, such as "Mostly Trance, then Chillout and Folk".
     var spokenSummary: String {
         let names = bands.filter { !$0.isOther }.map(\.name)
-        guard let top = names.first else { return "No genres yet" }
+        guard let top = names.first else { return bands.isEmpty ? "No genres yet" : "Other genres" }
         let rest = names.dropFirst()
         guard !rest.isEmpty else { return "Mostly \(top)" }
         return "Mostly \(top), then \(Array(rest).formatted(.list(type: .and)))"
@@ -269,6 +310,10 @@ nonisolated struct GenreRiver: Equatable {
         return score
             .sorted { ($1.value, $0.key) < ($0.value, $1.key) }
             .map(\.key)
+    }
+
+    private static func isFiledUnderOther(_ genre: String) -> Bool {
+        genre.caseInsensitiveCompare(otherName) == .orderedSame
     }
 
     /// Each era's shares, with an era that has no genres borrowing the
@@ -307,22 +352,6 @@ nonisolated struct GenreRiver: Equatable {
             indices[genre] = index
         }
         return indices
-    }
-
-    /// Where a band's name sits: halfway between the stops where the band is
-    /// widest, clear of the prints at the notches. `nil` if never wide enough.
-    private static func labelPosition(name: String, widths: [Double], stops: [Double]) -> Double? {
-        let needed = max(minimumLabelWidth, Double(name.count) * 5)
-        var best: (t: Double, width: Double)?
-        for index in 0..<(stops.count - 1) {
-            // Halfway between two stops the cosine easing is exactly halfway.
-            let width = (widths[index] + widths[index + 1]) / 2
-            let t = (stops[index] + stops[index + 1]) / 2
-            if width >= needed, width > (best?.width ?? 0) {
-                best = (t, width)
-            }
-        }
-        return best?.t
     }
 }
 

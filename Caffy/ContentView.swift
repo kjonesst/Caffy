@@ -19,6 +19,8 @@ struct ContentView: View {
     @State private var eraPublisher: EraPublisher?
     /// The era card open over everything, if any.
     @State private var eraPresenter = EraPresenter()
+    /// The card saying which genre each colour of the river is, if open.
+    @State private var riverKey = RiverKeyPresenter()
     /// Rediscover's requests to scroll Home to an era.
     @State private var rediscovery = Rediscovery()
     /// Backs the listening history up to iCloud Drive, and restores it.
@@ -52,17 +54,22 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.25), value: permissions.isMusicLocked)
         .overlay(alignment: .bottom) {
             FloatingTabBar(selection: $selectedTab)
+                .controlUnderRiverKey()
                 .padding(.bottom, 4)
         }
         .overlay(alignment: .topTrailing) {
             // The circle sits 20pt in from the edge and 10pt down, as before;
             // its tap area fills the rest.
             ProfileButton()
+                .controlUnderRiverKey()
                 .padding(.trailing, 12)
                 .padding(.top, 2)
         }
-        // While an era's card is open, VoiceOver reads only the card.
-        .accessibilityHidden(eraPresenter.era != nil)
+        // While a card is open, VoiceOver reads only the card.
+        .accessibilityHidden(eraPresenter.era != nil || riverKey.isOpen)
+        .overlay {
+            RiverKeyOverlay(selectedTab: selectedTab)
+        }
         // Above the floating controls, so the card covers them as a sheet would.
         .overlay {
             EraCardOverlay()
@@ -71,6 +78,7 @@ struct ContentView: View {
         .environment(librarySync)
         .environment(eraPublisher)
         .environment(eraPresenter)
+        .environment(riverKey)
         .environment(rediscovery)
         .environment(historyBackups)
         // Restored plays can give moments songs, so the eras are rebuilt.
@@ -92,7 +100,7 @@ struct ContentView: View {
             // after the eras do. (`showEras` returns once the first sync is
             // saved; the photo library is then watched in the background.)
             await showEras()
-            await EraNotifications.replan(context: modelContext)
+            await planNotifications()
             if historyBackups == nil {
                 historyBackups = HistoryBackupStore(container: modelContext.container)
             }
@@ -110,7 +118,17 @@ struct ContentView: View {
         .task { await permissions.refresh() }
         // Apple Music just became usable: find the eras' songs now.
         .onChange(of: permissions.isMusicLocked) { wasLocked, isLocked in
-            if wasLocked && !isLocked { Task { await librarySync?.sync() } }
+            if wasLocked && !isLocked {
+                Task {
+                    await librarySync?.sync()
+                    await planNotifications()
+                }
+            }
+        }
+        // The subscription lapsed or came back, or was just checked. Without
+        // one, nothing may be sent about eras that are now locked.
+        .onChange(of: permissions.library) {
+            Task { await planNotifications() }
         }
         // A tapped notification opens its era's card.
         .onChange(of: notificationRouter.pendingEraID, initial: true) { _, eraID in
@@ -127,21 +145,25 @@ struct ContentView: View {
         .onChange(of: scenePhase) { old, phase in
             // Leaving: plan notifications around the eras just opened.
             if phase == .background {
-                Task { await EraNotifications.replan(context: modelContext) }
+                Task { await planNotifications() }
                 // About once a day, as the user leaves.
                 Task { await historyBackups?.backUpIfDue() }
             }
             guard timeAway.phaseChanged(from: old, to: phase) else { return }
             Task { await permissions.refresh() }
             // Songs added to Caffy's playlists in Apple Music while away.
-            Task { await eraPublisher?.refreshAppleMusicAdditions(music: permissions.music) }
+            Task { await eraPublisher?.refreshAdditionsOnReturn(music: permissions.music) }
             Task {
                 // Back from the first listen: ask for notifications now.
                 _ = await EraNotifications.askIfDue()
                 await librarySync?.catchUp()
-                await EraNotifications.replan(context: modelContext)
+                await planNotifications()
             }
         }
+    }
+
+    private func planNotifications() async {
+        await EraNotifications.replan(context: modelContext, sync: librarySync, permissions: permissions)
     }
 
     /// Opens the era a tapped notification is about, if it's still there.

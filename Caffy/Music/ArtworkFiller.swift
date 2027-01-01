@@ -34,16 +34,23 @@ struct ArtworkFiller {
         try cache(in: ModelContext(container)).compactMapValues(\.url)
     }
 
-    /// Looks up missing art and puts it on saved songs. Returns how many
-    /// songs got art.
+    /// What `fill(now:)` did.
+    struct Check {
+        /// How many songs got art.
+        let filled: Int
+        /// When filling again could next find any, if no song changes.
+        let nextCheck: Date
+    }
+
+    /// Looks up missing art and puts it on saved songs.
     ///
     /// If a lookup fails, this keeps and uses what the others found before it
     /// throws. If the task is cancelled, it throws without writing anything
     /// more, so a sync can cancel it and go ahead without waiting.
     @discardableResult
-    func fill(now: Date) async throws -> Int {
+    func fill(now: Date) async throws -> Check {
         var (missing, cache) = try await Self.songsWithoutArt(in: context.container)
-        guard !missing.isEmpty else { return 0 }
+        guard !missing.isEmpty else { return Check(filled: 0, nextCheck: .distantFuture) }
 
         let (fetched, failure) = await lookUp(resolver.idsToFetch(missing, cache: cache, now: now), now: now)
         try Task.checkCancellation()
@@ -53,7 +60,7 @@ struct ArtworkFiller {
         // the catalog has none for, so there's no need to go through them all.
         let filled = Self.anyCanGetArt(missing, from: urls) ? try await applyToSavedSongs(urls) : 0
         if let failure { throw failure }
-        return filled
+        return Check(filled: filled, nextCheck: resolver.nextLookup(for: missing, cache: cache))
     }
 
     /// Looks up `ids` a few batches at a time, and caches each batch as it
@@ -104,8 +111,10 @@ struct ArtworkFiller {
     private static func songsWithoutArt(in container: ModelContainer) async throws -> ([Song], [String: ArtworkCacheEntry]) {
         let context = ModelContext(container)
         let momentSongs = try context.fetch(FetchDescriptor<Moment>()).flatMap { $0.songs ?? [] }
-        let addedSongs = try context.fetch(FetchDescriptor<Era>()).flatMap { ($0.addedSongs ?? []).map(\.song) }
-        let missing = (momentSongs + addedSongs).filter { $0.artworkURL == nil }
+        // Home's copies too (`cardSongs`): they'd stay without art if a sync
+        // stopped `applyToSavedSongs` between the moments and the eras.
+        let eraSongs = try context.fetch(FetchDescriptor<Era>()).flatMap { ($0.addedSongs ?? []).map(\.song) + ($0.cardSongs ?? []) }
+        let missing = (momentSongs + eraSongs).filter { $0.artworkURL == nil }
         return (missing, missing.isEmpty ? [:] : try cache(in: context))
     }
 
@@ -113,6 +122,9 @@ struct ArtworkFiller {
     private nonisolated struct Updates: Sendable {
         var moments: [PersistentIdentifier: [Song]] = [:]
         var eras: [PersistentIdentifier: [EraSong]] = [:]
+        /// The songs Home's cards list (`Era.cardSongs`): copies, so they
+        /// aren't counted in `songs`.
+        var cards: [PersistentIdentifier: [Song]] = [:]
         /// How many songs get art.
         var songs = 0
     }
@@ -129,6 +141,10 @@ struct ArtworkFiller {
             updates.moments[moment.persistentModelID] = updated
         }
         for era in try context.fetch(FetchDescriptor<Era>()) {
+            if let listed = era.cardSongs {
+                let updated = ArtworkResolver.apply(urls, to: listed)
+                if updated != listed { updates.cards[era.persistentModelID] = updated }
+            }
             guard let added = era.addedSongs else { continue }
             let updated = ArtworkResolver.apply(urls, to: added)
             guard updated != added else { continue }
@@ -149,10 +165,11 @@ struct ArtworkFiller {
             try context.save()
             await Task.yield()
         }
-        for ids in Self.batches(of: Array(updates.eras.keys)) {
+        for ids in Self.batches(of: Array(Set(updates.eras.keys).union(updates.cards.keys))) {
             try Task.checkCancellation()
             for era in try context.fetch(FetchDescriptor<Era>(predicate: #Predicate { ids.contains($0.persistentModelID) })) {
                 if let songs = updates.eras[era.persistentModelID] { era.assign(songs, to: \.addedSongs) }
+                if let songs = updates.cards[era.persistentModelID] { era.assign(songs, to: \.cardSongs) }
             }
             try context.save()
             await Task.yield()

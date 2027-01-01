@@ -366,7 +366,7 @@ struct LibrarySyncTests {
         #expect(await music.reads == 3)
     }
 
-    /// A background run only records, so the next return has to notice that
+    /// A background run while locked only records, so the next return has to notice that
     /// its plays aren't in the eras yet, though it finds nothing new itself.
     @Test func playsRecordedInTheBackgroundReachTheErasOnReturning() async throws {
         let container = try CaffyStore.makeContainer(inMemory: true)
@@ -416,6 +416,32 @@ struct LibrarySyncTests {
         await music.set([.fixture(1, catalogID: "42", lastPlayed: Self.library.moments[0].start, count: 1)])
         await sync.catchUp()
         #expect(try container.mainContext.fetch(FetchDescriptor<Moment>()).contains { $0.songs?.map(\.id) == ["42"] })
+    }
+
+    /// Notifications need to know whether a trip has had new photos since.
+    @Test func comingBackAfterHoursReadsThePhotosAgain() async throws {
+        let library = SlowLibrary(Self.photos(Self.library))
+        let clock = TestClock(Self.library.now)
+        let sync = LibrarySync(
+            context: context,
+            reader: library,
+            listening: MockListeningSource(events: []),
+            pipeline: EraPipeline(namer: SamplePlaceNamer(), sampler: SampleColorSampler(colors: [:])),
+            calendar: Self.library.calendar,
+            now: { clock.now }
+        )
+        #expect(sync.lastPhotoRead == nil)
+        await sync.sync()
+        #expect(sync.lastPhotoRead == clock.now)
+
+        clock.now += 60 * 60
+        await sync.catchUp()
+        #expect(await library.reads == 1)
+
+        clock.now += 6 * 60 * 60
+        await sync.catchUp()
+        #expect(await library.reads == 2)
+        #expect(sync.lastPhotoRead == clock.now)
     }
 
     /// A failed sync is tried again on every return, even a quick one.

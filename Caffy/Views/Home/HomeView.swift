@@ -71,7 +71,7 @@ struct HomeView: View {
                     // The launch splash's title flies here, then hands over.
                     CaffyTitle()
                         .accessibilityAddTraits(.isHeader)
-                    Text("Every chapter of your life, with the songs that played through it.")
+                    Text("Rediscover the chapters of your life, and the songs that played through them.")
                         .font(Theme.callout)
                         .foregroundStyle(Theme.inkSoft)
                     if let librarySync, librarySync.lastSyncFailed {

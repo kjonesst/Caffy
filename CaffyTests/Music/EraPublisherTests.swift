@@ -390,6 +390,31 @@ struct EraPublisherTests {
         #expect(era.playlist?.addedInAppleMusic == [])
     }
 
+    @Test func comingBackAgainWithinAMinuteReadsThePlaylistsOnce() async throws {
+        let era = try insertEra()
+        let publisher = EraPublisher(
+            context: context, publisher: library, lookup: FakeCatalogLookup(knowing: ["1", "2"]), now: { Self.now },
+            minimumRefreshInterval: 0.3
+        )
+        _ = await listen(publisher, to: era)
+        let playlistID = try #require(era.playlist?.appleMusicID)
+        func fetches() async -> Int { await library.calls.count { $0 == .fetch(id: playlistID) } }
+        let before = await fetches()
+
+        // Straight after a listen, it doesn't wait.
+        await publisher.refreshAdditionsOnReturn(music: .authorized)
+        #expect(await fetches() == before + 1)
+
+        await library.userSetTracks(of: playlistID, to: ["1", "2", "9"])
+        let returns = (0..<3).map { _ in Task { await publisher.refreshAdditionsOnReturn(music: .authorized) } }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await fetches() == before + 1)
+        for back in returns { await back.value }
+        // Read once for all three, and the added song isn't missed.
+        #expect(await fetches() == before + 2)
+        #expect(era.playlist?.addedInAppleMusic?.map(\.title) == ["Title 9"])
+    }
+
     /// Launching and coming back can both ask for a refresh. They used to read
     /// every playlist side by side, and the older answer could win.
     @Test func refreshesNeverOverlapAndTheLastChangeIsSeen() async throws {

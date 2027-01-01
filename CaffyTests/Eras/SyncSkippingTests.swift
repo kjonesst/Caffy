@@ -45,7 +45,10 @@ struct SyncSkippingTests {
     }
 
     /// The app's sync as a new launch makes it.
-    private func launch(namer: any PlaceNamer = SamplePlaceNamer(), build: String = "1", container: ModelContainer? = nil) -> LibrarySync {
+    private func launch(
+        namer: any PlaceNamer = SamplePlaceNamer(), build: String = "1", container: ModelContainer? = nil,
+        artwork: (any CatalogSongLookup)? = nil
+    ) -> LibrarySync {
         let container = container ?? self.container
         return LibrarySync(
             context: container.mainContext,
@@ -56,6 +59,7 @@ struct SyncSkippingTests {
             calendar: Self.library.calendar,
             now: { [world] in world.now },
             defaults: defaults,
+            artworkLookup: artwork,
             skipsUnchanged: true,
             build: build,
             changeDelay: .milliseconds(100)
@@ -98,6 +102,70 @@ struct SyncSkippingTests {
         // A clock set back says nothing about what's been saved.
         world.now -= 12 * 60 * 60
         #expect(await !skips(launch(build: "2")))
+    }
+
+    // MARK: - Cover art
+
+    private func artworkCheckDue() -> Date? { SyncRecord.load(from: defaults)?.artworkCheckDue }
+
+    /// Checking for missing art reads every moment, so it waits until a song
+    /// could have changed.
+    @Test func coverArtIsOnlyCheckedAgainAfterAChange() async throws {
+        let catalog = FakeCatalogLookup(knowing: ["42"])
+        let sync = launch(artwork: catalog)
+        await sync.sync()
+        await sync.artworkFilled()
+        #expect(artworkCheckDue() == .distantFuture)
+        #expect(await catalog.lookups.count == 1)
+
+        // Art taken off behind the sync's back stays off: nothing was checked.
+        let moment = try #require(try container.mainContext.fetch(FetchDescriptor<Moment>()).first { $0.songs?.isEmpty == false })
+        moment.songs = moment.songs?.map { Song(id: $0.id, title: $0.title, artist: $0.artist) }
+        try container.mainContext.save()
+        let next = launch(artwork: catalog)
+        #expect(await skips(next))
+        await next.artworkFilled()
+        #expect(moment.songs?.first?.artworkURL == nil)
+
+        await photos.removeLast()
+        let changed = launch(artwork: catalog)
+        #expect(await !skips(changed))
+        await changed.artworkFilled()
+        #expect(moment.songs?.first?.artworkURL != nil)
+        #expect(artworkCheckDue() == .distantFuture)
+    }
+
+    @Test func aFailedArtLookupIsTriedAgainByTheNextSync() async throws {
+        let offline = launch(artwork: OfflineCatalog())
+        await offline.sync()
+        await offline.artworkFilled()
+        #expect(artworkCheckDue() == nil)
+
+        let catalog = FakeCatalogLookup(knowing: ["42"])
+        let online = launch(artwork: catalog)
+        #expect(await skips(online))
+        await online.artworkFilled()
+        #expect(await catalog.lookups.count == 1)
+        #expect(artworkCheckDue() != nil)
+    }
+
+    private struct OfflineCatalog: CatalogSongLookup {
+        func songs(catalogIDs: [String]) async throws -> [String: CatalogSong] { throw URLError(.notConnectedToInternet) }
+    }
+
+    /// Notifications are only planned again when this changes.
+    @Test func theErasVersionChangesOnlyWithTheEras() async throws {
+        let sync = launch()
+        let empty = sync.erasVersion
+        await sync.sync()
+        let saved = sync.erasVersion
+        #expect(saved != empty)
+        await sync.sync()
+        #expect(sync.skippedSyncs == 1)
+        #expect(sync.erasVersion == saved)
+        await photos.removeLast()
+        await sync.sync()
+        #expect(sync.erasVersion != saved)
     }
 
     // MARK: - Photo changes

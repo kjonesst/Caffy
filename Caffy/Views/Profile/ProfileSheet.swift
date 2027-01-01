@@ -19,7 +19,6 @@ struct ProfileSheet: View {
     #if DEBUG
     @AppStorage("hasOnboarded") private var hasOnboarded = true
     @State private var showsCoverage = false
-    @State private var showsSpike = false
     #endif
 
     var body: some View {
@@ -51,7 +50,6 @@ struct ProfileSheet: View {
         }
         #if DEBUG
         .sheet(isPresented: $showsCoverage) { ListeningCoverageView() }
-        .sheet(isPresented: $showsSpike) { MusicKitSpikeView() }
         #endif
     }
 
@@ -165,10 +163,6 @@ struct ProfileSheet: View {
                 withAnimation(.easeInOut(duration: 0.4)) { hasOnboarded = false }
             }
             developerButton("Listening coverage", systemImage: "waveform") { showsCoverage = true }
-            developerButton("MusicKit spike", systemImage: "music.note.list") { showsSpike = true }
-            developerButton("Preview notifications", systemImage: "bell.badge") {
-                Task { await EraNotifications.preview(context: modelContext) }
-            }
         }
     }
 
@@ -246,15 +240,7 @@ struct ProfileTicket: View {
                 TicketRow(label: row.label, value: isLoading ? "…" : row.value)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 18)
-        // A ticket stub sticker, with a dashed perforation inside the outline.
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.md - 6)
-                .strokeBorder(Theme.inkSoft.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                .padding(6)
-        }
-        .sticker(Theme.card, radius: Theme.Radius.md)
+        .ticketStub()
         .accessibilityElement(children: .contain)
     }
 

@@ -36,10 +36,8 @@ struct CatalogBatcherTests {
 
         let result = try await CatalogBatcher.fetch(Self.ids(250), batchSize: 100) { try await catalog.fetch($0) }
 
-        #expect(result.items.count == 250)
+        #expect(result.count == 250)
         #expect(await catalog.requests.map(\.count) == [100, 100, 50])
-        #expect(result.failedRequestSizes.isEmpty)
-        #expect(result.requests == 3)
     }
 
     @Test func repeatsAreFetchedOnce() async throws {
@@ -48,7 +46,7 @@ struct CatalogBatcherTests {
         let result = try await CatalogBatcher.fetch(["1", "2", "1", "3", "2"], batchSize: 100) { try await catalog.fetch($0) }
 
         #expect(await catalog.requests == [["1", "2", "3"]])
-        #expect(result.items.count == 3)
+        #expect(result.count == 3)
     }
 
     @Test func tooBigABatchIsSplitUntilItWorks() async throws {
@@ -56,11 +54,8 @@ struct CatalogBatcherTests {
 
         let result = try await CatalogBatcher.fetch(Self.ids(100), batchSize: 100) { try await catalog.fetch($0) }
 
-        #expect(result.items.count == 100)
-        #expect(result.undecodableIDs.isEmpty)
-        #expect(result.failedRequestSizes == [100, 50, 50])
-        #expect(result.firstError?.contains("Unexpected end of file") == true)
-        #expect(CatalogBatcher.summarise(result.failedRequestSizes) == "100 ×1, 50 ×2")
+        #expect(result.count == 100)
+        #expect(await catalog.requests.map(\.count) == [100, 50, 25, 25, 50, 25, 25])
     }
 
     @Test func oneBadIDIsFoundAndTheRestStillFetched() async throws {
@@ -68,9 +63,10 @@ struct CatalogBatcherTests {
 
         let result = try await CatalogBatcher.fetch(Self.ids(100), batchSize: 100) { try await catalog.fetch($0) }
 
-        #expect(result.undecodableIDs == ["37"])
-        #expect(result.items.count == 99)
-        #expect(result.items["37"] == nil)
+        #expect(result.count == 99)
+        #expect(result["37"] == nil)
+        // It was asked for alone before being given up on.
+        #expect(await catalog.requests.contains(["37"]))
     }
 
     @Test func otherErrorsAreThrownWithoutSplitting() async throws {
@@ -88,8 +84,9 @@ struct CatalogBatcherTests {
 
         let result = try await CatalogBatcher.fetch(Self.ids(300), batchSize: 100) { try await catalog.fetch($0) }
 
-        #expect(result.undecodableIDs == ["37", "237"])
-        #expect(result.items.count == 298)
+        #expect(result.count == 298)
+        #expect(result["37"] == nil)
+        #expect(result["237"] == nil)
     }
 
     @Test func nothingToFetchMakesNoRequest() async throws {
@@ -97,7 +94,7 @@ struct CatalogBatcherTests {
 
         let result = try await CatalogBatcher.fetch([], batchSize: 100) { try await catalog.fetch($0) }
 
-        #expect(result.requests == 0)
+        #expect(result.isEmpty)
         #expect(await catalog.requests.isEmpty)
     }
 }

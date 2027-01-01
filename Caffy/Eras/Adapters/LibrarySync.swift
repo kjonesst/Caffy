@@ -103,6 +103,15 @@ final class LibrarySync {
     /// longer than this to play, so a sooner read would rarely find anything,
     /// and the next one finds it anyway.
     private static let minimumReadInterval: TimeInterval = 60
+    /// When the photos the saved eras come from were read. Notifications need
+    /// it to tell a trip that has ended from one Caffy hasn't looked at lately.
+    @ObservationIgnored private(set) var lastPhotoRead: Date?
+    /// Changes whenever this sync may have changed the saved eras, so a reader
+    /// can tell whether what it worked out from them still stands.
+    @ObservationIgnored private(set) var erasVersion = UUID()
+    /// `catchUp()` reads the photos again after this long, even with no new
+    /// plays. While Caffy is open, `observeLibraryChanges()` keeps up.
+    private static let photoReadLifetime: TimeInterval = 6 * 60 * 60
 
     init(
         context: ModelContext,
@@ -189,11 +198,18 @@ final class LibrarySync {
         // requests, so it's looked up after the eras are saved and this
         // returns, rather than holding up the sync. A sync that failed may have
         // interrupted the last lookup, so it carries on then too.
-        if outcome != .noAccess {
+        if outcome != .noAccess, !isArtworkUpToDate {
             fillArtworkLater()
         }
         startNamingEras()
         return outcome
+    }
+
+    /// Whether the saved songs were checked for missing art since they last
+    /// changed, and none is due another try. Checking reads every moment.
+    private var isArtworkUpToDate: Bool {
+        guard skipsUnchanged, let due = SyncRecord.load(from: defaults)?.artworkCheckDue else { return false }
+        return now() < due
     }
 
     /// Waits for cover art the last sync started looking up. For tests.
@@ -221,7 +237,10 @@ final class LibrarySync {
         startNamingEras()
     }
 
-    /// Waits for the place lookups the last sync started. For tests.
+    /// Whether the last sync's place lookups are still running.
+    var isNamingEras: Bool { namingTask != nil }
+
+    /// Waits for the place lookups the last sync started.
     func erasNamed() async {
         await namingTask?.value
     }
@@ -263,6 +282,8 @@ final class LibrarySync {
             era.name(in: &titles, from: results, ownResults: ownResults, narrator: narrator)
             let before = eraTitles.unique(narrator: narrator)
             let changed = titles.unique(narrator: narrator).filter { before[$0.key] != $0.value }
+            // Even with no title changed: the places now have names.
+            defer { erasVersion = UUID() }
             do {
                 try store.rename(changed, named: era.id, hasUnknownPlaces: hasUnknownPlaces)
                 eraTitles = titles
@@ -279,15 +300,18 @@ final class LibrarySync {
 
     /// Catches up when the user comes back to the app: records what they
     /// played while away, and syncs if there's anything new, recorded now or in
-    /// the background, or the last sync failed. Each read of the music library narrows down when those plays
-    /// happened, so this reads it on every return, unless it just has.
+    /// the background, if the last sync failed, or if the photos haven't been
+    /// read for a while. Each read of the music library narrows down when
+    /// those plays happened, so this reads it on every return, unless it just
+    /// has.
     func catchUp() async {
         let sinceRead = lastLibraryRead.map { now().timeIntervalSince($0) }
         // A negative time means the clock was set back, so that says nothing.
         let hasJustRead = sinceRead.map { (0..<Self.minimumReadInterval).contains($0) } ?? false
         if !hasJustRead { await recordListening() }
         let newPlays = await recorder?.unsyncedPlays ?? 0
-        guard newPlays > 0 || lastSyncFailed else {
+        let arePhotosStale = lastPhotoRead.map { now().timeIntervalSince($0) >= Self.photoReadLifetime } ?? false
+        guard newPlays > 0 || lastSyncFailed || arePhotosStale else {
             // Eras made offline may be missing their places.
             retryNamingEras()
             return
@@ -339,6 +363,7 @@ final class LibrarySync {
     /// - Parameter isInFull: don't stop early, even if nothing seems to have
     ///   changed.
     private func syncOnce(inFull isInFull: Bool) async -> LibrarySyncOutcome {
+        let photosReadAt = self.now()
         guard let photos = await reader.photos() else { return .noAccess }
         let moments = await Self.group(photos)
         let now = now()
@@ -366,6 +391,7 @@ final class LibrarySync {
             if !isInFull, let inputs, let saved = try await unchangedSince(inputs, now: now) {
                 skippedSyncs += 1
                 await recorder?.markSynced(newPlays)
+                lastPhotoRead = photosReadAt
                 return .synced(eras: saved.eras, moments: moments.count)
             }
 
@@ -411,6 +437,7 @@ final class LibrarySync {
                 ).save(to: defaults)
             }
             await recorder?.markSynced(newPlays)
+            lastPhotoRead = photosReadAt
             return .synced(eras: result.eras.count, moments: moments.count)
         } catch {
             context.rollback()
@@ -431,6 +458,8 @@ final class LibrarySync {
 
     /// Saves what `result` changes, having compared it off the main actor.
     private func save(_ result: EraPipelineResult, moments: [PhotoMoment], now: Date) async throws {
+        // Even if it fails, which could be partway through.
+        defer { erasVersion = UUID() }
         let changes = try await EraChanges.prepare(result, moments: moments, now: now, container: container)
         do {
             try changes.apply(to: context)
@@ -457,7 +486,12 @@ final class LibrarySync {
     private func fillArtwork(now: Date) async {
         guard let artwork else { return }
         do {
-            try await artwork.fill(now: now)
+            let check = try await artwork.fill(now: now)
+            // Still about the songs as the last full sync saved them: a new
+            // one cancels this before it changes any.
+            guard !Task.isCancelled, skipsUnchanged, var record = SyncRecord.load(from: defaults) else { return }
+            record.artworkCheckDue = check.nextCheck
+            record.save(to: defaults)
         } catch {
             context.rollback()
             guard !Task.isCancelled else { return }

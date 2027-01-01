@@ -59,5 +59,7 @@ struct PrivacyTests {
         #expect(manifest["NSPrivacyTracking"] as? Bool == false)
         let apis = try #require(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
         #expect(apis.contains { $0["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryUserDefaults" })
+        // `SyncRecord.currentBuild` reads the dates of the app's files.
+        #expect(apis.contains { $0["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryFileTimestamp" })
     }
 }

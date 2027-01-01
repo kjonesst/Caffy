@@ -26,7 +26,7 @@ struct EraPrint: View {
             VStack(alignment: .leading, spacing: 0) {
                 // The era's newest photo stands for it on the river.
                 PhotoThumbnail(
-                    assetIdentifier: era.newestMoment?.photoAssetIdentifier,
+                    assetIdentifier: era.collagePhotos.first?.assetIdentifier,
                     seed: era.title,
                     size: CGSize(width: 180, height: 152)
                 )

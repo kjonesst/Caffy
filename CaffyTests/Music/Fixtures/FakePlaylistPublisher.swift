@@ -157,7 +157,11 @@ actor FakePlaylistPublisher: PlaylistPublishing {
 }
 
 /// A catalog that knows a fixed set of songs. Records each lookup.
-actor FakeCatalogLookup: CatalogSongLookup {
+///
+/// It adopts `CatalogSongLookup` in an extension: on the actor itself, Swift
+/// 6.4 can wrongly mark the actor `nonisolated`, like the protocol, and refuse
+/// to build. Whether it does depends on which files it compiles together.
+actor FakeCatalogLookup {
     private let known: [String: CatalogSong]
     private(set) var lookups: [[String]] = []
 
@@ -167,7 +171,9 @@ actor FakeCatalogLookup: CatalogSongLookup {
             ($0, CatalogSong(id: $0, title: "Title \($0)", artist: "Artist \($0)", artworkURL: URL(string: "https://art.example/\($0).jpg")))
         })
     }
+}
 
+extension FakeCatalogLookup: CatalogSongLookup {
     func songs(catalogIDs: [String]) async throws -> [String: CatalogSong] {
         lookups.append(catalogIDs)
         return known.filter { catalogIDs.contains($0.key) }
@@ -175,8 +181,8 @@ actor FakeCatalogLookup: CatalogSongLookup {
 }
 
 /// A catalog with art for every song, whose lookups a test can make fail or
-/// hold up.
-actor UnreliableCatalogLookup: CatalogSongLookup {
+/// hold up. It adopts its protocol in an extension, as `FakeCatalogLookup` does.
+actor UnreliableCatalogLookup {
     private var failingIDs: Set<String>
     private var isHeld = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
@@ -201,7 +207,9 @@ actor UnreliableCatalogLookup: CatalogSongLookup {
     }
 
     static func art(_ id: String) -> URL? { URL(string: "https://art.example/\(id).jpg") }
+}
 
+extension UnreliableCatalogLookup: CatalogSongLookup {
     func songs(catalogIDs: [String]) async throws -> [String: CatalogSong] {
         lookups.append(catalogIDs)
         underWay += 1

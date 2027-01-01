@@ -18,9 +18,9 @@ struct SongList: View {
     /// A listen button drawn above the songs (`EraListenButton` in its plain
     /// style). Home leaves this off, because its cards have the pill instead.
     var listenButton: AnyView? = nil
-    /// Shows only this many songs, followed by a "See all" row. `nil` shows
-    /// every song.
-    var limit: Int? = nil
+    /// How many songs there are in all, when `sections` only has the first
+    /// few. A "See all" row follows them if there are more.
+    var total: Int? = nil
     /// Whether a tap on a song opens it in Apple Music. Only the era sheet
     /// does this; on Home's cards a tap opens the sheet instead.
     var opensSongs = false
@@ -34,13 +34,13 @@ struct SongList: View {
     init(
         songs: [Song],
         listenButton: AnyView? = nil,
-        limit: Int? = nil,
+        total: Int? = nil,
         opensSongs: Bool = false,
         showAll: @escaping () -> Void = {}
     ) {
         self.init(
             sections: [SongSection(title: nil, songs: songs)],
-            listenButton: listenButton, limit: limit, opensSongs: opensSongs, showAll: showAll
+            listenButton: listenButton, total: total, opensSongs: opensSongs, showAll: showAll
         )
     }
 
@@ -48,14 +48,14 @@ struct SongList: View {
     init(
         sections: [SongSection],
         listenButton: AnyView? = nil,
-        limit: Int? = nil,
+        total: Int? = nil,
         opensSongs: Bool = false,
         loadsCoversOnScroll: Bool = false,
         showAll: @escaping () -> Void = {}
     ) {
         self.sections = sections.filter { !$0.songs.isEmpty }
         self.listenButton = listenButton
-        self.limit = limit
+        self.total = total
         self.opensSongs = opensSongs
         self.loadsCoversOnScroll = loadsCoversOnScroll
         self.showAll = showAll
@@ -63,20 +63,8 @@ struct SongList: View {
 
     private var showsListenButton: Bool { listenButton != nil }
 
-    private var songCount: Int {
+    private var listedCount: Int {
         sections.reduce(0) { $0 + $1.songs.count }
-    }
-
-    /// The sections cut down to `limit` songs in all, in order.
-    private var visibleSections: [SongSection] {
-        var remaining = limit ?? songCount
-        var visible: [SongSection] = []
-        for section in sections where remaining > 0 {
-            let songs = Array(section.songs.prefix(remaining))
-            visible.append(SongSection(title: section.title, songs: songs))
-            remaining -= songs.count
-        }
-        return visible
     }
 
     var body: some View {
@@ -86,8 +74,7 @@ struct SongList: View {
                     .padding(.bottom, 4)
             }
 
-            let visible = visibleSections
-            ForEach(visible) { section in
+            ForEach(sections) { section in
                 if let title = section.title {
                     Text(title)
                         .font(Theme.AppleMusic.headerFont)
@@ -107,10 +94,10 @@ struct SongList: View {
                 }
             }
 
-            if visible.reduce(0, { $0 + $1.songs.count }) < songCount {
+            if let total, listedCount < total {
                 Button(action: showAll) {
                     HStack {
-                        Text("See all \(songCount) songs")
+                        Text("See all \(total) songs")
                             .font(Theme.AppleMusic.titleFont)
                             .foregroundStyle(Theme.AppleMusic.title)
                         Spacer(minLength: 0)

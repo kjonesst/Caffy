@@ -84,6 +84,7 @@ nonisolated struct EraStore {
 
         let moments = saveMoments(result, moments: moments, stored: storedMoments, lockedEraIDs: lockedEraIDs)
 
+        var saved: [(era: Era, built: BuiltEra, isNew: Bool)] = []
         for (built, reusedEra) in zip(result.eras, reused) {
             let era: Era
             if let reusedEra {
@@ -106,20 +107,29 @@ nonisolated struct EraStore {
                     moment.era = era
                 }
             }
+            saved.append((era, built, reusedEra == nil))
+        }
 
+        // Only once every moment is in its era: when an era splits, the older
+        // half has the newer one's moments until the newer one takes them.
+        for (era, built, isNew) in saved {
             // The songs now, built only where they could have changed, or
-            // where they were never counted (eras saved before `genreCounts`
-            // or `songCount` was kept). Counting them here, off the main
-            // actor, means Home and Library never build playlists to draw
-            // the river or to hide eras with no songs.
+            // where they were never counted (eras saved before `genreCounts`,
+            // `songCount`, `cardSongs` or `cardPhotos` was kept). Counting
+            // them here, off the main actor, means Home and Library rarely
+            // build playlists to draw the river or the cards, or to hide eras
+            // with no songs.
             let before = songIDsBefore[era.persistentModelID]
             var songsNow: [EraSong]?
-            if reusedEra == nil || before != nil || era.genreCounts == nil || era.songCount == nil {
+            let isUncounted = era.genreCounts == nil || era.songCount == nil
+                || era.cardSongs == nil || era.cardPhotos == nil
+            if isNew || before != nil || isUncounted {
                 let songs = era.songs
                 songsNow = songs
-                era.assign(GenreRiver.EraMix(songs: songs).saved, to: \.genreCounts)
-                era.assign(songs.count, to: \.songCount)
+                era.saveCounts(of: songs)
             }
+            // Cheap, so done every time: any photo can come, go or move.
+            era.assign(era.newestPhotos, to: \.cardPhotos)
 
             if let playlist = era.playlist {
                 playlist.assign(built.content.playlistName, to: \.name)

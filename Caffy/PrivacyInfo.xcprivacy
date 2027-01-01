@@ -7,9 +7,12 @@
 	listening history stay on the device. Place names are looked up with
 	Apple Maps and songs with Apple Music, which Apple's own frameworks cover.
 
-	The only "required reason" API it uses is UserDefaults (through
-	@AppStorage and UserDefaults.standard), to remember its own settings
-	and progress. CA92.1: read and written only by the app itself.
+	It uses two "required reason" APIs:
+	- UserDefaults (through @AppStorage and UserDefaults.standard), to
+	  remember its own settings and progress. CA92.1: read and written only
+	  by the app itself.
+	- File dates, of its own files, to tell one build of Caffy from the next
+	  (`SyncRecord.currentBuild`). C617.1: files inside the app's container.
 -->
 <plist version="1.0">
 <dict>
@@ -27,6 +30,14 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>CA92.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
 			</array>
 		</dict>
 	</array>

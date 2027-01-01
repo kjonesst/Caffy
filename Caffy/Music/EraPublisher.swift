@@ -92,6 +92,11 @@ final class EraPublisher {
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var isRefreshingAdditions = false
     @ObservationIgnored private var refreshAdditionsAgain = false
+    /// When the published playlists were last read for songs added to them.
+    @ObservationIgnored private var lastAdditionsRead: Date?
+    @ObservationIgnored private var isWaitingToRefresh = false
+    /// The shortest time between two reads on coming back to Caffy.
+    @ObservationIgnored private let minimumRefreshInterval: TimeInterval
 
     /// Why a publish failed, in the device console (filter by "publish").
     /// The listen button only says "Couldn't reach Apple Music" for every
@@ -103,8 +108,10 @@ final class EraPublisher {
         publisher: any PlaylistPublishing,
         lookup: any CatalogSongLookup,
         album: (any CoverAlbum)? = nil,
-        now: @escaping () -> Date = { .now }
+        now: @escaping () -> Date = { .now },
+        minimumRefreshInterval: TimeInterval = 60
     ) {
+        self.minimumRefreshInterval = minimumRefreshInterval
         self.context = context
         self.publisher = publisher
         self.lookup = lookup
@@ -280,6 +287,9 @@ final class EraPublisher {
             #if DEBUG
             failureDetails[eraID] = nil
             #endif
+            // Off to the playlist now, perhaps to add songs, so coming back
+            // looks for them right away (see `refreshAdditionsOnReturn`).
+            lastAdditionsRead = nil
             return ListenResult(
                 url: url, isFirstPublish: isFirstPublish, coverPhotoID: cover.photoID, coverIsInAlbum: cover.isInAlbum,
                 didWrite: didWrite
@@ -342,8 +352,28 @@ final class EraPublisher {
         defer { isRefreshingAdditions = false }
         repeat {
             refreshAdditionsAgain = false
+            lastAdditionsRead = now()
             await readAppleMusicAdditions()
         } while refreshAdditionsAgain
+    }
+
+    /// `refreshAppleMusicAdditions`, for when the user comes back to Caffy.
+    ///
+    /// Switching between apps can bring them back every few seconds, so soon
+    /// after a read this waits until `minimumRefreshInterval` has passed, and
+    /// however often they came back meanwhile, reads once. Nothing is missed,
+    /// and right after a listen, when they may well have added a song, it
+    /// doesn't wait.
+    func refreshAdditionsOnReturn(music: MusicAccess) async {
+        guard !isWaitingToRefresh || lastAdditionsRead == nil else { return }
+        let sinceRead = lastAdditionsRead.map { now().timeIntervalSince($0) }
+        // A negative time means the clock was set back, so that says nothing.
+        if let sinceRead, (0..<minimumRefreshInterval).contains(sinceRead) {
+            isWaitingToRefresh = true
+            try? await Task.sleep(for: .seconds(minimumRefreshInterval - sinceRead))
+            isWaitingToRefresh = false
+        }
+        await refreshAppleMusicAdditions(music: music)
     }
 
     private func readAppleMusicAdditions() async {
@@ -455,7 +485,7 @@ final class EraPublisher {
     }
 }
 
-extension Era {
+nonisolated extension Era {
     /// Songs the user added to this era's playlist in Apple Music, leaving
     /// out any already in `songs` (by title and artist), so none is listed
     /// twice.
