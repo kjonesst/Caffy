@@ -236,12 +236,27 @@ nonisolated struct TemplateNarrator: EraNarrator {
         if let place = facts.titlePlace { titles.append("\(months) in \(place)") }
 
         titles += musicTitles(for: facts, clues)
-        // Two months fill a Library print without the place.
-        titles += [atHome(facts), firstMonth == lastMonth ? "\(firstMonth) at home" : months]
+        // Two months fill a Library print without the place. By themselves
+        // they could be any year's, so they come with it.
+        titles += [atHome(facts), firstMonth == lastMonth ? "\(firstMonth) at home" : addingYear(to: months, for: facts)]
         if area == nil, let home = facts.placeNames.first {
             titles += musicTitles(for: facts, clues, in: home) + plainTitles(for: facts, in: home)
         }
         return titles
+    }
+
+    /// `title` with its year when it's nothing but two months: "September to
+    /// November 2021", or "Dec 2021 to Feb 2022", shortened so that a Library
+    /// print doesn't cut the year off. Any other title stays as it is. Also
+    /// for titles saved before these had a year.
+    func addingYear(to title: String, for facts: EraFacts) -> String {
+        let months = title.components(separatedBy: " to ")
+        guard months.count == 2, months.allSatisfy(Self.monthNames.contains) else { return title }
+        let first = calendar.component(.year, from: facts.start)
+        let last = calendar.component(.year, from: facts.lastPhoto)
+        guard last > first else { return "\(title) \(first)" }
+        // "Sep" for "September", like `shortMonthNames`.
+        return "\(months[0].prefix(3)) \(first) to \(months[1].prefix(3)) \(last)"
     }
 
     /// An outing, or a finished home era with photos from just one day.

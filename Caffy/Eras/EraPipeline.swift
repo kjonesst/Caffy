@@ -297,9 +297,10 @@ nonisolated struct EraPipeline: Sendable {
                 }
             }
             // A frozen era keeps its title until all its places are known, so
-            // it isn't renamed twice.
+            // it isn't renamed twice. Two months alone get their year, which
+            // needs no places.
             if let saved, !canRename || hasUnknownPlaces {
-                titles.add(.init(facts: facts, title: saved.content.title, isSettled: true))
+                titles.add(.init(facts: facts, title: narrator.addingYear(to: saved.content.title, for: facts), isSettled: true))
             } else {
                 titles.add(.init(facts: facts, title: narrator.title(for: facts), isSettled: false))
             }

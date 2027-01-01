@@ -81,6 +81,22 @@ struct EraTitlesTests {
         #expect(second(SpareClues()) == "September to October in Hobart")
     }
 
+    /// "September to November" could be any year's.
+    @Test func twoMonthsAloneSayTheirYear() {
+        let springs = (2024...2026).map { Self.facts("\($0)", from: Self.date($0, 9, 1)) }
+        #expect(Self.unique(springs) == ["Spring at home", "September to October 2025", "September to October 2026"])
+        let summers = (2024...2025).map { Self.facts("\($0)", from: Self.date($0, 12, 10)) }
+        #expect(Self.unique(summers) == ["Summer at home", "Dec 2025 to Jan 2026"])
+    }
+
+    @Test func onlyTwoMonthsAloneGetAYear() {
+        let facts = Self.facts("a", from: Self.date(2021, 9, 19), days: 69)
+        #expect(Self.narrator.addingYear(to: "September to November", for: facts) == "September to November 2021")
+        for title in ["September to November 2021", "Dec 2021 to Feb 2022", "September to November in Hobart", "Mandurah to Lancelin", "Spring at home", "September"] {
+            #expect(Self.narrator.addingYear(to: title, for: facts) == title)
+        }
+    }
+
     @Test func aPreciseLocationIsKeptWithItsMusic() {
         func second(_ season: SeasonFacts, _ spare: SpareClues) -> String {
             let facts = ["a", "b"].enumerated().map { index, id in
@@ -186,7 +202,8 @@ struct EraTitlesTests {
 
     @Test func longTitlesMakeRoomForTheDate() {
         let place = "North Wollongong Bay Heights"
-        let facts = (0..<8).map { Self.facts("\($0)", from: Self.date(2018 + $0, 9, 1), places: [place]) }
+        // Within one month: two would already say their year.
+        let facts = (0..<8).map { Self.facts("\($0)", from: Self.date(2018 + $0, 9, 1), days: 25, places: [place]) }
         let titles = Self.unique(facts)
         #expect(Self.areUnique(titles))
         #expect(titles.contains("Spring at home 2025"))
@@ -211,6 +228,8 @@ struct EraTitlesTests {
         ("Autumn 2026", "2026", "Autumn 2026"),
         ("A weekend in Hobart, Feb 2026", "Feb 2026", "A weekend in Hobart, Feb 2026"),
         ("Summer 2026", "2025–26", "Summer 2026"),
+        ("September to November 2021", "2021", "September to November 2021"),
+        ("Dec 2021 to Feb 2022", "2021–22", "Dec 2021 to Feb 2022"),
         // A number in the name isn't the year.
         ("The 1975 on repeat", "2025", "The 1975 on repeat · 2025"),
         ("Spring at home", "", "Spring at home")

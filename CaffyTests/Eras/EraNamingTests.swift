@@ -524,6 +524,25 @@ struct EraNamingTests {
         #expect(season.title == "Settled")
     }
 
+    /// Titles saved before two months had a year get it, and nothing else changes.
+    @Test func aFrozenTitleOfTwoMonthsGetsItsYear() async throws {
+        await makeSync(SamplePlaceNamer(), scenario: Self.dayTrips).sync()
+        let season = try #require(try eras().first)
+        let trip = try #require(try eras().first { $0.kind == .trip && $0.isFrozen })
+        try #require(season.isFrozen)
+        let year = Self.dayTrips.calendar.component(.year, from: season.startDate)
+        season.title = "March to April"
+        trip.title = "Kept"
+        try context.save()
+
+        for _ in 0..<2 {
+            await makeSync(SamplePlaceNamer(), scenario: Self.dayTrips).sync()
+            #expect(season.title == "March to April \(year)")
+            #expect(season.playlist?.name == season.title)
+            #expect(trip.title == "Kept")
+        }
+    }
+
     // MARK: - No two the same
 
     /// Two weekends in Melbourne a year apart.
