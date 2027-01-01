@@ -21,6 +21,8 @@ struct ContentView: View {
     @State private var eraPresenter = EraPresenter()
     /// The card saying which genre each colour of the river is, if open.
     @State private var riverKey = RiverKeyPresenter()
+    /// Whether the profile is open.
+    @State private var profile = ProfilePresenter()
     /// Rediscover's requests to scroll Home to an era.
     @State private var rediscovery = Rediscovery()
     /// Backs the listening history up to iCloud Drive, and restores it.
@@ -79,6 +81,7 @@ struct ContentView: View {
         .environment(eraPublisher)
         .environment(eraPresenter)
         .environment(riverKey)
+        .environment(profile)
         .environment(rediscovery)
         .environment(historyBackups)
         // Restored plays can give moments songs, so the eras are rebuilt.

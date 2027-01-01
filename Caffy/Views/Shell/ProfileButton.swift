@@ -8,7 +8,7 @@ import SwiftUI
 /// that also takes taps just outside its edge. A press throws a ring of ink
 /// lines, like the listen button's splash.
 struct ProfileButton: View {
-    @State private var showsProfile = false
+    @Environment(ProfilePresenter.self) private var profile
     /// Counts presses, for the splash and the tap.
     @State private var presses = 0
 
@@ -26,6 +26,7 @@ struct ProfileButton: View {
     private static let sheetDelay = Duration.milliseconds(320)
 
     var body: some View {
+        @Bindable var profile = profile
         Button {
             presses += 1
             openProfile()
@@ -43,19 +44,19 @@ struct ProfileButton: View {
             RoundSplashLines(color: Theme.ink, radius: side / 2, trigger: presses)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: presses)
-        .sheet(isPresented: $showsProfile) {
+        .sheet(isPresented: $profile.isOpen) {
             ProfileSheet()
         }
     }
 
     private func openProfile() {
         guard !reduceMotion else {
-            showsProfile = true
+            profile.isOpen = true
             return
         }
         Task {
             try? await Task.sleep(for: Self.sheetDelay)
-            showsProfile = true
+            profile.isOpen = true
         }
     }
 }
@@ -88,4 +89,5 @@ private struct ProfileButtonStyle: ButtonStyle {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Theme.paper)
+    .environment(ProfilePresenter())
 }

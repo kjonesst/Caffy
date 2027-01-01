@@ -19,8 +19,8 @@ struct GenreRiverView<Prints: View>: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            // The ruler never moves, so it's drawn once on its own and isn't
-            // redrawn with every frame of the river.
+            // The ruler never moves, so it's on its own and isn't redrawn with
+            // every frame of the river.
             RiverRuler(layout: layout, stamps: stamps)
                 .accessibilityHidden(true)
             FlowingRiver(river: river, height: layout.height, prints: prints)
@@ -48,7 +48,7 @@ private nonisolated struct ScrollPlace: Equatable {
 /// While the genre card is open, the same river is drawn a second time above
 /// the prints. Views can't fade from one layer to another, so that copy fades
 /// in and out instead. The prints are in here so both copies share one clock,
-/// and always line up.
+/// and always line up. Once the copy has faded in, the one below stops.
 private struct FlowingRiver<Prints: View>: View {
     let river: GenreRiver
     let height: Double
@@ -73,17 +73,23 @@ private struct FlowingRiver<Prints: View>: View {
     private static var ringDelay: Double { 0.13 }
     private static var ringDuration: Double { 0.9 }
     private static var ringReach: Double { 130.0 }
+    /// How long the copy above the prints takes to fade in and out.
+    private static var frontFade: Double { 0.3 }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The era card that's open over the Library, if any. `nil` in previews.
     @Environment(EraPresenter.self) private var presenter: EraPresenter?
     /// The card of genres the river opens. `nil` in previews.
     @Environment(RiverKeyPresenter.self) private var key: RiverKeyPresenter?
+    /// Whether the profile is open over the Library. `nil` in previews.
+    @Environment(ProfilePresenter.self) private var profile: ProfilePresenter?
 
     @State private var place: ScrollPlace?
     /// Scroll speed in points a second, smoothed, and when it was last read.
     @State private var scrollSpeed = 0.0
     @State private var lastScroll = Date.distantPast
+    /// Scrolling redraws the river on every frame, so the timeline rests.
+    @State private var isScrolling = false
 
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     /// The flow's clock, held still while flow is paused so it doesn't jump.
@@ -101,16 +107,22 @@ private struct FlowingRiver<Prints: View>: View {
     @State private var rippleStart: Date?
     /// Counts taps on the river, for the haptic.
     @State private var taps = 0
+    /// The copy above the prints has finished fading in, so it hides the
+    /// river underneath.
+    @State private var frontIsSolid = false
 
     private var isFlowing: Bool { !reduceMotion && !isLowPower }
 
-    /// Flowing, and not hidden under an era's card. The card covers nearly
-    /// all of the river, and dims what's left, so it waits there.
-    private var isMoving: Bool { isFlowing && presenter?.era == nil }
+    /// Flowing, and not hidden under an era's card or the profile. They cover
+    /// nearly all of the river, and dim what's left, so it waits there.
+    private var isMoving: Bool { isFlowing && presenter?.era == nil && !(profile?.isOpen ?? false) }
+
+    /// The river under the prints can't be seen, as its copy is in front.
+    private var isBackHidden: Bool { frontIsSolid && (key?.isOpen ?? false) }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            bands
+            bands(isHidden: isBackHidden)
                 .contentShape(.rect)
                 .gesture(SpatialTapGesture().onEnded { tapped(at: $0.location) })
                 .accessibilityElement()
@@ -156,6 +168,22 @@ private struct FlowingRiver<Prints: View>: View {
             guard !Task.isCancelled else { return }
             rippleStart = nil
         }
+        .task(id: key?.isOpen) {
+            frontIsSolid = false
+            guard key?.isOpen == true else { return }
+            try? await Task.sleep(for: .seconds(Self.frontFade + 0.05))
+            guard !Task.isCancelled else { return }
+            frontIsSolid = true
+        }
+        .task(id: isScrolling) {
+            // Checked about as often as the river flows, so it settles
+            // without a pause once scrolling stops.
+            while isScrolling {
+                try? await Task.sleep(for: .seconds(Self.idleFrameInterval))
+                guard !Task.isCancelled else { return }
+                if Date.now.timeIntervalSince(lastScroll) > Self.idleFrameInterval { isScrolling = false }
+            }
+        }
         .onDisappear { key?.dismiss() }
         .onChange(of: isMoving) { _, moving in
             let now = Date.now.timeIntervalSinceReferenceDate
@@ -177,33 +205,37 @@ private struct FlowingRiver<Prints: View>: View {
         let isOpen = key?.isOpen ?? false
         return ZStack {
             if isOpen {
-                bands.transition(.opacity)
+                bands(isHidden: false).transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.3), value: isOpen)
+        .animation(.easeOut(duration: Self.frontFade), value: isOpen)
         // The river underneath takes the taps and speaks for both.
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private var bands: some View {
+    /// - Parameter isHidden: Stops drawing, without giving up the space.
+    private func bands(isHidden: Bool) -> some View {
         let window = visibleWindow
         let isChanging = changeStart != nil || rippleStart != nil
 
         // The idle flow is slow enough to look the same at 30 frames a second,
         // so it runs at that rate. A change easing in, or a ripple, runs at
         // the full rate.
-        // Scrolling redraws on every frame anyway, as `place` changes.
+        // Scrolling redraws on every frame anyway, as `place` changes, so the
+        // timeline would only draw some frames twice.
         let schedule = AnimationTimelineSchedule(
             minimumInterval: isChanging ? nil : Self.idleFrameInterval,
-            paused: !isMoving && !isChanging
+            paused: isHidden || isScrolling || (!isMoving && !isChanging)
         )
 
         return TimelineView(schedule) { timeline in
             Canvas { context, size in
-                draw(in: &context, size: size, window: window, date: timeline.date)
+                // A resting timeline's date stands still.
+                draw(in: &context, size: size, window: window, date: isScrolling ? .now : timeline.date)
             }
         }
+        .opacity(isHidden ? 0 : 1)
         .frame(height: max(0, window.upperBound - window.lowerBound))
         .offset(y: window.lowerBound)
         .frame(height: height, alignment: .top)
@@ -228,6 +260,8 @@ private struct FlowingRiver<Prints: View>: View {
                 scrollSpeed = 0
             }
         }
+        // The first place is where the river starts, not a scroll.
+        if place != nil, !isScrolling { isScrolling = true }
         place = newPlace
         lastScroll = now
     }
@@ -347,80 +381,5 @@ private struct FlowingRiver<Prints: View>: View {
             flow.ripple = GenreRiver.Ripple(y: tapPoint.y, height: height, age: date.timeIntervalSince(rippleStart))
         }
         return flow
-    }
-}
-
-/// The month ruler down the river's left edge, with each era's date stamp.
-private struct RiverRuler: View {
-    let layout: RiverLayout
-    let stamps: [String]
-
-    var body: some View {
-        Canvas { context, _ in
-            drawRuler(in: &context)
-        }
-        .frame(height: layout.height)
-        .allowsHitTesting(false)
-    }
-
-    private func drawRuler(in context: inout GraphicsContext) {
-        var line = Path()
-        var minor = Path()
-        var major = Path()
-
-        for tick in layout.ticks {
-            if tick.isQuarter {
-                major.move(to: CGPoint(x: 9, y: tick.y))
-                major.addLine(to: CGPoint(x: 18, y: tick.y))
-            } else {
-                minor.move(to: CGPoint(x: 9, y: tick.y))
-                minor.addLine(to: CGPoint(x: 14, y: tick.y))
-            }
-            if let label = tick.label {
-                drawLabel(label, y: tick.y, size: 9, opacity: 0.7, in: &context)
-            }
-        }
-
-        // The spine, with a chevron pointing at each era's date.
-        var breaks = layout.breaks[...]
-        line.move(to: CGPoint(x: 6, y: 0))
-        for (notch, stamp) in zip(layout.notches, stamps) {
-            if let breakTop = breaks.first, notch > breakTop {
-                line.addLine(to: CGPoint(x: 6, y: breakTop))
-                line.move(to: CGPoint(x: 6, y: breakTop + 60))
-                minor.move(to: CGPoint(x: 2, y: breakTop + 24))
-                minor.addLine(to: CGPoint(x: 10, y: breakTop + 18))
-                minor.move(to: CGPoint(x: 2, y: breakTop + 36))
-                minor.addLine(to: CGPoint(x: 10, y: breakTop + 30))
-                breaks = breaks.dropFirst()
-            }
-            line.addLine(to: CGPoint(x: 6, y: notch - 14))
-            line.addLine(to: CGPoint(x: 15, y: notch))
-            line.addLine(to: CGPoint(x: 6, y: notch + 14))
-            major.move(to: CGPoint(x: 15, y: notch))
-            major.addLine(to: CGPoint(x: 21, y: notch))
-            drawLabel(stamp, y: notch, size: 10, opacity: 1, medium: true, in: &context)
-        }
-        line.addLine(to: CGPoint(x: 6, y: layout.height))
-
-        var rulerContext = context
-        rulerContext.opacity = 0.5
-        rulerContext.stroke(line, with: .color(Theme.ink), lineWidth: 1.5)
-        rulerContext.stroke(minor, with: .color(Theme.ink), lineWidth: 1)
-        rulerContext.stroke(major, with: .color(Theme.ink), lineWidth: 1.75)
-    }
-
-    private func drawLabel(
-        _ text: String,
-        y: Double,
-        size: CGFloat,
-        opacity: Double,
-        medium: Bool = false,
-        in context: inout GraphicsContext
-    ) {
-        let label = Text(text)
-            .font(Theme.text(size, weight: medium ? .semibold : .medium, relativeTo: .caption2))
-            .foregroundStyle(Theme.inkSoft.opacity(opacity))
-        context.draw(label, at: CGPoint(x: 23, y: y), anchor: .leading)
     }
 }
