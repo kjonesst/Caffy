@@ -40,6 +40,8 @@ nonisolated enum EraBuilder {
     ) -> EraBuild {
         let sortedMoments = moments.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
         let home = HomeInference.infer(sortedMoments, calendar: calendar, config: config)
+        // From every photo, so what's familiar doesn't depend on what's frozen.
+        let places = PlaceHistory(sortedMoments, home: home, now: now, calendar: calendar, config: config)
         let order = Dictionary(sortedMoments.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         // Frozen eras, keeping only the photos still in the library. A frozen
@@ -84,10 +86,10 @@ nonisolated enum EraBuilder {
             return EraDraft(id: draft.id, kind: draft.kind, momentIDs: ids, start: draft.start, end: draft.end, centre: draft.centre, startReason: draft.startReason)
         }
         for gap in gaps.keys.sorted() {
-            drafts += EraSegmenter.segment(gaps[gap]!, plays: plays, home: home, now: now, calendar: calendar, config: config)
+            drafts += EraSegmenter.segment(gaps[gap]!, plays: plays, home: home, places: places, now: now, calendar: calendar, config: config)
         }
 
-        var fresh = EraSegmenter.segment(after, plays: plays, home: home, now: now, calendar: calendar, config: config)
+        var fresh = EraSegmenter.segment(after, plays: plays, home: home, places: places, now: now, calendar: calendar, config: config)
         if let boundary {
             fresh = explainFirstAfterFrozen(fresh, frozen: drafts, boundary: boundary, home: home, config: config)
         }

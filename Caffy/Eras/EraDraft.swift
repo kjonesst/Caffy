@@ -1,11 +1,14 @@
 import Foundation
 
-/// Whether an era is a stretch of everyday life or a trip away from it.
+/// Whether an era is a stretch of everyday life, or a trip or day away from it.
 nonisolated enum EraKind: String, Codable, Sendable {
     /// Life at home, about a season long. Trips can sit inside its dates.
     case home
     /// An overnight trip away from home.
     case trip
+    /// A day, or part of one, away from everyday life: across town or a day
+    /// trip. It sits inside a home era's dates, like a trip.
+    case outing
 }
 
 /// Why an era starts where it does. Kept for tests and a future debug view,
@@ -19,6 +22,10 @@ nonisolated enum EraBoundaryReason: String, Sendable {
     case homeChange
     /// An overnight trip away from home.
     case trip
+    /// A day out, away from the user's everyday places.
+    case outing
+    /// The places of everyday life changed: a new suburb, job or partner.
+    case placeChange
     /// The music changed noticeably.
     case musicChange
     /// The previous era reached `EraBuildConfig.maxEraLength`.
@@ -41,7 +48,7 @@ nonisolated struct EraDraft: Hashable, Sendable, Identifiable {
     /// `nil` for the era the user is living through now.
     let end: Date?
     /// The middle of the era's place: home for a home era, the destination for
-    /// a trip. `nil` when none of its photos has a location.
+    /// a trip or outing. `nil` when none of its photos has a location.
     let centre: Coordinate?
     let startReason: EraBoundaryReason
 

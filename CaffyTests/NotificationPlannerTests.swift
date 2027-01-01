@@ -70,6 +70,16 @@ struct NotificationPlannerTests {
         #expect(planned.body == "23 songs from those 4 days, with your photos.")
     }
 
+    /// There can be several a month.
+    @Test func anOutingIsNotAnnounced() {
+        let day = Self.date(2027, 6, 5, 18)
+        let outing = NotificationPlanner.EraSummary(
+            id: "outing", kind: .outing, title: "A Saturday in Sintra", placeName: "Sintra",
+            start: day, end: day, lastPhoto: day, songCount: 9, isBackHome: true
+        )
+        #expect(plan(eras: [outing]).isEmpty)
+    }
+
     @Test func aTripThatMayStillBeGoingIsNotAnnounced() {
         #expect(plan(eras: [Self.trip(lastPhoto: Self.date(2027, 6, 6, 9, 1))]).isEmpty)
         #expect(plan(eras: [Self.trip(lastPhoto: Self.date(2027, 6, 6, 9))]).count == 1)

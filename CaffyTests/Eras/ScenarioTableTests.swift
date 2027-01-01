@@ -63,7 +63,16 @@ struct ScenarioTableTests {
             .live(at: .sydney, days: 21)
         let result = await PipelineHarness.run(scenario)
         #expect(result.kinds == [.home, .trip])
-        #expect(result.titles[1] == "Melbourne & Hobart")
+        // The five photos on its card are all from Hobart.
+        #expect(result.titles[1] == "Hobart and more")
+
+        // With fewer from there, they're from both.
+        let brief = Scenario()
+            .live(at: .sydney, days: 21)
+            .trip(to: .melbourne, nights: 2)
+            .trip(to: .hobart, nights: 1, photosPerDay: 2)
+            .live(at: .sydney, days: 21)
+        #expect(await PipelineHarness.run(brief).titles[1] == "Melbourne & Hobart")
     }
 
     // MARK: - Life at home
@@ -87,7 +96,7 @@ struct ScenarioTableTests {
             .live(at: .sydney, days: 56)
         let result = await PipelineHarness.run(scenario)
 
-        #expect(result.titles == ["Sydney with Tame Impala", "Sydney with Fred again.."])
+        #expect(result.titles == ["Sydney with Tame Impala", "Fred again.. on repeat"])
         #expect(result.eras[1].content.summary == "Electronic takes over from Psychedelic.")
         #expect(abs(result.eras[1].draft.start.timeIntervalSince(before.cursor)) <= 7 * Self.day)
     }

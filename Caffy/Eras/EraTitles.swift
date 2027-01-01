@@ -86,52 +86,20 @@ nonisolated struct EraTitles: Equatable, Sendable {
         [start, end].contains { title.hasSuffix(" \(calendar.component(.year, from: $0))") }
     }
 
-    /// Writes an era's title again now that its places have been looked up.
-    /// The era keeps the title it has when none of them has a name.
+    /// Writes an era's title again now that all its places have been looked
+    /// up, even if none of them has a name: an old title can name somewhere
+    /// its card's photos don't show.
     ///
-    /// `day` is what was found for a one-day era. Its title doesn't depend on
-    /// a place, so once everything has been looked up it's written either way.
-    /// `season` is the same for a season. One that froze keeps its title until
-    /// then, so it isn't renamed twice.
+    /// `stops` and `home` are as in `EraFacts.setStops(_:home:)`, and `shown`
+    /// as in `EraFacts.setShownPlaces(_:)`.
     mutating func setPlaces(
-        of eraID: String, to places: [PlaceName], home: PlaceName?, day: DayNames? = nil, season: SeasonNames? = nil,
-        narrator: TemplateNarrator
+        of eraID: String, stops: [PlaceName], home: PlaceName?, shown: [Coordinate: PlaceLookupResult], narrator: TemplateNarrator
     ) {
         guard let index = entries.firstIndex(where: { $0.facts.id == eraID }) else { return }
-        if !places.isEmpty { entries[index].facts.setPlaces(places, home: home) }
-        if let day {
-            if let place = day.place { entries[index].facts.day?.place = place }
-            if let trip = day.tripName { entries[index].facts.day?.tripName = trip }
-            guard day.isComplete || entries[index].facts.day?.hasPlaceOrTrip == true else { return }
-        } else if let season {
-            if let visited = season.visited { entries[index].facts.season?.visited = visited }
-            if let spot = season.spot { entries[index].facts.season?.spot = spot }
-            if let visited = season.spareVisited { entries[index].facts.spare?.visited = visited }
-            guard season.isComplete || (!entries[index].isSettled && !places.isEmpty) else { return }
-        } else if places.isEmpty {
-            return
-        }
+        entries[index].facts.setStops(stops, home: home)
+        entries[index].facts.setShownPlaces(shown)
         entries[index].title = narrator.title(for: entries[index].facts)
         entries[index].isSettled = false
-    }
-
-    /// The names found for a one-day era.
-    struct DayNames: Equatable, Sendable {
-        var place: String?
-        var tripName: String?
-        /// Whether there's nothing left to look up.
-        var isComplete: Bool
-    }
-
-    /// The names found for a season's own places.
-    struct SeasonNames: Equatable, Sendable {
-        var visited: String?
-        /// The name, when it was only a short visit (see `SpareClues`).
-        var spareVisited: String?
-        /// Where most of its photos were taken.
-        var spot: String?
-        /// Whether there's nothing left to look up.
-        var isComplete: Bool
     }
 
     // MARK: - Dates
@@ -203,7 +171,7 @@ nonisolated struct EraTitles: Equatable, Sendable {
             }
         }
         // A home era's title can have its spot, or the area around it.
-        for place in [facts.season?.spot, facts.placeNames.first].compactMap({ $0 }) {
+        for place in [facts.season?.spot, facts.placeNames.last].compactMap({ $0 }) {
             let ending = " in \(place)"
             // "Back in Sydney" is nothing without its place.
             if facts.kind == .home, facts.homeChange == nil, title.hasSuffix(ending) {

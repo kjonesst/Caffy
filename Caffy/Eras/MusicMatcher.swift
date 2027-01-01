@@ -86,6 +86,18 @@ nonisolated enum MusicMatcher {
         }
     }
 
+    /// How much music there was around a stretch of photos: the weights of all
+    /// its plays, added up. An exact play during it counts 1.
+    static func totalWeight(from start: Date, to end: Date, in index: PlayIndex, config: EraBuildConfig) -> Double {
+        let window = DateInterval(
+            start: start.addingTimeInterval(-config.matchWindowBefore), end: end.addingTimeInterval(config.matchWindowAfter)
+        )
+        let reach = DateInterval(
+            start: window.start.addingTimeInterval(-config.matchDecayCutoff), end: window.end.addingTimeInterval(config.matchDecayCutoff)
+        )
+        return index.plays(overlapping: reach).reduce(0) { $0 + weight(of: $1.interval, around: window, config: config) }
+    }
+
     // MARK: - Weighting
 
     /// How much a play over `play` counts for a moment with this `window`,
@@ -175,7 +187,7 @@ nonisolated enum MusicMatcher {
 }
 
 /// Plays sorted by start time, for quickly finding the ones near a moment.
-private nonisolated struct PlayIndex {
+nonisolated struct PlayIndex {
     private let plays: [ListeningEvent]
     /// The longest play, so a search can start early enough to catch long
     /// estimated plays that began well before the range.

@@ -23,18 +23,31 @@ nonisolated struct EraFacts: Equatable, Sendable {
     let momentCount: Int
     /// Set when the era starts because the user moved.
     let homeChange: HomeChange?
-    /// Home's name for a home era; the destinations in visit order for a trip,
-    /// each once. Empty when no name is known, or not yet (see `UnnamedEra`).
+    /// Whether an earlier era already said where home is. Its name is news
+    /// once; after that, every season would only repeat it.
+    var isUsualHome = false
+    /// The places the title can name, each once: the ones its card's photos
+    /// show (see `EraPreview`). For a home era, the one suburb at home they're
+    /// all from, if they are. For a trip, where they're from in the order the
+    /// user was last there, so the newest photo's place is last. Empty when
+    /// no name is known, or not yet (see `UnnamedEra`).
     var placeNames: [String]
     /// The latitude of the era's place, to tell southern seasons from
     /// northern ones. `nil` when no photo has a location.
     let latitude: Double?
     /// Everything played during the era. A home era leaves out the days of
-    /// trips inside it; a trip covers its whole days, travel included.
+    /// trips and the hours of outings inside it; a trip covers its whole days,
+    /// travel included.
     let listening: ListeningProfile
     /// The previous home era's listening, for describing how music changed.
     /// `nil` for trips and for the first home era.
     let previousListening: ListeningProfile?
+    /// Where its card's photos were taken, which decides `placeNames` and the
+    /// places in `day`, `season` and `spare`.
+    var preview: EraPreview? = nil
+    /// What the area around home is called, whether or not the photos show
+    /// it. Never in a title: only for telling whether a place is home again.
+    var areaName: String? = nil
     /// The country all of a trip's places are in, when home is in another one.
     var countryAbroad: String? = nil
     /// The longest distance, in metres, between one stop of a trip and the
@@ -49,7 +62,7 @@ nonisolated struct EraFacts: Equatable, Sendable {
     /// just before it or during it. Also counts only plays Caffy saw happen.
     /// `nil` with too few.
     var newMusicShare: Double? = nil
-    /// Set for a finished home era whose photos are all from one day.
+    /// Set for an outing, and a finished home era whose photos are all from one day.
     var day: DayFacts? = nil
     /// Set for other home eras whose title is being written.
     var season: SeasonFacts? = nil
@@ -59,16 +72,25 @@ nonisolated struct EraFacts: Equatable, Sendable {
 
     var isCurrent: Bool { end == nil }
 
-    /// The most precise name for where a home era was: the spot most of its
-    /// photos are from, or else the area around home.
-    var titlePlace: String? { season?.spot ?? placeNames.first }
+    /// The area around home, when it's worth saying: it's the first era there,
+    /// or the user just moved.
+    var newsworthyHome: String? { isUsualHome && homeChange == nil ? nil : placeNames.first }
+
+    /// The one spot most of its photos are from, unless that only says the
+    /// name of home again.
+    var newsworthySpot: String? { newsworthyHome == nil && season?.spot == areaName ? nil : season?.spot }
+
+    /// The most precise name for where a home era was that's worth saying:
+    /// the spot most of its photos are from, or else the area around home.
+    var titlePlace: String? { newsworthySpot ?? newsworthyHome }
 }
 
 nonisolated extension EraFacts {
     /// Gathers the facts for every draft, in the same order.
     ///
     /// `names` maps place cluster ids (see `HomeTimeline.clusters`) to their
-    /// names, as found by `knownPlaces(for:moments:home:namer:)`.
+    /// names, as found by `knownPlaces(for:moments:home:namer:)`. The facts
+    /// have no places a title can name until `setShownPlaces(_:)`.
     static func make(
         for drafts: [EraDraft],
         moments: [PhotoMoment],
@@ -90,11 +112,18 @@ nonisolated extension EraFacts {
             .filter { $0.kind == .trip }
             .map { wholeDays(from: $0.start, to: lastPhoto(of: $0, byID: byID), calendar: calendar) }
 
+        // An outing only owns its own hours: the rest of its day was at home.
+        let outingTimes = ordered
+            .filter { $0.kind == .outing }
+            .map { outingTime(from: $0.start, to: lastPhoto(of: $0, byID: byID), config: config) }
+
         let pace = ListeningPace(plays: sortedPlays, tripDays: tripDays, now: now, calendar: calendar, config: config)
 
         var facts: [String: EraFacts] = [:]
         var previousHome: (listening: ListeningProfile, clusterID: Int?)?
         var homesLivedIn = Set<Int>()
+        /// Homes an era's title has had the chance to name.
+        var homesNamed = Set<Int>()
 
         for draft in ordered {
             let last = lastPhoto(of: draft, byID: byID)
@@ -118,23 +147,51 @@ nonisolated extension EraFacts {
                     previousListening: nil
                 )
                 let homeName = homeCluster(ofTrip: draft, to: destinations, home: home).flatMap { names[$0] }
-                trip.setPlaces(destinations.compactMap { names[$0] }, home: homeName)
+                trip.setStops(destinations.compactMap { names[$0] }, home: homeName)
+                let preview = EraPreview(of: draft, byID: byID, home: home, config: config)
+                trip.preview = preview
+                trip.preview?.leavesPlacesOut = destinations.contains { id in
+                    !preview.spots.contains { home.cluster(containing: $0)?.id == id }
+                }
                 trip.longestLeg = zip(destinations, destinations.dropFirst())
                     .map { home.clusters[$0].centre.distance(to: home.clusters[$1].centre) }
                     .max()
                 trip.newMusicShare = newMusicShare(of: tripPlays, from: draft.start, to: days.end, library: library, calendar: calendar, config: config)
                 facts[draft.id] = trip
 
+            case .outing:
+                let time = outingTime(from: draft.start, to: last, config: config)
+                var outing = EraFacts(
+                    id: draft.id,
+                    kind: .outing,
+                    start: draft.start,
+                    end: draft.end,
+                    lastPhoto: last,
+                    momentCount: draft.momentIDs.count,
+                    homeChange: nil,
+                    // Its suburb is in `day`.
+                    placeNames: [],
+                    latitude: draft.centre?.latitude,
+                    listening: ListeningProfile(Self.plays(in: time, from: sortedPlays, excluding: [])),
+                    previousListening: nil
+                )
+                outing.preview = EraPreview(of: draft, byID: byID, home: home, config: config)
+                facts[draft.id] = outing
+
             case .home:
                 let interval = DateInterval(start: draft.start, end: max(draft.start, draft.end ?? now))
-                let listening = ListeningProfile(Self.plays(in: interval, from: sortedPlays, excluding: tripDays))
+                let listening = ListeningProfile(Self.plays(in: interval, from: sortedPlays, excluding: tripDays + outingTimes))
                 let clusterID = placeClusters(of: draft, byID: byID, home: home).first
 
                 var change: HomeChange?
                 if draft.startReason == .homeChange, let clusterID {
                     change = homesLivedIn.contains(clusterID) ? .backHome : .newHome
                 }
-                facts[draft.id] = EraFacts(
+                // A one-day era is titled by its suburb, not by home.
+                let isOneDay = DayFacts.isOneDay(draft, byID: byID, calendar: calendar)
+                let isUsualHome = clusterID.map(homesNamed.contains) ?? false
+                if let clusterID, !isOneDay { homesNamed.insert(clusterID) }
+                var season = EraFacts(
                     id: draft.id,
                     kind: .home,
                     start: draft.start,
@@ -142,12 +199,16 @@ nonisolated extension EraFacts {
                     lastPhoto: last,
                     momentCount: draft.momentIDs.count,
                     homeChange: change,
-                    placeNames: clusterID.flatMap { names[$0]?.locality }.map { [$0] } ?? [],
+                    isUsualHome: isUsualHome,
+                    placeNames: [],
                     latitude: draft.centre?.latitude,
                     listening: listening,
                     previousListening: previousHome?.listening,
                     listeningPace: pace?.pace(in: interval)
                 )
+                season.setStops(clusterID.flatMap { names[$0] }.map { [$0] } ?? [], home: nil)
+                season.preview = EraPreview(of: draft, byID: byID, home: home, config: config)
+                facts[draft.id] = season
                 previousHome = (listening, clusterID)
                 if let clusterID { homesLivedIn.insert(clusterID) }
             }
@@ -155,14 +216,39 @@ nonisolated extension EraFacts {
         return drafts.map { facts[$0.id]! }
     }
 
-    /// Sets the names of the era's places, in the order its title mentions
-    /// them. `home` is where the user lived at the time, for a trip.
-    mutating func setPlaces(_ places: [PlaceName], home: PlaceName?) {
-        // Two places can share a town's name.
-        var seen = Set<String>()
-        placeNames = places.map(\.locality).filter { seen.insert($0).inserted }
+    /// Sets what follows from the names of everywhere the era was, whether or
+    /// not its card's photos show it: home, or a trip's stops. `home` is where
+    /// the user lived at the time, for a trip.
+    mutating func setStops(_ stops: [PlaceName], home: PlaceName?) {
+        if kind == .trip {
+            countryAbroad = Self.countryAbroad(of: stops, home: home)
+        } else {
+            areaName = stops.first?.locality
+        }
+    }
 
-        countryAbroad = kind == .trip ? Self.countryAbroad(of: places, home: home) : nil
+    /// Sets the places the title can name, from what looking up the
+    /// `preview`'s spots gave. There are none until every spot has been looked
+    /// up: one that's missing could be somewhere the title doesn't say.
+    mutating func setShownPlaces(_ results: [Coordinate: PlaceLookupResult]) {
+        guard let preview else { return }
+        let isComplete = !preview.spots.contains { results.isMissing($0) }
+        // Newest photo first. Two spots can share a town's name.
+        var seen = Set<String>()
+        let names = isComplete ? preview.spots.compactMap { results[$0]?.name?.locality }.filter { seen.insert($0).inserted } : []
+        let only = names.count == 1 ? names[0] : nil
+
+        switch kind {
+        case .trip: placeNames = names.reversed()
+        case .outing: placeNames = []
+        case .home: placeNames = preview.isAtHome ? [only].compactMap { $0 } : []
+        }
+        // A day out can be in two suburbs, in the order they were visited.
+        day?.place = (1...2).contains(names.count) ? names.reversed().joined(separator: " & ") : nil
+        season?.spot = preview.showsMainSpot ? only : nil
+        let newest = isComplete ? preview.spots.first.flatMap { results[$0]?.name?.locality } : nil
+        season?.visited = preview.visit == .often ? newest : nil
+        spare?.visited = preview.visit == .once ? newest : nil
     }
 
     /// The country all of `places` are in, when `home` is in another one.
@@ -172,15 +258,10 @@ nonisolated extension EraFacts {
         return country
     }
 
-    /// What to call a trip after coming home from it: its country when that's
-    /// abroad, or else its first place.
-    static func tripName(places: [PlaceName], home: PlaceName?) -> String? {
-        countryAbroad(of: places, home: home).map(TemplateNarrator.inSentence(country:)) ?? places.first?.locality
-    }
-
     /// The place clusters whose names the eras need, lowest id first: each
     /// home era's home, each trip's destinations, and where a trip with
-    /// several of them started from.
+    /// several of them started from. Titles don't name these, only what the
+    /// photos on the card show (`EraPreview`).
     static func clustersToName(for drafts: [EraDraft], moments: [PhotoMoment], home: HomeTimeline) -> [Int] {
         let byID = Dictionary(moments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return Set(drafts.flatMap { draft in
@@ -197,13 +278,16 @@ nonisolated extension EraFacts {
         return home.home(on: draft.start)?.id
     }
 
-    /// The place clusters one era's title can mention, in the order it would:
-    /// a home era's home, or a trip's destinations as they were visited.
+    /// The place clusters one era was in: a home era's home, or a trip's
+    /// destinations as they were visited.
     static func placeClusters(of draft: EraDraft, byID: [String: PhotoMoment], home: HomeTimeline) -> [Int] {
         switch draft.kind {
         case .home:
             let id = draft.centre.flatMap(home.cluster(containing:))?.id ?? home.home(on: draft.start)?.id
             return id.map { [$0] } ?? []
+        case .outing:
+            // Its suburb says enough (see `DayFacts.place`).
+            return []
         case .trip:
             return uniqueInOrder(draft.momentIDs.compactMap { byID[$0]?.coordinate.flatMap(home.cluster(containing:))?.id })
         }
@@ -240,6 +324,14 @@ nonisolated extension EraFacts {
 
     private static func lastPhoto(of draft: EraDraft, byID: [String: PhotoMoment]) -> Date {
         draft.momentIDs.last.flatMap { byID[$0]?.end } ?? draft.end ?? draft.start
+    }
+
+    /// When an outing's music was playing: as long around its photos as songs
+    /// match them in full.
+    private static func outingTime(from start: Date, to end: Date, config: EraBuildConfig) -> DateInterval {
+        DateInterval(
+            start: start.addingTimeInterval(-config.matchWindowBefore), end: max(start, end).addingTimeInterval(config.matchWindowAfter)
+        )
     }
 
     /// From midnight on `start`'s day to midnight after `end`'s day.
@@ -297,4 +389,9 @@ nonisolated extension EraFacts {
         var seen = Set<Int>()
         return ids.filter { seen.insert($0).inserted }
     }
+}
+
+nonisolated extension [Coordinate: PlaceLookupResult] {
+    /// Whether `place` still has to be looked up (again).
+    func isMissing(_ place: Coordinate) -> Bool { self[place] == nil || self[place] == .failed }
 }

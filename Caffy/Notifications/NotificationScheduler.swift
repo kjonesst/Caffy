@@ -273,7 +273,7 @@ nonisolated struct NotificationInputs: Sendable {
         var photoDates: [Date] = []
         // Photos without a place can count as home during a trip, so only
         // ones with a place say the user is back.
-        let lastAtHome = all.lazy.filter { $0.kind == .home }
+        let lastAtHome = all.lazy.filter { $0.kind != .trip }
             .flatMap(\.moments)
             .filter { $0.latitude != nil }
             .map(\.date).max()

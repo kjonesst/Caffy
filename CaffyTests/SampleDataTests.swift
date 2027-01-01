@@ -37,13 +37,14 @@ struct SampleDataTests {
         try await SampleData.insert(into: context, now: Self.now, calendar: Self.calendar)
         let saved = try eras()
 
-        #expect(saved.map(\.kind) == [.home, .trip, .home, .home, .trip, .home, .trip])
+        #expect(saved.map(\.kind) == [.home, .trip, .home, .home, .trip, .home, .outing, .trip])
         #expect(saved[1].title == "Four days in Hobart")
         #expect(saved[2].summary == "Chillout takes over from Classic rock.")
         #expect(saved[3].title == "New in Melbourne")
         #expect(saved[4].title.hasSuffix("in Sydney"))
         #expect(saved[5].title == "Back in Sydney")
-        #expect(saved[6].title.hasSuffix("in Melbourne"))
+        #expect(saved[6].title.hasSuffix("in Wollongong"))
+        #expect(saved[7].title.hasSuffix("in Melbourne"))
         #expect(saved.allSatisfy { $0.eraID != nil && $0.playlist != nil })
     }
 
@@ -91,7 +92,7 @@ struct SampleDataTests {
 
         try await SampleData.insertIfNeeded(into: context, now: Self.now, calendar: Self.calendar)
         let saved = try eras()
-        #expect(saved.count == 7)
+        #expect(saved.count == 8)
         #expect(saved.allSatisfy { $0.eraID != nil })
     }
 

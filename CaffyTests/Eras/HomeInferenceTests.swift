@@ -100,6 +100,30 @@ struct HomeInferenceTests {
         #expect(!timeline.isHome(SamplePlace.wollongong.coordinate, on: tripDay))
     }
 
+    /// Places overlap: a suburb can be well inside the home city and still
+    /// nearer the centre of somewhere just outside it.
+    @Test func aSuburbNearHomeIsHomeEvenWhenAnotherPlaceIsNearer() throws {
+        let before = Scenario().live(at: .sydney, days: 30)
+        let home = try #require(before.moments.first?.coordinate)
+        func north(_ metres: Double) -> Coordinate {
+            Coordinate(latitude: home.latitude + metres / 111_000, longitude: home.longitude)
+        }
+        let village = north(35_000)
+        let suburb = north(20_000)
+        let night = Self.noon(after: before)
+        let stay = PhotoMoment(
+            id: "village", start: night, end: night, photoIDs: ["village"], coverID: "village", coverAspectRatio: 1, coordinate: village
+        )
+        let timeline = HomeInference.infer(before.moments + [stay], calendar: before.calendar)
+
+        // The suburb is grouped with the village, but that's not what home is.
+        #expect(timeline.cluster(containing: suburb)?.centre == village)
+        #expect(Self.name(timeline.home(on: night)) == "Sydney")
+        #expect(timeline.isHome(suburb, on: night))
+        #expect(!timeline.isHome(north(27_000), on: night))
+        #expect(!timeline.isHome(village, on: night))
+    }
+
     // MARK: - Moving
 
     @Test func exchangeSemesterBecomesHome() {

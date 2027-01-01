@@ -99,7 +99,9 @@ struct TemplateNarratorTests {
     @Test(arguments: [
         (["Melbourne", "Hobart"], "Melbourne & Hobart"),
         (["Melbourne", "Hobart", "Launceston"], "Melbourne, Hobart & Launceston"),
-        (["Melbourne", "Hobart", "Launceston", "Bruny Island"], "Melbourne, Hobart and more")
+        (["Melbourne", "Hobart", "Launceston", "Ballarat"], "Launceston, Ballarat and more"),
+        // The newest photo's place is the last to go.
+        (["Melbourne", "Hobart", "Launceston", "Bruny Island"], "Bruny Island and more")
     ])
     func multiCityTripsAreNamedByTheirPlaces(places: [String], title: String) {
         #expect(Self.tripTitle(from: Self.date(2026, 2, 9, hour: 18), to: Self.date(2026, 2, 14), places: places) == title)
@@ -194,10 +196,8 @@ struct TemplateNarratorTests {
 
     @Test func aDayIsNamedAfterItsPlaceAndBestClue() {
         var day = DayFacts(
-            weekday: 6, occasion: "Christmas Day", place: "Hobart", scene: .beach, artist: "Overmono", tripName: "Japan"
+            weekday: 6, occasion: "Christmas Day", place: "Hobart", scene: .beach, artist: "Overmono"
         )
-        #expect(Self.dayTitle(day) == "Home from Japan")
-        day.tripName = nil
         #expect(Self.dayTitle(day) == "Christmas Day in Hobart")
         day.occasion = nil
         #expect(Self.dayTitle(day) == "A beach day in Hobart")
@@ -302,6 +302,25 @@ struct TemplateNarratorTests {
         season.song = nil
         #expect(Self.seasonTitle(season) == "Autumn in Sydney")
         #expect(Self.seasonTitle(nil) == "Autumn in Sydney")
+    }
+
+    /// Home's name is news once. Then the era is about what was different.
+    @Test func aUsualHomeIsLeftOut() {
+        func title(_ season: SeasonFacts, homeChange: EraFacts.HomeChange? = nil) -> String {
+            var facts = Self.facts(from: Self.date(2026, 4, 1), to: Self.date(2026, 5, 20), places: ["Cannington"], homeChange: homeChange)
+            facts.isUsualHome = true
+            facts.areaName = "Cannington"
+            facts.season = season
+            return Self.narrator.title(for: facts)
+        }
+        #expect(title(SeasonFacts(artist: "Radiohead")) == "Autumn with Radiohead")
+        #expect(title(SeasonFacts(genre: "Dance")) == "A dance autumn")
+        #expect(title(SeasonFacts()) == "Autumn at home")
+        #expect(title(SeasonFacts(spot: "Cannington")) == "Autumn at home")
+        // Somewhere else is still worth saying, and so is moving back.
+        #expect(title(SeasonFacts(spot: "Burswood")) == "Autumn in Burswood")
+        #expect(title(SeasonFacts(artist: "Radiohead", visited: "Dunsborough")) == "Autumn and Dunsborough days")
+        #expect(title(SeasonFacts(artist: "Radiohead"), homeChange: .backHome) == "Back in Cannington")
     }
 
     @Test func aSeasonWithoutAPlaceIsNamedAfterItsMusic() {

@@ -44,9 +44,10 @@ struct EraNamingTests {
         defaults: UserDefaults? = nil,
         dayNamer: (any PlaceNamer)? = nil,
         classifier: (any SceneClassifier)? = nil,
-        config: EraBuildConfig = .standard
+        config: EraBuildConfig = .standard,
+        leavingOut: Set<String> = []
     ) -> LibrarySync {
-        let photos = scenario.moments.flatMap { moment in
+        let photos = scenario.moments.filter { !leavingOut.contains($0.photoIDs[0]) }.flatMap { moment in
             moment.photoIDs.enumerated().map { index, id in
                 PhotoItem(id: id, creationDate: moment.start.addingTimeInterval(Double(index) * 5 * 60), coordinate: moment.coordinate)
             }
@@ -197,6 +198,45 @@ struct EraNamingTests {
         #expect(trip.title == "Kept")
     }
 
+    // MARK: - The photos on the card
+
+    /// Every place a title names is where photos on its card were taken.
+    @Test func titlesOnlyNamePlacesTheirPhotosShow() async throws {
+        let places = [SamplePlace.sydney, .melbourne, .hobart, .wollongong]
+        for scenario in [Self.scenario, Self.loneDays, Self.dayTrips, Self.repeated] {
+            let container = try Self.makeContainer()
+            await makeSync(SamplePlaceNamer(), in: container.mainContext, scenario: scenario).sync()
+            for era in try eras(in: container.mainContext) {
+                let shown = era.momentsNewestFirst.prefix(Era.cardPhotoLimit)
+                for place in places where era.title.contains(place.name) {
+                    #expect(shown.contains { moment in
+                        guard let latitude = moment.latitude, let longitude = moment.longitude else { return false }
+                        return Coordinate(latitude: latitude, longitude: longitude).distance(to: place.coordinate) < 25_000
+                    }, "“\(era.title)” shows nothing from \(place.name)")
+                }
+            }
+        }
+    }
+
+    /// Photos can join or leave an era after it froze: deleted, or Caffy is
+    /// given the whole library after only some of it.
+    @Test func aFrozenTitleIsWrittenAgainWhenItsCardShowsOtherPhotos() async throws {
+        // The season ends with a day in Wollongong, which is on its card.
+        await makeSync(SamplePlaceNamer(), scenario: Self.dayTrips).sync()
+        let season = try #require(try eras().first)
+        let trip = try #require(try eras().first { $0.kind == .trip })
+        try #require(season.isFrozen && season.title.hasSuffix(" and Wollongong days"))
+        trip.title = "Kept"
+        try context.save()
+
+        let last = season.momentsNewestFirst.prefix(3).compactMap(\.momentID)
+        await makeSync(SamplePlaceNamer(), scenario: Self.dayTrips, leavingOut: Set(last)).sync()
+        #expect(season.isFrozen)
+        #expect(!season.title.contains("Wollongong"))
+        // An era showing the same photos keeps its title.
+        #expect(trip.title == "Kept")
+    }
+
     // MARK: - Writing frozen titles again, once
 
     @Test func frozenErasAreRenamedOnceAndOnlyTheirTitlesChange() async throws {
@@ -287,13 +327,16 @@ struct EraNamingTests {
         await online.sync()
         await online.erasNamed()
         #expect(days[0].title.hasSuffix("day in Sydney"))
-        #expect(days[1].title == "Home from Hobart")
+        // Never after the trip before it: none of its photos is from there.
+        #expect(days[1].title.hasSuffix("day in Sydney"))
         #expect(days.allSatisfy { $0.hasUnknownPlaces == false })
     }
 
     @Test func whatThePhotosShowNamesALoneDay() async throws {
         await makeSync(SamplePlaceNamer(), scenario: Self.loneDays, classifier: FixedClassifier(scenes: [.beach])).sync()
-        #expect(try oneDayEras().map(\.title) == ["A beach day in Sydney", "Home from Hobart"])
+        let titles = try oneDayEras().map(\.title)
+        #expect(titles.first == "A beach day in Sydney")
+        #expect(titles.allSatisfy { !$0.contains("Hobart") })
     }
 
     @Test func onlyFrozenLoneDaysAreRenamedAndOnlyOnce() async throws {
@@ -340,13 +383,13 @@ struct EraNamingTests {
 
     // MARK: - Seasons
 
-    /// A finished season in Sydney with two days in Wollongong, and a trip.
+    /// A finished season in Sydney with two days in Wollongong, the last of
+    /// them its newest photos, and a trip.
     private nonisolated static let dayTrips = Scenario()
         .live(at: .sydney, days: 20)
         .dayTrip(to: .wollongong)
-        .live(at: .sydney, days: 15)
+        .live(at: .sydney, days: 30)
         .dayTrip(to: .wollongong)
-        .live(at: .sydney, days: 15)
         .gap(days: 40)
         .trip(to: .hobart, nights: 4)
         .gap(days: 40)
@@ -385,7 +428,8 @@ struct EraNamingTests {
         await sync.sync()
         await sync.erasNamed()
         let season = try #require(try eras().first)
-        #expect(season.isFrozen && season.title.hasSuffix(" in Sydney"))
+        // Home's name is known, but not yet whether the photos are from there.
+        #expect(season.isFrozen && !season.title.contains("Sydney"))
         #expect(season.hasUnknownPlaces == true)
 
         await dayNamer.goOnline()
@@ -411,6 +455,42 @@ struct EraNamingTests {
         for place in [SamplePlace.sydney, .wollongong] {
             #expect(lookups.contains { $0.distance(to: place.coordinate) < 25_000 })
         }
+    }
+
+    /// Two and a half years in one home, with long gaps between photos and
+    /// different music each time.
+    @Test func homeIsNamedOnceHoweverManySeasonsThereAre() async throws {
+        var life = Scenario()
+        for (artist, genre) in [("Kygo", "Dance"), ("Chicane", "Trance"), ("Radiohead", "Alternative"), ("Four Tet", "Electronic"), ("Kygo", "Dance")] {
+            life = life.listen(to: artist, genre: genre).live(at: .sydney, days: 60).gap(days: 120)
+        }
+        await makeSync(SamplePlaceNamer(), scenario: life).sync()
+        let titles = try eras().map(\.title)
+        #expect(titles.count == 5 && Set(titles).count == 5)
+        #expect(titles.count { $0.contains("Sydney") } == 1)
+        #expect(titles[0].contains("Sydney"))
+    }
+
+    @Test func aSpotIsOnlyNamedWhenItChanges() {
+        let life = Scenario().live(at: .sydney, days: 200)
+        let home = HomeInference.infer(life.moments, calendar: life.calendar)
+        let flat = SamplePlace.sydney.coordinate
+        let newFlat = SamplePlace.sydney.offset(north: 0, east: 9_000)
+        var byID: [String: PhotoMoment] = [:]
+        let drafts = [flat, flat, newFlat, newFlat, flat].enumerated().map { season, place in
+            let moments = (0..<4).map { day in
+                let start = life.start.addingTimeInterval(Double(season * 40 + day) * 86_400 + 43_200)
+                let id = "\(season)-\(day)"
+                return PhotoMoment(id: id, start: start, end: start, photoIDs: [id], coverID: id, coverAspectRatio: 1, coordinate: place)
+            }
+            moments.forEach { byID[$0.id] = $0 }
+            return EraDraft(
+                id: "\(season)", kind: .home, momentIDs: moments.map(\.id), start: moments[0].start, end: moments[3].end,
+                centre: flat, startReason: .maxLength
+            )
+        }
+        let spots = SeasonFacts.newSpots(of: drafts, byID: byID, home: home, calendar: life.calendar)
+        #expect(spots == ["0": flat, "2": newFlat, "4": flat])
     }
 
     @Test func onlyFrozenSeasonsAreRenamedAndOnlyOnce() async throws {

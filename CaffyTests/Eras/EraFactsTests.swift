@@ -21,10 +21,15 @@ struct EraFactsTests {
         let home = HomeInference.infer(scenario.moments, calendar: scenario.calendar)
         let drafts = EraSegmenter.segment(scenario.moments, plays: scenario.plays, home: home, now: scenario.now, calendar: scenario.calendar)
         let names = await EraFacts.knownPlaces(for: drafts, moments: scenario.moments, home: home, namer: namer).names
-        let facts = EraFacts.make(
+        var facts = EraFacts.make(
             for: drafts, moments: scenario.moments, plays: scenario.plays,
             home: home, names: names, now: scenario.now, calendar: scenario.calendar
         )
+        for index in facts.indices {
+            var shown: [Coordinate: PlaceLookupResult] = [:]
+            for spot in facts[index].preview?.spots ?? [] { shown[spot] = await namer.known(spot) }
+            facts[index].setShownPlaces(shown)
+        }
         let narrator = TemplateNarrator(calendar: scenario.calendar, now: scenario.now)
         return Built(home: home, drafts: drafts, facts: facts, content: facts.map(narrator.content(for:)))
     }
@@ -110,7 +115,7 @@ struct EraFactsTests {
 
         #expect(built.facts.count == 2)
         #expect(built.facts[1].previousListening == built.facts[0].listening)
-        #expect(built.titles == ["Sydney with Tame Impala", "Sydney with Fred again.."])
+        #expect(built.titles == ["Sydney with Tame Impala", "Fred again.. on repeat"])
         #expect(built.content[1].summary == "Electronic takes over from Psychedelic.")
     }
 
@@ -194,7 +199,8 @@ struct EraFactsTests {
 
         let abroad = try await trip(["Sydney": "Australia", "Melbourne": "Japan", "Hobart": "Japan"])
         #expect(abroad.countryAbroad == "Japan")
-        #expect(abroad.placeNames == ["Melbourne", "Hobart"])
+        // The five newest photos are all from the second stop.
+        #expect(abroad.placeNames == ["Hobart"])
         // Melbourne to Hobart is about 600 km.
         #expect(try #require(abroad.longestLeg) > 550_000)
         #expect(try await trip(["Sydney": "Japan", "Melbourne": "Japan", "Hobart": "Japan"]).countryAbroad == nil)
@@ -203,12 +209,103 @@ struct EraFactsTests {
     }
 
     @Test func twoPlacesWithOneNameCountOnce() {
-        var facts = EraFacts(
-            id: "m1", kind: .trip, start: .now, end: nil, lastPhoto: .now, momentCount: 1, homeChange: nil, placeNames: [],
-            latitude: nil, listening: ListeningProfile([]), previousListening: nil
+        let (facts, _) = Self.shown(.trip, ["Hobart", "Perth", "Hobart"])
+        // The newest photo's place is last.
+        #expect(facts.placeNames == ["Perth", "Hobart"])
+    }
+
+    // MARK: - Only what the card's photos show
+
+    /// An era in and around Sydney with one photo in each of these places,
+    /// oldest first, far enough apart to be different spots.
+    private static func shown(
+        _ kind: EraKind, _ names: [String?], known: Bool = true, away: Set<String> = [], change: (inout EraFacts) -> Void = { _ in }
+    ) -> (facts: EraFacts, title: String) {
+        let life = Scenario().live(at: .sydney, days: 60)
+        let home = HomeInference.infer(life.moments, calendar: life.calendar)
+        var byID: [String: PhotoMoment] = [:]
+        var results: [Coordinate: PlaceLookupResult] = [:]
+        for (index, name) in names.enumerated() {
+            let isAway = name.map(away.contains) ?? false
+            let place = SamplePlace.sydney.offset(north: isAway ? 90_000 : 0, east: Double(index) * 2_500 - 5_000)
+            let start = life.start.addingTimeInterval(Double(index + 1) * 86_400)
+            byID["\(index)"] = PhotoMoment(
+                id: "\(index)", start: start, end: start, photoIDs: ["\(index)"], coverID: "\(index)", coverAspectRatio: 1, coordinate: place
+            )
+            if known || index > 0 { results[place] = name.map { .found(PlaceName(locality: $0)) } ?? .notFound }
+        }
+        let ids = names.indices.map(String.init)
+        let draft = EraDraft(
+            id: "0", kind: kind, momentIDs: ids, start: byID["0"]!.start, end: byID[ids.last!]!.end.addingTimeInterval(40 * 86_400),
+            centre: SamplePlace.sydney.coordinate, startReason: .firstMoment
         )
-        facts.setPlaces([PlaceName(locality: "Hobart"), PlaceName(locality: "Perth"), PlaceName(locality: "Hobart")], home: nil)
-        #expect(facts.placeNames == ["Hobart", "Perth"])
+        var facts = EraFacts(
+            id: "0", kind: kind, start: draft.start, end: draft.end, lastPhoto: draft.end!, momentCount: 10, homeChange: nil,
+            placeNames: [], latitude: -33.87, listening: ListeningProfile([]), previousListening: nil
+        )
+        facts.preview = EraPreview(of: draft, byID: byID, home: home)
+        change(&facts)
+        facts.setShownPlaces(results)
+        return (facts, TemplateNarrator(calendar: life.calendar, now: life.now).title(for: facts))
+    }
+
+    @Test func aHomeErasPlaceIsOnlyNamedWhenEveryPhotoIsFromThere() {
+        #expect(Self.shown(.home, ["Newtown", "Newtown", "Newtown"]).title == "Summer in Newtown")
+        #expect(Self.shown(.home, ["Newtown", "Manly"]).title == "Summer at home")
+        // Only the five newest are on the card.
+        #expect(Self.shown(.home, ["Manly"] + Array(repeating: "Newtown", count: 5)).title == "Summer in Newtown")
+        // The area around home has a name too, but the photos aren't from it.
+        let moved = Self.shown(.home, ["Newtown", "Manly"]) { $0 = $0.moved(to: "Sydney") }
+        #expect(moved.title == "A new home")
+    }
+
+    @Test func somewhereElseIsOnlyNamedWhenTheNewestPhotoShowsIt() {
+        func title(_ names: [String], _ visit: EraPreview.Visit?) -> String {
+            Self.shown(.home, names, away: ["Wollongong"]) {
+                $0.season = SeasonFacts()
+                $0.preview?.visit = visit
+            }.title
+        }
+        #expect(title(["Newtown", "Wollongong"], .often) == "Summer and Wollongong days")
+        #expect(title(["Wollongong", "Newtown"], nil) == "Summer at home")
+    }
+
+    @Test func nothingIsNamedUntilEverySpotHasBeenLookedUp() {
+        #expect(Self.shown(.home, ["Manly", "Newtown"], known: false).facts.placeNames.isEmpty)
+        #expect(Self.shown(.trip, ["Manly", "Newtown"], known: false).facts.placeNames.isEmpty)
+        // One with no town, such as out at sea, doesn't count.
+        #expect(Self.shown(.home, [nil, "Newtown"]).facts.placeNames == ["Newtown"])
+    }
+
+    @Test func aDayCanBeInTwoSuburbsButNotThree() {
+        func place(_ names: [String]) -> String? { Self.shown(.outing, names) { $0.day = DayFacts() }.facts.day?.place }
+        #expect(place(["Manly"]) == "Manly")
+        #expect(place(["Manly", "Newtown"]) == "Manly & Newtown")
+        #expect(place(["Manly", "Newtown", "Glebe"]) == nil)
+    }
+
+    @Test func aTripSaysThereWasMoreThanItsPhotosShow() {
+        func title(_ names: [String], country: String? = nil) -> String {
+            Self.shown(.trip, names) {
+                $0.preview?.leavesPlacesOut = true
+                $0.countryAbroad = country
+            }.title
+        }
+        #expect(title(["Kochi", "Kochi"]) == "Kochi and more")
+        #expect(title(["Munnar", "Kochi"]) == "Munnar, Kochi and more")
+        #expect(title(["Kochi"], country: "India").hasSuffix(" in India"))
+    }
+
+    @Test func aTripsPreviewKnowsWhatItLeavesOut() async throws {
+        func trip(hobartNights: Int) async throws -> EraFacts {
+            let scenario = Scenario()
+                .live(at: .sydney, days: 30).trip(to: .melbourne, nights: 2).trip(to: .hobart, nights: hobartNights).live(at: .sydney, days: 21)
+            return try #require(await Self.build(scenario).facts.first { $0.kind == .trip })
+        }
+        // Three photos a day: the newest five are all from a longer stay.
+        let long = try await trip(hobartNights: 2)
+        #expect(long.placeNames == ["Hobart"])
+        #expect(long.preview?.leavesPlacesOut == true)
     }
 
     @Test func aTripKnowsHowMuchOfItsMusicWasNew() async throws {
@@ -300,5 +397,18 @@ struct EraFactsTests {
         let first = await Self.build(Self.weekendAway)
         let second = await Self.build(Self.weekendAway)
         #expect(first.content == second.content)
+    }
+}
+
+private extension EraFacts {
+    /// The same era, started by moving to `area`.
+    func moved(to area: String) -> EraFacts {
+        var moved = EraFacts(
+            id: id, kind: kind, start: start, end: end, lastPhoto: lastPhoto, momentCount: momentCount, homeChange: .newHome,
+            placeNames: [], latitude: latitude, listening: listening, previousListening: nil
+        )
+        moved.preview = preview
+        moved.areaName = area
+        return moved
     }
 }

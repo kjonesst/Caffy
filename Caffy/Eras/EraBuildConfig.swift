@@ -49,10 +49,59 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
     /// belong to separate trips. People photograph a trip at least every few
     /// days, so a longer silence most likely means they went home.
     var maxTripGap: TimeInterval = 4 * 24 * 60 * 60
+    /// The same, when both photos are from one place at least
+    /// `farTripDistance` from home: going home and back in between is
+    /// much less likely than from somewhere nearby.
+    var maxFarTripGap: TimeInterval = 10 * 24 * 60 * 60
     /// A trip holding the newest photo is still "now" for this long after it.
     var currentTripWindow: TimeInterval = 24 * 60 * 60
     /// Photos dated more than this after `now` (a wrong camera clock) are ignored.
     var futureTolerance: TimeInterval = 24 * 60 * 60
+
+    // MARK: - Which trips are eras
+
+    /// A stay of at most `familiarMaxNights` somewhere the user has stayed at
+    /// least `familiarMinStays` times in the `familiarWindow` before it is
+    /// part of life at home, not a trip: a partner's or their parents' place.
+    /// A longer one, like Christmas there, is still a trip.
+    var familiarMaxNights: Int = 3
+    var familiarMinStays: Int = 3
+    var familiarWindow: TimeInterval = 120 * 24 * 60 * 60
+    /// An overnight stay is an era when its score is at least this. Distance,
+    /// nights and novelty each count from 0 to 1, times their weight. See
+    /// `PlaceHistory.isTrip(_:)`.
+    var minTripScore: Double = 0.3
+    var tripDistanceWeight: Double = 0.4
+    var tripNightsWeight: Double = 0.3
+    var tripNoveltyWeight: Double = 0.3
+    /// How far from home counts as fully far, in metres, and how many nights
+    /// as fully long.
+    var farTripDistance: Double = 300_000
+    var longTripNights: Int = 3
+    /// Novelty is 1 the first time somewhere within this long, then 1/2, 1/3…
+    var noveltyWindow: TimeInterval = 365 * 24 * 60 * 60
+    /// A stay is in one place when at least this share of its moments are.
+    var onePlaceShare: Double = 0.75
+
+    // MARK: - Outings: a day out as an era of its own
+
+    /// An outing's photos are all more than this many metres from every
+    /// everyday spot. There's no upper limit: a day trip is an outing too.
+    var outingMinDistance: Double = 3_000
+    /// An outing needs this many photos, taken over at least this long, so a
+    /// quick errand isn't one.
+    var outingMinPhotos: Int = 4
+    var outingMinLength: TimeInterval = 45 * 60
+    /// And this much music near it: the sum of its plays' weights, as
+    /// `MusicMatcher` weighs them. Without music an era is never shown, and
+    /// its photos would only go missing from the home era.
+    var outingMinPlays: Double = 3
+    /// A spot is part of everyday life with photos from this many days in
+    /// this long before (about weekly)…
+    var everydayMinDays: Int = 6
+    var everydayWindow: TimeInterval = 90 * 24 * 60 * 60
+    /// …or, for somewhere new, with this share of the days around it.
+    var everydayMainShare: Double = 1.0 / 3
 
     // MARK: - Segment: era boundaries
 
@@ -75,9 +124,32 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
     /// How much the length of the photo gap counts when scoring a candidate
     /// cut (a gap of `longGap` counts fully).
     var gapWeight: Double = 0.2
+    /// How much a change in everyday places counts when scoring a candidate
+    /// cut. Half of life moving (see `PlaceHistory.change`) is enough alone,
+    /// and less is when the music changed as well.
+    var placeChangeWeight: Double = 1.2
+    /// How many days on each side of a candidate cut are compared to measure
+    /// a change in places. Longer than `musicWindow`, because there are far
+    /// fewer photos than plays.
+    var placeWindow: TimeInterval = 42 * 24 * 60 * 60
+    /// Each side needs located photos from at least this many days before a
+    /// change in places can count.
+    var placeChangeMinDays: Int = 8
+    /// Photos within this many metres of each other are in the same spot
+    /// (about a suburb).
+    var spotRadius: Double = 2_000
+    /// A spot is a regular one with photos from this many days, and this
+    /// share of the days with photos.
+    var regularSpotMinDays: Int = 5
+    var regularSpotMinShare: Double = 0.25
+    /// A regular spot is gone when its share drops to this much of what it was.
+    var goneSpotShare: Double = 0.25
+    /// A smaller change than this is no change. With few photos, which spots
+    /// look regular shifts a little by chance.
+    var minPlaceChange: Double = 0.3
     /// A candidate cut scoring at least this much is made even when the era
     /// isn't too long yet. Gaps alone can reach at most `gapWeight`, so only
-    /// a clear change in music gets here.
+    /// a clear change in music or places gets here.
     var strongCutScore: Double = 0.6
     /// When an era is too long and must be cut, how much a cut that leaves
     /// the earlier part close to `targetEraLength` is preferred. Without it,
@@ -180,8 +252,6 @@ nonisolated struct EraBuildConfig: Sendable, Equatable {
     /// A trip's music is "all new" when at least this share of its plays are
     /// songs added to the library for it or during it.
     var newMusicShare: Double = 0.8
-    /// A one-day era this soon after a trip's last photo is "Home from" it.
-    var afterTripWindow: TimeInterval = 2 * 24 * 60 * 60
     /// An artist needs at least this many of a one-day era's songs, and
     /// `dayArtistShare` of them, to be in its title. Two of five songs isn't
     /// a day "with" someone.

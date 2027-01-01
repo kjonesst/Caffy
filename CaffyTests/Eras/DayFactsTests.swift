@@ -87,28 +87,6 @@ struct DayFactsTests {
         #expect(DayFacts.artist(of: Self.songs("Air", "Bonobo", "Bonobo", "Air", "Air", "Bonobo"), credits: []) == "Air")
     }
 
-    // MARK: - Trips
-
-    @Test func aTripCountsByWhenItEndedNotByThePhotosLeft() {
-        func draft(_ kind: EraKind, from start: Date, to end: Date) -> EraDraft {
-            EraDraft(id: "\(kind)", kind: kind, momentIDs: ["gone"], start: start, end: end, centre: nil, startReason: .trip)
-        }
-        let trip = draft(.trip, from: Self.date(2026, 3, 2), to: Self.date(2026, 3, 5))
-        func before(_ day: Int) -> EraDraft? {
-            DayFacts.tripBefore(draft(.home, from: Self.date(2026, 3, day), to: Self.date(2026, 3, day)), in: [trip])
-        }
-        #expect(before(6) == trip)
-        #expect(before(8) == nil)
-        #expect(before(4) == nil)
-    }
-
-    @Test func aTripAbroadIsCalledByItsCountryEvenWithOneStop() {
-        let home = PlaceName(locality: "Sydney", country: "Australia")
-        #expect(EraFacts.tripName(places: [PlaceName(locality: "Tokyo", country: "Japan")], home: home) == "Japan")
-        #expect(EraFacts.tripName(places: [PlaceName(locality: "Hobart", country: "Australia")], home: home) == "Hobart")
-        #expect(EraFacts.tripName(places: [], home: home) == nil)
-    }
-
     @Test func guestsCountForTheArtistButDuosStayWhole() {
         let credits: Set = ["Bonobo", "Above & Beyond", "Bonobo & Rhye"]
         #expect(DayFacts.artist(of: Self.songs("Bonobo & Rhye", "Bonobo", "Bonobo"), credits: credits) == "Bonobo")

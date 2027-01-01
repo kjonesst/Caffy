@@ -13,7 +13,8 @@ nonisolated struct SpareClues: Equatable, Sendable {
     /// The playlist's biggest genre. Always one of `SeasonFacts.genrePhrases`.
     var genre: String?
     /// Somewhere away from home the user went, if only for a day. `nil` when
-    /// it's in `SeasonFacts.visited`, or its name isn't known yet.
+    /// it's in `SeasonFacts.visited`, the newest photo isn't from there, or its
+    /// name isn't known yet.
     var visited: String?
 
     var genrePhrase: String? { SeasonFacts(genre: genre).genrePhrase }

@@ -263,7 +263,7 @@ final class LibrarySync {
         let narrator = TemplateNarrator(calendar: calendar, now: now(), config: pipeline.config)
         var results: [Coordinate: PlaceLookupResult] = [:]
         // Looked up apart from the rest, so they're remembered apart too.
-        var ownResults: [Coordinate: PlaceLookupResult] = [:]
+        var shownResults: [Coordinate: PlaceLookupResult] = [:]
         for era in unnamedEras.reversed() {
             for place in era.lookups where results[place] == nil {
                 let result = await pipeline.namer.lookUp(place)
@@ -272,14 +272,14 @@ final class LibrarySync {
                 guard !Task.isCancelled else { return }
                 results[place] = result
             }
-            for place in era.ownPlaces where ownResults[place] == nil {
+            for place in era.shown where shownResults[place] == nil {
                 let result = await pipeline.placeNamerForDays.lookUp(place)
                 guard !Task.isCancelled else { return }
-                ownResults[place] = result
+                shownResults[place] = result
             }
-            let hasUnknownPlaces = era.hasUnknownPlaces(in: results, ownResults: ownResults)
+            let hasUnknownPlaces = era.hasUnknownPlaces(in: results, shownResults: shownResults)
             var titles = eraTitles
-            era.name(in: &titles, from: results, ownResults: ownResults, narrator: narrator)
+            era.name(in: &titles, from: results, shownResults: shownResults, narrator: narrator)
             let before = eraTitles.unique(narrator: narrator)
             let changed = titles.unique(narrator: narrator).filter { before[$0.key] != $0.value }
             // Even with no title changed: the places now have names.

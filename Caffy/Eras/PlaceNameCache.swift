@@ -46,8 +46,8 @@ actor PlaceNameCache {
         URL.applicationSupportDirectory.appending(path: "PlaceNames.json")
     }
 
-    /// Where the places of one-day eras are kept: the suburb a day was spent
-    /// in, not the city around it. Apart from the others, so those suburbs
+    /// Where the places titles name are kept: the suburbs the photos on eras'
+    /// cards were taken in, not the city around them. Apart from the others, so those suburbs
     /// don't count as more places the user has been (see `PlaceNames`).
     nonisolated static var dayFileURL: URL {
         URL.applicationSupportDirectory.appending(path: "DayPlaceNames.json")

@@ -212,7 +212,7 @@ private func previewContainer(count: Int) -> ModelContainer {
     let container = try! CaffyStore.makeContainer(inMemory: true)
     let names = [
         "Spring at home · 2026", "Three days in Melbourne · Sep 2026",
-        "Home from Japan with Bonobo and Khruangbin · Mar 2025", "A beach day in Hobart · 2025"
+        "Five days in Japan with Bonobo and Khruangbin · Mar 2025", "A beach day in Hobart · 2025"
     ]
     for index in 0..<count {
         container.mainContext.insert(PublishedPlaylistRecord(eraID: "e\(index)", link: PlaylistLink(

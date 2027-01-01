@@ -23,7 +23,7 @@ enum SampleData {
     /// 2. Chillout takes over.
     /// 3. A move to Melbourne with drum & bass, an album added whole, and a
     ///    weekend back in Sydney.
-    /// 4. Back in Sydney with trance, a day trip to Wollongong and a
+    /// 4. Back in Sydney with trance, a day out in Wollongong and a
     ///    weekend in Melbourne, up to today.
     ///
     /// The same `now` day and calendar always give the same library.

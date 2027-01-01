@@ -1,50 +1,65 @@
 import Foundation
 
-/// Splits moments into eras: overnight trips, and season-sized stretches of
-/// life at home around them.
+/// Splits moments into eras: overnight trips, days out, and season-sized
+/// stretches of life at home around them.
 ///
 /// A pure function: the same moments, home timeline and `now` always give
 /// the same eras.
 ///
 /// 1. **Label** each moment home or away using the home timeline. A moment
 ///    without a location takes the label of the nearest located moment within
-///    `unlocatedInheritWindow`, and otherwise counts as home.
+///    `unlocatedInheritWindow`. Otherwise nothing is known about it, and it
+///    goes with whatever is around it.
 /// 2. **Trips:** each run of away moments (split where two are more than
-///    `maxTripGap` apart) that crosses `overnightCutoffHour` becomes a trip
-///    era. Runs that don't are day trips and stay in the home era.
-/// 3. **Home stretches:** the remaining moments, cut wherever there's a gap
-///    of at least `longGap` with no photos at all, or home moved. Trips sit
-///    inside a home era's dates without breaking it.
-/// 4. **Soft cuts** keep home eras season-sized. Every change of day between
-///    two home moments is a candidate, scored by the photo gap and by how
-///    much the music changed (`musicWindow` either side, trips left out).
+///    `maxTripGap` apart, or `maxFarTripGap` for one faraway place) that
+///    crosses `overnightCutoffHour` becomes a trip era, if it stands out
+///    enough (`PlaceHistory.isTrip`). One that doesn't stays in the home era.
+/// 3. **Outings:** a stretch of one day spent away from every everyday spot,
+///    with enough photos and music to say something, becomes an outing era,
+///    whether it's across town or a day trip. Others stay in the home era.
+/// 4. **Home stretches:** the remaining moments, cut wherever there's a gap
+///    of at least `longGap` with no photos at all, or home moved. Trips and
+///    outings sit inside a home era's dates without breaking it.
+/// 5. **Soft cuts** keep home eras season-sized. Every change of day between
+///    two home moments is a candidate, scored by the photo gap, by how much
+///    the music changed (`musicWindow` either side, trips and outings left
+///    out) and by how much everyday places did (`placeWindow` either side).
 ///    A candidate scoring at least `strongCutScore` is cut when both sides
 ///    stay at least `minEraLength` long. Then any era still longer than
 ///    `maxEraLength` is cut at its best candidate, preferring one that
 ///    leaves the earlier part near `targetEraLength`.
 nonisolated enum EraSegmenter {
+    /// `places` is where the user has been over the whole library, which can
+    /// go back further than `moments`. Made from `moments` when left out.
     static func segment(
         _ moments: [PhotoMoment],
         plays: [ListeningEvent] = [],
         home: HomeTimeline,
+        places: PlaceHistory? = nil,
         now: Date,
         calendar: Calendar,
         config: EraBuildConfig = .standard
     ) -> [EraDraft] {
-        let latestAllowed = now.addingTimeInterval(config.futureTolerance)
-        let sorted = moments
-            .filter { $0.start <= latestAllowed }
-            .sorted { ($0.start, $0.id) < ($1.start, $1.id) }
+        let sorted = usable(moments, now: now, config: config)
         guard !sorted.isEmpty else { return [] }
+        let places = places ?? PlaceHistory(sorted, home: home, now: now, calendar: calendar, config: config)
 
-        let isAway = awayLabels(of: sorted, home: home, config: config)
-        let tripRuns = awayRuns(in: sorted, isAway: isAway, config: config)
-            .filter { crossesNight(sorted[$0.first!], sorted[$0.last!], calendar: calendar, config: config) }
-
-        var inTrip = Array(repeating: false, count: sorted.count)
-        for run in tripRuns {
-            for index in run { inTrip[index] = true }
+        var tripRuns: [[Int]] = []
+        // Moments in an era of their own, and ones that can't be an outing.
+        var isApart = Array(repeating: false, count: sorted.count)
+        var isOvernight = isApart
+        for run in awayRuns(in: sorted, home: home, config: config) {
+            let stay = PlaceHistory.Stay(run.map { sorted[$0] }, home: home, calendar: calendar, config: config)
+            guard stay.nights > 0 else { continue }
+            let isTrip = places.isTrip(stay)
+            if isTrip { tripRuns.append(run) }
+            for index in run {
+                isApart[index] = isTrip
+                isOvernight[index] = true
+            }
         }
+        let outingRuns = outings(in: sorted, excluding: isOvernight, plays: plays, places: places, calendar: calendar, config: config)
+        for index in outingRuns.joined() { isApart[index] = true }
 
         // Number the stretches between long gaps, counting every moment.
         var gapGroup = Array(repeating: 0, count: sorted.count)
@@ -70,10 +85,23 @@ nonisolated enum EraSegmenter {
             ))
         }
 
-        let tripTimes = tripRuns.map { DateInterval(start: sorted[$0.first!].start, end: sorted[$0.last!].end) }
-        let music = MusicIndex(plays, excludingTrips: tripTimes, calendar: calendar)
-        let homeEras = homeStretches(in: sorted, inTrip: inTrip, gapGroup: gapGroup, home: home)
-            .flatMap { softCuts($0, moments: sorted, music: music, calendar: calendar, config: config) }
+        for run in outingRuns {
+            let outing = run.map { sorted[$0] }
+            drafts.append(EraDraft(
+                id: outing[0].id,
+                kind: .outing,
+                momentIDs: outing.map(\.id),
+                start: outing[0].start,
+                end: outing.last!.end,
+                centre: MomentGrouper.representativeCoordinate(of: outing.compactMap(\.coordinate)),
+                startReason: .outing
+            ))
+        }
+
+        let apartTimes = (tripRuns + outingRuns).map { DateInterval(start: sorted[$0.first!].start, end: sorted[$0.last!].end) }
+        let music = MusicIndex(plays, excluding: apartTimes, calendar: calendar)
+        let homeEras = homeStretches(in: sorted, isApart: isApart, gapGroup: gapGroup, home: home)
+            .flatMap { softCuts($0, moments: sorted, music: music, places: places, calendar: calendar, config: config) }
 
         for (position, stretch) in homeEras.enumerated() {
             let stretchMoments = stretch.indices.map { sorted[$0] }
@@ -97,8 +125,18 @@ nonisolated enum EraSegmenter {
 
     // MARK: - Labels
 
-    /// Whether each moment (in time order) is away from home.
-    private static func awayLabels(of moments: [PhotoMoment], home: HomeTimeline, config: EraBuildConfig) -> [Bool] {
+    /// The moments eras are made from, oldest first: all but the ones dated
+    /// too far in the future.
+    static func usable(_ moments: [PhotoMoment], now: Date, config: EraBuildConfig) -> [PhotoMoment] {
+        let latestAllowed = now.addingTimeInterval(config.futureTolerance)
+        return moments
+            .filter { $0.start <= latestAllowed }
+            .sorted { ($0.start, $0.id) < ($1.start, $1.id) }
+    }
+
+    /// Whether each moment (in time order) is away from home, or `nil` when
+    /// there's no telling.
+    private static func awayLabels(of moments: [PhotoMoment], home: HomeTimeline, config: EraBuildConfig) -> [Bool?] {
         let located: [Bool?] = moments.map { moment in
             moment.coordinate.map { !home.isHome($0, on: moment.start) }
         }
@@ -127,45 +165,80 @@ nonisolated enum EraSegmenter {
                 .compactMap { $0 }
                 .filter { $0.gap <= config.unlocatedInheritWindow }
                 .min { $0.gap < $1.gap }
-            return nearest.flatMap { located[$0.index] } ?? false
+            return nearest.flatMap { located[$0.index] }
         }
     }
 
     /// Runs of consecutive away moments, as indexes into `moments`. A run
-    /// splits where two away moments are more than `maxTripGap` apart.
-    private static func awayRuns(in moments: [PhotoMoment], isAway: [Bool], config: EraBuildConfig) -> [[Int]] {
+    /// splits where two away moments are too far apart in time (`isSameTrip`).
+    /// A moment that could be anywhere never splits one: it joins the run it's
+    /// in the middle of, and otherwise counts as home.
+    static func awayRuns(in moments: [PhotoMoment], home: HomeTimeline, config: EraBuildConfig) -> [[Int]] {
+        let isAway = awayLabels(of: moments, home: home, config: config)
         var runs: [[Int]] = []
         var current: [Int] = []
-        for index in moments.indices {
-            guard isAway[index] else {
-                if !current.isEmpty { runs.append(current) }
-                current = []
-                continue
-            }
-            if let last = current.last, moments[index].start.timeIntervalSince(moments[last].end) > config.maxTripGap {
-                runs.append(current)
-                current = []
-            }
-            current.append(index)
+        /// Moments that could be anywhere, since the last one in `current`.
+        var unknown: [Int] = []
+        /// The last located moment in `current`.
+        var lastPlace: PhotoMoment?
+        func endRun() {
+            if !current.isEmpty { runs.append(current) }
+            current = []
+            unknown = []
+            lastPlace = nil
         }
-        if !current.isEmpty { runs.append(current) }
+
+        for index in moments.indices {
+            switch isAway[index] {
+            case false?: endRun()
+            case nil: unknown.append(index)
+            case true?:
+                if let last = current.last {
+                    if isSameTrip(moments[last], lastPlace, moments[index], home: home, config: config) {
+                        current += unknown
+                    } else {
+                        endRun()
+                    }
+                }
+                unknown = []
+                current.append(index)
+                if moments[index].coordinate != nil { lastPlace = moments[index] }
+            }
+        }
+        endRun()
         return runs
     }
 
-    /// Whether the time from `first`'s start to `last`'s end includes the
-    /// overnight cutoff hour (04:00 by default) in local time.
-    private static func crossesNight(_ first: PhotoMoment, _ last: PhotoMoment, calendar: Calendar, config: EraBuildConfig) -> Bool {
+    /// Whether two away moments with no home photo between belong to one trip.
+    /// `place` is the last located moment up to `last`.
+    private static func isSameTrip(
+        _ last: PhotoMoment, _ place: PhotoMoment?, _ next: PhotoMoment, home: HomeTimeline, config: EraBuildConfig
+    ) -> Bool {
+        let gap = next.start.timeIntervalSince(last.end)
+        if gap <= config.maxTripGap { return true }
+        guard gap <= config.maxFarTripGap, let there = place?.coordinate, let here = next.coordinate,
+              let home = home.home(on: next.start)?.centre
+        else { return false }
+        return here.distance(to: there) <= config.placeClusterRadius && here.distance(to: home) >= config.farTripDistance
+    }
+
+    /// How many times the overnight cutoff hour (04:00 by default) passes, in
+    /// local time, after `start` and up to `end`.
+    static func nights(from start: Date, to end: Date, calendar: Calendar, config: EraBuildConfig) -> Int {
         let cutoff = DateComponents(hour: config.overnightCutoffHour, minute: 0, second: 0)
-        guard let night = calendar.nextDate(after: first.start, matching: cutoff, matchingPolicy: .nextTime) else {
-            return false
+        var nights = 0
+        var date = start
+        while let next = calendar.nextDate(after: date, matching: cutoff, matchingPolicy: .nextTime), next <= end {
+            nights += 1
+            date = next
         }
-        return night <= last.end
+        return nights
     }
 
     /// The trip's main place: the cluster with the most moments (the first
     /// visited wins a tie), or the middle of its photos when none of them
     /// is in a cluster. `nil` when no photo has a location.
-    private static func destination(of moments: [PhotoMoment], home: HomeTimeline) -> Coordinate? {
+    static func destination(of moments: [PhotoMoment], home: HomeTimeline) -> Coordinate? {
         let coordinates = moments.compactMap(\.coordinate)
         var counts: [Int: Int] = [:]
         var firstSeen: [Int: Int] = [:]
@@ -180,6 +253,70 @@ nonisolated enum EraSegmenter {
         return MomentGrouper.representativeCoordinate(of: coordinates)
     }
 
+    // MARK: - Outings
+
+    /// Stretches of one day spent away from everyday life, as indexes into
+    /// `moments`. A day ends at the overnight cutoff hour, so a night out is
+    /// one outing. `excluded` moments are on a stay overnight.
+    private static func outings(
+        in moments: [PhotoMoment], excluding excluded: [Bool], plays: [ListeningEvent],
+        places: PlaceHistory, calendar: Calendar, config: EraBuildConfig
+    ) -> [[Int]] {
+        guard !plays.isEmpty else { return [] }
+        let cutoff = TimeInterval(config.overnightCutoffHour * 60 * 60)
+        var days: [(day: Date, indices: [Int])] = []
+        for index in moments.indices where !excluded[index] {
+            let day = calendar.startOfDay(for: moments[index].start.addingTimeInterval(-cutoff))
+            if let last = days.last, last.day == day, last.indices.last == index - 1 {
+                days[days.count - 1].indices.append(index)
+            } else {
+                days.append((day, [index]))
+            }
+        }
+
+        /// Whether there are enough photos, over long enough, to be an outing.
+        func isLongEnough(_ run: [Int]) -> Bool {
+            guard let first = run.first, let last = run.last else { return false }
+            return run.reduce(0) { $0 + moments[$1].photoIDs.count } >= config.outingMinPhotos
+                && moments[last].end.timeIntervalSince(moments[first].start) >= config.outingMinLength
+        }
+
+        // Sorting every play is only worth it once a day could be one.
+        lazy var playIndex = PlayIndex(plays.filter(\.isMatchable))
+        var outings: [[Int]] = []
+        for (day, indices) in days where isLongEnough(indices) {
+            let everyday = places.everydaySpots(around: day)
+            // Too little is known about everyday life to say what's out of it.
+            guard !everyday.isEmpty else { continue }
+
+            // Runs of moments away from all of them. One without a location
+            // joins the run it's in the middle of.
+            var runs: [[Int]] = [[]]
+            var unknown: [Int] = []
+            for index in indices {
+                guard let coordinate = moments[index].coordinate else {
+                    unknown.append(index)
+                    continue
+                }
+                if everyday.contains(where: { $0.isWithin(config.outingMinDistance, of: coordinate) }) {
+                    runs.append([])
+                } else {
+                    if !runs[runs.count - 1].isEmpty { runs[runs.count - 1] += unknown }
+                    runs[runs.count - 1].append(index)
+                }
+                unknown = []
+            }
+            outings += runs.filter { run in
+                guard isLongEnough(run) else { return false }
+                let music = MusicMatcher.totalWeight(
+                    from: moments[run[0]].start, to: moments[run[run.count - 1]].end, in: playIndex, config: config
+                )
+                return music >= config.outingMinPlays
+            }
+        }
+        return outings
+    }
+
     // MARK: - Home stretches
 
     private struct Stretch {
@@ -187,12 +324,12 @@ nonisolated enum EraSegmenter {
         let reason: EraBoundaryReason
     }
 
-    /// The moments outside trips, split at long gaps and moves.
-    private static func homeStretches(in moments: [PhotoMoment], inTrip: [Bool], gapGroup: [Int], home: HomeTimeline) -> [Stretch] {
+    /// The moments outside trips and outings, split at long gaps and moves.
+    private static func homeStretches(in moments: [PhotoMoment], isApart: [Bool], gapGroup: [Int], home: HomeTimeline) -> [Stretch] {
         var stretches: [Stretch] = []
         var previous: (index: Int, homeID: Int?)?
 
-        for index in moments.indices where !inTrip[index] {
+        for index in moments.indices where !isApart[index] {
             let homeID = home.home(on: moments[index].start)?.id
             if let previous {
                 if homeID != previous.homeID {
@@ -218,6 +355,7 @@ nonisolated enum EraSegmenter {
         _ stretch: Stretch,
         moments: [PhotoMoment],
         music: MusicIndex,
+        places: PlaceHistory,
         calendar: Calendar,
         config: EraBuildConfig
     ) -> [Stretch] {
@@ -230,6 +368,8 @@ nonisolated enum EraSegmenter {
         struct Candidate {
             let position: Int
             let score: Double
+            /// Why it would be cut, if it's for a change.
+            let reason: EraBoundaryReason
         }
         // Music is compared over whole local days: the window's worth of days
         // up to and including the day of the last moment before the cut, and
@@ -242,6 +382,7 @@ nonisolated enum EraSegmenter {
         let day: TimeInterval = 24 * 60 * 60
         let windowDays = max(1, Int((config.musicWindow / day).rounded()))
         let reachBack = Double(windowDays - 1) * day
+        let placeReach = Double(max(1, Int((config.placeWindow / day).rounded()))) * day
         let localDays = indices.map { calendar.startOfDay(for: moments[$0].start) }
 
         var candidates: [Candidate] = []
@@ -259,8 +400,17 @@ nonisolated enum EraSegmenter {
             )
             let enoughMusic = before.playCount >= config.musicMinPlays && after.playCount >= config.musicMinPlays
             let change = enoughMusic ? before.distance(to: after) : 0
-            let score = config.gapWeight * min(1, gap / config.longGap) + config.musicChangeWeight * change
-            candidates.append(Candidate(position: position, score: score))
+            // Only this stretch's days: before it could be another city.
+            let moved = places.change(
+                from: max(localDays[0], lastDayBefore.addingTimeInterval(day - placeReach))..<lastDayBefore.addingTimeInterval(day),
+                to: firstDayAfter..<min(localDays[localDays.count - 1].addingTimeInterval(day), firstDayAfter.addingTimeInterval(placeReach))
+            )
+            let fromMusic = config.musicChangeWeight * change
+            let fromPlaces = config.placeChangeWeight * moved
+            candidates.append(Candidate(
+                position: position, score: config.gapWeight * min(1, gap / config.longGap) + fromMusic + fromPlaces,
+                reason: fromPlaces > fromMusic ? .placeChange : .musicChange
+            ))
         }
 
         var cuts: [Int: EraBoundaryReason] = [:]
@@ -276,7 +426,7 @@ nonisolated enum EraSegmenter {
             (end(position - 1).timeIntervalSince(start(low)), end(high - 1).timeIntervalSince(start(position)))
         }
 
-        // Clear changes in music, strongest first.
+        // Clear changes in music or places, strongest first.
         let strongest = candidates
             .filter { $0.score >= config.strongCutScore }
             .sorted { ($1.score, $0.position) < ($0.score, $1.position) }
@@ -284,7 +434,7 @@ nonisolated enum EraSegmenter {
             let (low, high) = piece(around: candidate.position)
             let (before, after) = sides(cutting: candidate.position, low: low, high: high)
             if before >= config.minEraLength && after >= config.minEraLength {
-                cuts[candidate.position] = .musicChange
+                cuts[candidate.position] = candidate.reason
             }
         }
 
@@ -321,7 +471,7 @@ nonisolated enum EraSegmenter {
     }
 }
 
-/// Plays added up per local day, leaving out plays during trips, for quickly
+/// Plays added up per local day, leaving out trips and outings, for quickly
 /// summing up the listening either side of a candidate cut.
 private nonisolated struct MusicIndex {
     /// One local day's plays (by start time) per artist and genre.
@@ -335,17 +485,17 @@ private nonisolated struct MusicIndex {
     /// Days with at least one play, oldest first.
     private let days: [Day]
 
-    init(_ events: [ListeningEvent], excludingTrips trips: [DateInterval], calendar: Calendar) {
-        // Trips never overlap, so both lists can be walked once, side by side.
-        let sortedTrips = trips.sorted { $0.start < $1.start }
+    init(_ events: [ListeningEvent], excluding apart: [DateInterval], calendar: Calendar) {
+        // Trips and outings never overlap, so both lists can be walked once, side by side.
+        let sortedApart = apart.sorted { $0.start < $1.start }
         var kept: [ListeningEvent] = []
-        var trip = 0
+        var position = 0
         for play in events.sorted(by: { ($0.interval.start, $0.song.id) < ($1.interval.start, $1.song.id) }) {
             let time = play.interval.start
-            while trip < sortedTrips.count, sortedTrips[trip].end < time {
-                trip += 1
+            while position < sortedApart.count, sortedApart[position].end < time {
+                position += 1
             }
-            if trip < sortedTrips.count, sortedTrips[trip].start <= time {
+            if position < sortedApart.count, sortedApart[position].start <= time {
                 continue
             }
             kept.append(play)

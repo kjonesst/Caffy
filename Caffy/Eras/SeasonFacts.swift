@@ -11,10 +11,13 @@ nonisolated struct SeasonFacts: Equatable, Sendable {
     /// one of `genrePhrases`.
     var genre: String?
     /// A place away from home the user kept going to. `nil` when there's none,
-    /// or its name isn't known yet (see `UnnamedEra`).
+    /// the newest photo isn't from there (see `EraPreview`), or its name isn't
+    /// known yet (see `UnnamedEra`).
     var visited: String?
     /// The town or suburb at home where most of the photos were taken. `nil`
-    /// when they're spread out, or its name isn't known yet (see `UnnamedEra`).
+    /// when they're spread out, when it's the same spot as the season before
+    /// (see `newSpots`), when the photos on the card aren't all from there (see
+    /// `EraPreview`), or when its name isn't known yet (see `UnnamedEra`).
     var spot: String?
     /// The most-played song's name, without anything in brackets.
     var song: String?
@@ -168,6 +171,22 @@ nonisolated struct SeasonFacts: Equatable, Sendable {
         // Named by its moment with the most photos: the first one can be at the edge.
         let busiest = spot.moments.map(\.photoIDs.count).max()
         return spot.moments.first { $0.photoIDs.count == busiest }?.coordinate
+    }
+
+    /// The main spots that are news, by era id: each era's `mainSpot`, when
+    /// it isn't where the last era with one was too. Someone who lives in
+    /// Newtown doesn't need every spring to be in Newtown.
+    static func newSpots(
+        of drafts: [EraDraft], byID: [String: PhotoMoment], home: HomeTimeline, calendar: Calendar, config: EraBuildConfig = .standard
+    ) -> [String: Coordinate] {
+        var spots: [String: Coordinate] = [:]
+        var last: Coordinate?
+        for draft in drafts.sorted(by: { ($0.start, $0.id) < ($1.start, $1.id) }) where draft.kind == .home {
+            guard let spot = mainSpot(of: draft, byID: byID, home: home, calendar: calendar, config: config) else { continue }
+            if last.map({ $0.distance(to: spot) > config.seasonSpotRadius }) ?? true { spots[draft.id] = spot }
+            last = spot
+        }
+        return spots
     }
 
     // MARK: - Report

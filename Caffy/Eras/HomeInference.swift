@@ -68,11 +68,16 @@ nonisolated struct HomeTimeline: Sendable, Equatable {
         return clusters[first.clusterID]
     }
 
-    /// Whether `coordinate` is at home on the day `date` falls on. Always
-    /// `true` when home is unknown, because then nothing can be called away.
+    /// Whether `coordinate` is at home on the day `date` falls on: within
+    /// `radius` of home's centre. Always `true` when home is unknown, because
+    /// then nothing can be called away.
+    ///
+    /// Being nearer another cluster's centre doesn't make it away. Clusters
+    /// overlap, so a night just outside the city would otherwise take the
+    /// suburbs on that side of it out of home.
     func isHome(_ coordinate: Coordinate, on date: Date) -> Bool {
         guard let home = home(on: date) else { return true }
-        return cluster(containing: coordinate)?.id == home.id
+        return coordinate.distance(to: home.centre) <= radius
     }
 
     /// The nearest cluster within `radius` of `coordinate`. `nil` for a place

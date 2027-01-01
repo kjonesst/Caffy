@@ -284,7 +284,7 @@ struct EraTitlesTests {
                                         facts.day = DayFacts(
                                             weekday: variant == 5 ? nil : month % 7 + 1, occasion: variant == 1 ? DayFacts.allOccasions[month % 7] : nil,
                                             place: places.first, scene: variant == 2 ? PhotoScene.allCases[month] : nil,
-                                            artist: artist, tripName: variant == 3 ? "Japan" : nil
+                                            artist: artist
                                         )
                                     }
 
@@ -314,14 +314,14 @@ struct EraTitlesTests {
 
         // The loops above really did reach every wording.
         for wording in [
-            "A Wednesday in March", "A day in March", "A Wednesday in Hobart", "Wednesday with Air", "Home from Japan",
+            "A Wednesday in March", "A day in March", "A Wednesday in Hobart", "Wednesday with Air",
             "Halloween", "Christmas Day in Hobart", "A concert in March", "A beach day in Hobart",
             "A few days in March", "A few days in Hobart", "New in Hobart", "Back in Hobart", "A new home", "Back home", "Air on repeat",
             "A quiet winter", "A loud autumn in Hobart", "Winter into spring", "Spring into summer in Hobart",
             "Spring at home", "Winter in Hobart", "Spring with Air", "Winter of “Roygbiv”", "Hobart with Air", "Winter of “Roygbiv” in Hobart",
             "Winter in Newtown", "Spring into summer in Newtown",
             "Spring into summer with Air", "Autumn and Launceston days",
-            "Two weeks away", "Five days in Hobart", "Hobart & Sydney", "Hobart, Sydney & Perth", "Hobart, Sydney and more",
+            "Two weeks away", "Five days in Hobart", "Hobart & Sydney", "Hobart, Sydney & Perth", "Perth, Bruny Island and more",
             "Hobart to Perth", "Hobart to Bruny Island", "Five days in Japan", "A day in the United States", "A day away, all new music", "Two weeks with Air"
         ] {
             #expect(seen.contains(wording), "Never wrote “\(wording)”")

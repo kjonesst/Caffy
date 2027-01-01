@@ -16,7 +16,7 @@ import Foundation
 ///
 /// The rules: at most one a day, none in the first two days after Caffy is
 /// first used (except the first playlist), nothing about an era the user has
-/// already opened, nothing about an era with no songs, and never a plain
+/// already opened, nothing about an era with no songs or an outing, and never a plain
 /// "come back".
 nonisolated struct NotificationPlanner {
     /// One era, as the planner needs it.
@@ -239,6 +239,9 @@ nonisolated struct NotificationPlanner {
                 let closed = era.closedAt ?? end
                 return closed <= now && now.timeIntervalSince(closed) <= Self.closeRecency
             } ?? false
+        case .outing:
+            // There can be several a month: too many to tell the user about.
+            false
         }
     }
 
@@ -304,6 +307,7 @@ nonisolated struct NotificationPlanner {
                 let firstKey = Kind.firstPlaylist.key(era: era.id)
                 if ledger.delivered.contains(where: { $0.key == firstKey && $0.date >= closed }) { continue }
                 candidates.append(EraCandidate(summary: era, kind: .eraClosed, notBefore: closed))
+            case .outing: continue
             }
         }
         // Trips before closed eras; within a kind, the most recent first.
@@ -455,7 +459,7 @@ nonisolated struct NotificationLedger: Codable, Equatable, Sendable {
     func hasSeen(_ era: NotificationPlanner.EraSummary) -> Bool {
         guard let opened = opened[era.id] else { return false }
         switch era.kind {
-        case .trip: return opened >= era.lastPhoto
+        case .trip, .outing: return opened >= era.lastPhoto
         case .home: return (era.closedAt ?? era.end).map { opened >= $0 } ?? false
         }
     }

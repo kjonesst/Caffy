@@ -24,8 +24,8 @@ nonisolated final class Era {
 
     /// Frozen eras are never re-cut, renamed or recoloured again, except that
     /// the title gets its places once they're known (see `hasUnknownPlaces`),
-    /// and was written again once (see `EraStore.retitledFrozenErasKey`
-    /// and the keys after it).
+    /// is written again if `cardPhotos` change, and was once (see
+    /// `EraStore.retitledFrozenErasKey` and the keys after it).
     var isFrozen: Bool = false
 
     /// Whether the title was written before all the era's places had been
@@ -95,8 +95,9 @@ nonisolated final class Era {
     var cardSongs: [Song]?
 
     /// The photos in the era's collage on Home, newest first; the first also
-    /// stands for the era in Library. Saved so neither has to read all of an
-    /// era's moments. `nil` until saved. Use `collagePhotos`.
+    /// stands for the era in Library. The title only names places these show
+    /// (see `EraPreview`). Saved so neither has to read all of an era's
+    /// moments. `nil` until saved. Use `collagePhotos`.
     var cardPhotos: [CardPhoto]?
 
     /// The photos and songs in this era. Deleting an era deletes its moments.
@@ -274,7 +275,8 @@ nonisolated extension Era {
             content: EraContent(title: title, summary: summary, whenLabel: whenLabel),
             palette: palette,
             addedSongIDs: Set((addedSongs ?? []).map(\.song.id)),
-            hasUnknownPlaces: hasUnknownPlaces
+            hasUnknownPlaces: hasUnknownPlaces,
+            cardPhotoIDs: cardPhotos?.map(\.assetIdentifier)
         )
     }
 }

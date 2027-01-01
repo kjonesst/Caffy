@@ -1,6 +1,7 @@
 import Foundation
 
-/// What's known about an era whose photos were all taken on one day.
+/// What's known about an era whose photos were all taken on one day: an
+/// outing, or a home era with nothing else in it.
 ///
 /// A lone day says little about a season, so its title comes from the day
 /// itself: where it was, what the photos show, and what was playing.
@@ -10,25 +11,23 @@ nonisolated struct DayFacts: Equatable, Sendable {
     var weekday: Int?
     /// Such as "Christmas Day". `nil` on other days, and whenever `weekday` is.
     var occasion: String?
-    /// The town or suburb the photos were taken in. `nil` when it isn't known,
-    /// or not yet (see `UnnamedEra`).
+    /// The town or suburb the photos on the era's card were taken in, or both
+    /// of two ("Newtown & Glebe"). `nil` when there are more, or it isn't
+    /// known, or not yet (see `UnnamedEra`).
     var place: String?
     var scene: PhotoScene?
     /// The artist of most of the era's playlist.
     var artist: String?
-    /// Where the user had just come home from, such as "Japan".
-    var tripName: String?
 
     init(
         weekday: Int? = nil, occasion: String? = nil, place: String? = nil,
-        scene: PhotoScene? = nil, artist: String? = nil, tripName: String? = nil
+        scene: PhotoScene? = nil, artist: String? = nil
     ) {
         self.weekday = weekday
         self.occasion = occasion
         self.place = place
         self.scene = scene
         self.artist = artist
-        self.tripName = tripName
     }
 
     /// What the date alone says. `coordinate` is where the photos were taken.
@@ -40,12 +39,12 @@ nonisolated struct DayFacts: Equatable, Sendable {
         occasion = Self.occasions[[parts.month!, parts.day!]]
     }
 
-    var hasPlaceOrTrip: Bool { place != nil || tripName != nil }
-
     // MARK: - Which eras
 
-    /// Whether an era is over and all its photos are from one day at home.
+    /// Whether an era is an outing, or is over and all its photos are from one
+    /// day at home. A night out is an outing even past midnight.
     static func isOneDay(_ draft: EraDraft, byID: [String: PhotoMoment], calendar: Calendar) -> Bool {
+        if draft.kind == .outing { return true }
         guard draft.kind == .home, !draft.isCurrent, let last = draft.momentIDs.last.flatMap({ byID[$0]?.end }) else { return false }
         return calendar.isDate(draft.start, inSameDayAs: last)
     }
@@ -79,19 +78,6 @@ nonisolated struct DayFacts: Equatable, Sendable {
             if moment.photoIDs.count > (best?.photoIDs.count ?? 0) { best = moment }
         }
         return best?.coordinate
-    }
-
-    /// The trip the user came home from just before `draft`, if any.
-    ///
-    /// Goes by when the trip ended, not by its last photo: photos can leave
-    /// the library (or Caffy's selection) after the trip was saved.
-    static func tripBefore(_ draft: EraDraft, in drafts: [EraDraft], config: EraBuildConfig = .standard) -> EraDraft? {
-        drafts
-            .filter { $0.kind == .trip }
-            .compactMap { trip in trip.end.map { (trip: trip, end: $0) } }
-            .filter { $0.end <= draft.start && draft.start.timeIntervalSince($0.end) <= config.afterTripWindow }
-            .max { ($0.end, $0.trip.id) < ($1.end, $1.trip.id) }?
-            .trip
     }
 
     // MARK: - Photos
