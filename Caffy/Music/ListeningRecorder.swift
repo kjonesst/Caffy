@@ -188,6 +188,26 @@ nonisolated struct RecordedListeningSource: ListeningSource {
         try await Self.plays(in: interval, container: container)
     }
 
+    /// Worked out without reading the plays, which takes longer the more
+    /// history there is.
+    ///
+    /// A saved play never changes, except from seeded to observed or back. The
+    /// rest are only added, or all deleted at once. So how many there are,
+    /// how many are seeded and when the newest was recorded say whether
+    /// anything is different. Any new way to change a play has to show here
+    /// too, or syncs will miss it.
+    @concurrent
+    func fingerprint() async throws -> UInt64 {
+        let context = ModelContext(container)
+        var newest = FetchDescriptor<RecordedPlay>(sortBy: [SortDescriptor(\.recordedAt, order: .reverse)])
+        newest.fetchLimit = 1
+        var hasher = StableHasher()
+        hasher.combine(try context.fetchCount(FetchDescriptor<RecordedPlay>()))
+        hasher.combine(try context.fetchCount(FetchDescriptor<RecordedPlay>(predicate: #Predicate { $0.isSeeded })))
+        hasher.combine(try context.fetch(newest).first?.recordedAt)
+        return hasher.value
+    }
+
     /// `@concurrent`, with its own model context, so a long history is read
     /// off the main actor.
     @concurrent

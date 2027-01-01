@@ -47,13 +47,13 @@ struct SyncSkippingTests {
     /// The app's sync as a new launch makes it.
     private func launch(
         namer: any PlaceNamer = SamplePlaceNamer(), build: String = "1", container: ModelContainer? = nil,
-        artwork: (any CatalogSongLookup)? = nil
+        artwork: (any CatalogSongLookup)? = nil, listening: (any ListeningSource)? = nil
     ) -> LibrarySync {
         let container = container ?? self.container
         return LibrarySync(
             context: container.mainContext,
             reader: photos,
-            listening: RecordedListeningSource(container: container),
+            listening: listening ?? RecordedListeningSource(container: container),
             recorder: ListeningRecorder(modelContainer: container, reader: music, defaults: defaults),
             pipeline: EraPipeline(namer: namer, sampler: SampleColorSampler(colors: [:])),
             calendar: Self.library.calendar,
@@ -102,6 +102,103 @@ struct SyncSkippingTests {
         // A clock set back says nothing about what's been saved.
         world.now -= 12 * 60 * 60
         #expect(await !skips(launch(build: "2")))
+    }
+
+    // MARK: - Plays
+
+    /// Plays saved by something other than a library read, as restoring a
+    /// backup does. The library looks the same, so only the plays say so.
+    private func changePlays(_ change: (ModelContext) throws -> Void) throws {
+        let context = ModelContext(container)
+        try change(context)
+        try context.save()
+    }
+
+    @Test func aPlayRestoredFromABackupMakesItRun() async throws {
+        await launch().sync()
+        #expect(await skips(launch()))
+
+        // Recorded before this install's own plays, so it isn't the newest.
+        let moment = Self.library.moments[10]
+        let song = Song(id: "77", title: "Restored", artist: "Artist")
+        try changePlays {
+            $0.insert(RecordedPlay(
+                ListeningEvent(song: song, interval: DateInterval(start: moment.start, duration: 0)),
+                recordedAt: moment.start
+            ))
+        }
+        #expect(await !skips(launch()))
+        #expect(await skips(launch()))
+        // A saved moment goes by its first photo's id.
+        let saved = try #require(try ModelContext(container).fetch(FetchDescriptor<Moment>()).first { $0.momentID == moment.photoIDs[0] })
+        #expect(saved.songs?.map(\.id) == ["77"])
+    }
+
+    @Test func aSeededPlayFoundToBeObservedMakesItRun() async throws {
+        await launch().sync()
+        #expect(await skips(launch()))
+        try changePlays { context in
+            let plays = try context.fetch(FetchDescriptor<RecordedPlay>())
+            #expect(plays.map(\.isSeeded) == [true])
+            plays.forEach { $0.isSeeded = false }
+        }
+        #expect(await !skips(launch()))
+        #expect(await skips(launch()))
+    }
+
+    /// Counts reads of the whole history, and can fail the quick check.
+    private actor CountingListening: ListeningSource {
+        private let source: RecordedListeningSource
+        private(set) var reads = 0
+        private var isBroken = false
+        init(_ container: ModelContainer) { source = RecordedListeningSource(container: container) }
+
+        func breakDown() { isBroken = true }
+        func repair() { isBroken = false }
+
+        func plays(in interval: DateInterval) async throws -> [ListeningEvent] {
+            reads += 1
+            return try await source.plays(in: interval)
+        }
+
+        func fingerprint() async throws -> UInt64 {
+            if isBroken { throw CocoaError(.fileReadUnknown) }
+            return try await source.fingerprint()
+        }
+    }
+
+    /// Reading every play takes longer the more history there is.
+    @Test func aSkippedSyncDoesNotReadThePlays() async throws {
+        let listening = CountingListening(container)
+        await launch(listening: listening).sync()
+        #expect(await listening.reads == 1)
+        #expect(await skips(launch(listening: listening)))
+        #expect(await listening.reads == 1)
+        await photos.removeLast()
+        #expect(await !skips(launch(listening: listening)))
+        #expect(await listening.reads == 2)
+    }
+
+    @Test func aHistoryThatCannotBeCheckedFailsTheSyncAndChangesNothing() async throws {
+        let listening = CountingListening(container)
+        let sync = launch(listening: listening)
+        await sync.sync()
+        func songs() throws -> [String: [String]] {
+            Dictionary(uniqueKeysWithValues: try ModelContext(container).fetch(FetchDescriptor<Moment>()).map {
+                ($0.momentID ?? "", ($0.songs ?? []).map(\.id))
+            })
+        }
+        let before = try songs()
+        #expect(before.values.contains { !$0.isEmpty })
+
+        await listening.breakDown()
+        #expect(await !sync.sync().isSynced)
+        #expect(sync.lastSyncFailed)
+        #expect(try songs() == before)
+
+        await listening.repair()
+        #expect(await sync.sync().isSynced)
+        #expect(!sync.lastSyncFailed)
     }
 
     // MARK: - Cover art

@@ -36,4 +36,27 @@ nonisolated protocol ListeningSource: Sendable {
     /// `async throws` because a real implementation reads MusicKit and can
     /// fail (no permission, no subscription, and so on).
     func plays(in interval: DateInterval) async throws -> [ListeningEvent]
+
+    /// A number that changes whenever any play does, so a sync can tell that
+    /// nothing was played since the last one (see `SyncRecord`). Made from
+    /// every play, unless the source has a quicker way.
+    func fingerprint() async throws -> UInt64
+}
+
+nonisolated extension ListeningSource {
+    func fingerprint() async throws -> UInt64 {
+        var hasher = StableHasher()
+        let plays = try await plays(in: DateInterval(start: .distantPast, end: .distantFuture))
+        hasher.combine(plays.count)
+        for play in plays {
+            hasher.combine(play.song.id)
+            hasher.combine(play.song.title)
+            hasher.combine(play.song.artist)
+            hasher.combine(play.song.genre)
+            hasher.combine(play.interval.start)
+            hasher.combine(play.interval.end)
+            hasher.combine((play.isEstimated ? 1 : 0) + (play.isMatchable ? 2 : 0) + (play.isSeeded ? 4 : 0))
+        }
+        return hasher.value
+    }
 }

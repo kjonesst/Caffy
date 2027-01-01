@@ -713,6 +713,24 @@ struct EraStoreTests {
         for era in read { #expect(era.cardPhotos == era.newestPhotos) }
     }
 
+    /// Burst and imported photos can share a time. The order must still be
+    /// the same every time, or the collage would shuffle and be saved again.
+    @Test func photosAtTheSameTimeGoById() throws {
+        let era = Era(title: "", whenLabel: "", summary: "", startDate: .now, palette: .rust)
+        context.insert(era)
+        let time = Date(timeIntervalSinceReferenceDate: 0)
+        let moments: [(id: String?, seconds: Double)] = [("b", 0), ("d", 0), ("old", -60), (nil, 0), ("new", 60), ("a", 0), ("c", 0)]
+        for (id, seconds) in moments {
+            let moment = Moment(date: time + seconds, songs: nil, photoAssetIdentifier: "photo-\(id ?? "none")", photoAspectRatio: 1.5)
+            moment.momentID = id
+            context.insert(moment)
+            moment.era = era
+        }
+        #expect(era.newestPhotos.map(\.assetIdentifier) == ["photo-new", "photo-d", "photo-c", "photo-b", "photo-a"])
+        #expect(era.newestPhotos.map(\.date) == [time + 60, time, time, time, time])
+        #expect(era.newestPhotos.allSatisfy { $0.aspectRatio == 1.5 })
+    }
+
     /// One the playlist already has isn't listed or counted twice.
     @Test func songsAddedInAppleMusicCountOnACard() async throws {
         try await sync(Self.musicShift)

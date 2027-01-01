@@ -204,11 +204,16 @@ nonisolated final class Era {
 
     /// The newest moments' photos, worked out from the moments. Moments at
     /// the same time go by id, so the order is the same every time.
+    ///
+    /// Each date and id is read once, before sorting: reading a saved property
+    /// is far slower than comparing two values, and a sync does this for
+    /// every era.
     var newestPhotos: [CardPhoto] {
         moments.filter(\.isLive)
-            .sorted { ($0.date, $0.momentID ?? "") > ($1.date, $1.momentID ?? "") }
+            .map { (date: $0.date, id: $0.momentID ?? "", moment: $0) }
+            .sorted { ($0.date, $0.id) > ($1.date, $1.id) }
             .prefix(Self.cardPhotoLimit)
-            .map { CardPhoto(assetIdentifier: $0.photoAssetIdentifier, date: $0.date, aspectRatio: $0.photoAspectRatio) }
+            .map { CardPhoto(assetIdentifier: $0.moment.photoAssetIdentifier, date: $0.date, aspectRatio: $0.moment.photoAspectRatio) }
     }
 
     /// Saves what Home and Library show of the playlist (`songs`), so they

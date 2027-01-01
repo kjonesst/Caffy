@@ -240,6 +240,66 @@ struct ListeningRecorderTests {
         #expect(plays.map(\.song.id) == ["library-2"])
     }
 
+    // MARK: - Telling whether any play changed
+
+    @Test func theFingerprintChangesOnlyWithThePlays() async throws {
+        let source = RecordedListeningSource(container: container)
+        let library = FakeMusicLibrary([.fixture(1, lastPlayed: T.hours(0), count: 5)])
+        let recorder = ListeningRecorder(modelContainer: container, reader: library)
+        var seen = [try await source.fingerprint()]
+        func expectNew(_ comment: Comment) async throws {
+            let now = try await source.fingerprint()
+            #expect(!seen.contains(now), comment)
+            seen.append(now)
+        }
+
+        await recorder.record(now: T.hours(1))
+        try await expectNew("A first play")
+        await recorder.record(now: T.hours(2))
+        #expect(try await source.fingerprint() == seen.last, "A read that found nothing")
+
+        await library.set([.fixture(1, lastPlayed: T.hours(3), count: 6)])
+        await recorder.record(now: T.hours(4))
+        try await expectNew("A new play")
+
+        // Changed in a context of its own, as restoring a backup does.
+        let other = ModelContext(container)
+        for play in try other.fetch(FetchDescriptor<RecordedPlay>()) { play.isSeeded = false }
+        try other.save()
+        try await expectNew("A seeded play now observed")
+
+        try ListeningHistoryStore.deleteAll(in: other)
+        #expect(try await source.fingerprint() == seen.first, "Empty again")
+        // The same number of plays as before, recorded later.
+        await recorder.record(now: T.hours(5))
+        try await expectNew("Recorded again after deleting everything")
+    }
+
+    /// What a source without a quicker way uses.
+    @Test func theStandardFingerprintCoversEveryPartOfAPlay() async throws {
+        func fingerprint(_ plays: ListeningEvent...) async throws -> UInt64 {
+            try await MockListeningSource(events: plays).fingerprint()
+        }
+        let song = Song(id: "1", title: "Song", artist: "Artist", genre: "Folk")
+        let at = DateInterval(start: T.hours(1), duration: 60)
+        let play = ListeningEvent(song: song, interval: at)
+        let changed = [
+            ListeningEvent(song: Song(id: "2", title: "Song", artist: "Artist", genre: "Folk"), interval: at),
+            ListeningEvent(song: Song(id: "1", title: "Other", artist: "Artist", genre: "Folk"), interval: at),
+            ListeningEvent(song: Song(id: "1", title: "Song", artist: "Other", genre: "Folk"), interval: at),
+            ListeningEvent(song: Song(id: "1", title: "Song", artist: "Artist"), interval: at),
+            ListeningEvent(song: song, interval: DateInterval(start: T.hours(1), duration: 61)),
+            ListeningEvent(song: song, interval: at, isEstimated: true),
+            ListeningEvent(song: song, interval: at, isMatchable: false),
+            ListeningEvent(song: song, interval: at, isSeeded: true)
+        ]
+        let original = try await fingerprint(play)
+        #expect(try await fingerprint(play) == original)
+        #expect(try await fingerprint() != original)
+        #expect(try await fingerprint(play, play) != original)
+        for other in changed { #expect(try await fingerprint(other) != original) }
+    }
+
     // MARK: - The history store
 
     @Test func clearingErasLeavesListeningHistory() async throws {

@@ -375,6 +375,21 @@ final class LibrarySync {
         let newPlays = await recorder?.unsyncedPlays ?? 0
 
         do {
+            // Taken before the plays are read, so one recorded in between
+            // makes the next sync run in full.
+            let inputs = skipsUnchanged
+                ? await SyncRecord.hash(
+                    moments: moments, playsFingerprint: try await listening.fingerprint(), library: library,
+                    calendar: calendar, build: build
+                )
+                : nil
+            if !isInFull, let inputs, let saved = try await unchangedSince(inputs, now: now) {
+                skippedSyncs += 1
+                await recorder?.markSynced(newPlays)
+                lastPhotoRead = photosReadAt
+                return .synced(eras: saved.eras, moments: moments.count)
+            }
+
             // If the history can't be read, the sync fails. Carrying on as if
             // nothing had been played would take the songs out of the eras,
             // and an era that froze in this sync would never get them back.
@@ -383,16 +398,6 @@ final class LibrarySync {
                 // A day before the first photo, so its moment can match songs.
                 let span = DateInterval(start: first.start.addingTimeInterval(-24 * 60 * 60), end: max(now, first.start))
                 plays = try await listening.plays(in: span)
-            }
-
-            let inputs = skipsUnchanged
-                ? await SyncRecord.hash(moments: moments, plays: plays, library: library, calendar: calendar, build: build)
-                : nil
-            if !isInFull, let inputs, let saved = try await unchangedSince(inputs, now: now) {
-                skippedSyncs += 1
-                await recorder?.markSynced(newPlays)
-                lastPhotoRead = photosReadAt
-                return .synced(eras: saved.eras, moments: moments.count)
             }
 
             // So the two never write the same songs at once. A cancelled lookup

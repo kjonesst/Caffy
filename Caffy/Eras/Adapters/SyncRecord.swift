@@ -8,7 +8,7 @@ import SwiftData
 /// build of Caffy give the same eras, until enough time passes to end or
 /// freeze one (`validUntil`).
 nonisolated struct SyncRecord: Codable, Equatable, Sendable {
-    /// A hash of everything the sync read (see `hash(moments:plays:library:calendar:build:)`).
+    /// A hash of everything the sync read (see `hash(moments:playsFingerprint:library:calendar:build:)`).
     let inputs: UInt64
     let savedAt: Date
     /// When the same input could first give different eras.
@@ -48,11 +48,12 @@ nonisolated struct SyncRecord: Codable, Equatable, Sendable {
     // MARK: - Working it out
 
     /// Everything that decides a sync's result, apart from the time and the
-    /// frozen eras already saved.
+    /// frozen eras already saved. `playsFingerprint` stands for the plays (see
+    /// `ListeningSource.fingerprint()`).
     @concurrent
     static func hash(
         moments: [PhotoMoment],
-        plays: [ListeningEvent],
+        playsFingerprint: UInt64,
         library: [LibrarySongSnapshot],
         calendar: Calendar,
         build: String
@@ -74,16 +75,7 @@ nonisolated struct SyncRecord: Codable, Equatable, Sendable {
             hasher.combine(moment.coordinate?.latitude)
             hasher.combine(moment.coordinate?.longitude)
         }
-        hasher.combine(plays.count)
-        for play in plays {
-            hasher.combine(play.song.id)
-            hasher.combine(play.song.title)
-            hasher.combine(play.song.artist)
-            hasher.combine(play.song.genre)
-            hasher.combine(play.interval.start)
-            hasher.combine(play.interval.end)
-            hasher.combine((play.isEstimated ? 1 : 0) + (play.isMatchable ? 2 : 0) + (play.isSeeded ? 4 : 0))
-        }
+        hasher.combine(Int(truncatingIfNeeded: playsFingerprint))
         hasher.combine(library.count)
         for song in library {
             hasher.combine(song.key)
